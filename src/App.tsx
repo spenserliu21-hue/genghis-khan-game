@@ -289,16 +289,6 @@ export const App: React.FC = () => {
           />
 
           <div className="main-workspace">
-            <HexMapCanvas
-              state={gameState}
-              effects={effects}
-              focusTarget={focusTarget}
-              onSelectHex={handleSelectHex}
-              onMoveUnit={handleMoveUnit}
-            />
-
-            <ChronicleLog logs={gameState.logs} />
-
             <InspectorPanel
               state={gameState}
               onSelectUnit={(unitId) =>
@@ -317,12 +307,24 @@ export const App: React.FC = () => {
               onCancelCaravan={handleCancelCaravan}
             />
 
-            {toast && (
-              <div className={`event-scroll-banner ${toast.kind === 'error' ? 'is-error' : ''}`}>
-                <Scroll size={15} />
-                <span>{toast.text}</span>
-              </div>
-            )}
+            <div className="map-area">
+              <HexMapCanvas
+                state={gameState}
+                effects={effects}
+                focusTarget={focusTarget}
+                onSelectHex={handleSelectHex}
+                onMoveUnit={handleMoveUnit}
+              />
+
+              <ChronicleLog logs={gameState.logs} />
+
+              {toast && (
+                <div className={`event-scroll-banner ${toast.kind === 'error' ? 'is-error' : ''}`}>
+                  <Scroll size={15} />
+                  <span>{toast.text}</span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -403,7 +403,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* City Card */}
         {tileCity && cityPreview && citySpec && (
-          <div className="panel-card" style={{ paddingTop: 0, overflow: 'hidden' }}>
+          <div className="panel-card">
             <div className="city-banner-box">
               <img
                 src={CITY_BANNERS[tileCity.culture]}

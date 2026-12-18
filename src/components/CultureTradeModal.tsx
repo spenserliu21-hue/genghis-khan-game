@@ -323,7 +323,7 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
               {playerCaravans.length === 0 ? (
                 <div className="panel-card">
                   <p style={{ margin: 0, color: '#bba98b' }}>
-                    目前尚未派出商隊。請點選任一己方都市，於右側面板的「派遣跨城商隊」區塊選擇商品與目的名城即可出發！
+                    目前尚未派出商隊。請點選任一己方都市，於左側面板的「派遣跨城商隊」區塊選擇商品與目的名城即可出發！
                   </p>
                 </div>
               ) : (
