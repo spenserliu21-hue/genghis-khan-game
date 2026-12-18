@@ -32,12 +32,14 @@ import {
   canPerformBuildAction,
   canRecruitUnit,
   estimateCaravanTrade,
+  getCityAvailableCargos,
   getCityUpgradeRequirement,
 } from '../engine/gameEngine';
 import type {
   BuildActionType,
   GameState,
   InvestFocus,
+  SpecialtyId,
   TaxRate,
   UnitType,
 } from '../types/game';
@@ -51,7 +53,11 @@ interface InspectorPanelProps {
   onInvestCity: (cityId: string, focus: InvestFocus) => void;
   onSetTaxRate: (cityId: string, taxRate: TaxRate) => void;
   onUpgradeCity: (cityId: string) => void;
-  onDispatchCaravan: (homeCityId: string, targetCityId: string) => void;
+  onDispatchCaravan: (
+    homeCityId: string,
+    targetCityId: string,
+    cargoSpecialtyId?: SpecialtyId
+  ) => void;
   onCancelCaravan: (caravanId: string) => void;
 }
 
@@ -88,6 +94,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [tab, setTab] = useState<'inspect' | 'cities' | 'units' | 'caravans'>('inspect');
   const [newCityName, setNewCityName] = useState('');
   const [selectedTradeTargetId, setSelectedTradeTargetId] = useState<string>('');
+  const [selectedCargoId, setSelectedCargoId] = useState<SpecialtyId | ''>('');
 
   const selectedTile = state.selectedHexKey ? state.tiles[state.selectedHexKey] : null;
   const tileCity = selectedTile?.cityId ? state.cities[selectedTile.cityId] : null;
@@ -130,10 +137,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       ? selectedTradeTargetId
       : tradeTargetOptions[0]?.id ?? '';
 
+  const availableCargos = useMemo(() => {
+    if (!tileCity) return [];
+    return getCityAvailableCargos(state, tileCity.id);
+  }, [state, tileCity]);
+
+  const effectiveCargoId: SpecialtyId | undefined =
+    selectedCargoId && availableCargos.includes(selectedCargoId)
+      ? selectedCargoId
+      : tileCity?.specialtyId;
+
   const tradeEstimate = useMemo(() => {
     if (!tileCity || !effectiveTargetId) return null;
-    return estimateCaravanTrade(state, tileCity.id, effectiveTargetId);
-  }, [state, tileCity, effectiveTargetId]);
+    return estimateCaravanTrade(state, tileCity.id, effectiveTargetId, effectiveCargoId);
+  }, [state, tileCity, effectiveTargetId, effectiveCargoId]);
 
   const renderInspectTab = () => {
     if (!selectedTile) {
@@ -162,6 +179,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const citySpec = tileCity
       ? SPECIALTIES[tileCity.specialtyId] ?? SPECIALTIES.frontier_goods
       : null;
+    const tileResSpec = selectedTile.resourceSpecialtyId
+      ? SPECIALTIES[selectedTile.resourceSpecialtyId]
+      : null;
+    const tileResMult = tileResSpec
+      ? state.market?.priceMultipliers[tileResSpec.id] ?? 1.0
+      : 1.0;
 
     return (
       <>
@@ -196,10 +219,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <strong>{IMPROVEMENT_LABELS[selectedTile.improvement]}</strong>
             </div>
             <div className="kv-item">
-              <span>特產</span>
-              <strong>{selectedTile.specialty ?? '—'}</strong>
+              <span>地區物產</span>
+              <strong>
+                {tileResSpec
+                  ? `${tileResSpec.name} (${tileResMult.toFixed(2)}x)`
+                  : selectedTile.specialty ?? '—'}
+              </strong>
             </div>
           </div>
+
+          {tileResSpec && (
+            <div className="specialty-banner" style={{ marginTop: 2 }}>
+              <Package size={13} color={tileResSpec.color} />
+              <span>
+                野外特產：<strong>{tileResSpec.name}</strong>（基準 {tileResSpec.baseValue} · 行情{' '}
+                {tileResMult.toFixed(2)}x）
+              </span>
+              <span style={{ color: '#bba98b', fontSize: 11 }}>
+                在此築城將繼承此特產；於鄰近都市範圍內開發可獲金 +30 與商隊貨源
+              </span>
+            </div>
+          )}
 
           <div style={{ fontSize: 12, color: '#bba98b' }}>{terrainInfo.description}</div>
         </div>
@@ -363,9 +403,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
 
             <div className="specialty-banner">
-              <Package size={13} color="#f0c067" />
+              <Package size={13} color={citySpec.color} />
               <span>
-                特產品：<strong>{citySpec.name}</strong>（價 {citySpec.baseValue}）
+                特產品：<strong>{citySpec.name}</strong>（價 {citySpec.baseValue} · 行情{' '}
+                {(state.market?.priceMultipliers[citySpec.id] ?? 1).toFixed(2)}x）
               </span>
               <span style={{ color: '#bba98b', fontSize: 11 }}>
                 傳播 {citySpec.cultureBoosts.map((b) => CULTURE_AXIS_LABELS[b]).join('·')}
@@ -444,6 +485,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   <Truck size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
                   派遣跨城商隊（金{CARAVAN_COST.gold} · 糧{CARAVAN_COST.food}）
                 </div>
+                {availableCargos.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <span style={{ fontSize: 11, color: '#bba98b' }}>選擇裝載出口貨品：</span>
+                    <select
+                      className="input-field"
+                      value={effectiveCargoId ?? ''}
+                      onChange={(e) => setSelectedCargoId(e.target.value as SpecialtyId)}
+                    >
+                      {availableCargos.map((cId) => {
+                        const sp = SPECIALTIES[cId];
+                        const mult = state.market?.priceMultipliers[cId] ?? 1;
+                        return (
+                          <option key={cId} value={cId}>
+                            {sp.name}（基價 {sp.baseValue} · 本季 {mult.toFixed(2)}x）
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
                 <select
                   className="input-field"
                   value={effectiveTargetId}
@@ -451,7 +512,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 >
                   {tradeTargetOptions.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}（{CULTURES[c.culture].shortName} ·{' '}
+                      前往：{c.name}（{CULTURES[c.culture].shortName} ·{' '}
                       {SPECIALTIES[c.specialtyId]?.name}）
                       {c.culture !== tileCity.culture ? ' [異文化+50%]' : ''}
                     </option>
@@ -463,6 +524,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <>
                         單程約 {tradeEstimate.estimatedOneWayTurns} 季（{tradeEstimate.pathLength}
                         格）｜單趟預估 金 +{tradeEstimate.estimatedGoldPerTrip}
+                        <br />
+                        行情 {tradeEstimate.marketMultiplier.toFixed(2)}x · 目的供需{' '}
+                        {tradeEstimate.demandFactor.toFixed(2)}x
+                        {tradeEstimate.isCrossCulture ? ' · 異文化 +50%' : ''}
                         <br />
                         文化傳播：
                         {Object.keys(tradeEstimate.cultureGains).length > 0
@@ -485,7 +550,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   type="button"
                   className="btn btn-sm btn-primary"
                   disabled={!tradeEstimate?.reachable}
-                  onClick={() => onDispatchCaravan(tileCity.id, effectiveTargetId)}
+                  onClick={() =>
+                    onDispatchCaravan(tileCity.id, effectiveTargetId, effectiveCargoId)
+                  }
                 >
                   <Truck size={13} />
                   出發！派遣貿易商隊

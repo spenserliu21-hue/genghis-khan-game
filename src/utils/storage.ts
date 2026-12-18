@@ -1,5 +1,5 @@
 import { CULTURES, SEASON_LABELS } from '../data/cultures';
-import { SPECIALTIES } from '../data/trade';
+import { createMarketState, SPECIALTIES } from '../data/trade';
 import type { City, GameState } from '../types/game';
 
 export interface SaveSlotMeta {
@@ -57,9 +57,10 @@ export function migrateGameState(raw: GameState): GameState {
   }
   return {
     ...raw,
-    version: Math.max(2, raw.version ?? 1),
+    version: Math.max(3, raw.version ?? 1),
     cities,
     caravans: raw.caravans ?? {},
+    market: raw.market ?? createMarketState(raw.season, raw.turn),
   };
 }
 export function saveGameToSlot(slotId: string, label: string, state: GameState): boolean {

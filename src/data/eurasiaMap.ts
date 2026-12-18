@@ -11,7 +11,7 @@ import type {
 } from '../types/game';
 import { getNeighbors, hexDistance, hexKey, parseHexKey } from '../utils/hex';
 import { CULTURES } from './cultures';
-import { SPECIALTIES } from './trade';
+import { resolveRegionalSpecialty, SPECIALTIES } from './trade';
 
 export const MAP_COLS = 100;
 export const MAP_ROWS = 50;
@@ -896,6 +896,64 @@ export function buildEurasiaWorld(playerFactionId: string): {
           }
         }
       }
+    }
+  }
+
+  // Seed ~50 well-spaced wild regional specialty resource nodes across Eurasia
+  const seededResources: Array<{ col: number; row: number }> = [];
+  // Priority geographic landmarks so every iconic region gets a guaranteed local resource
+  const prioritySpots: Array<[number, number]> = [
+    [93, 21], // Japan
+    [87, 20], // Korea
+    [59, 36], // India
+    [74, 37], // Indochina
+    [39, 36], // Arabia
+    [47, 28], // Persia
+    [9, 20],  // Iberia
+    [22, 7],  // Scandinavia / Baltic
+    [55, 6],  // Siberia
+    [73, 6],  // Eastern Siberia
+    [28, 16], // Pontic Steppe
+    [48, 14], // Kazakh Steppe
+    [68, 15], // Near Karakorum (wild horses)
+    [84, 28], // Near Linan (silk)
+    [72, 28], // Near Chengdu (tea)
+    [14, 14], // Near Paris (wine/wool)
+    [51, 24], // Near Samarkand (Persian turquoise)
+  ];
+
+  const tryPlaceResource = (col: number, row: number) => {
+    const t = tiles[hexKey(col, row)];
+    if (!t || t.terrain === 'ocean' || t.terrain === 'mountain' || t.cityId || t.resourceSpecialtyId) {
+      return false;
+    }
+    const resId = resolveRegionalSpecialty(col, row, t.terrain);
+    t.resourceSpecialtyId = resId;
+    t.specialty = SPECIALTIES[resId].name;
+    seededResources.push({ col, row });
+    return true;
+  };
+
+  for (const [col, row] of prioritySpots) {
+    if (!tryPlaceResource(col, row)) {
+      const nb = getNeighbors(col, row, MAP_COLS, MAP_ROWS).find((n) => {
+        const nt = tiles[hexKey(n.col, n.row)];
+        return nt && nt.terrain !== 'ocean' && nt.terrain !== 'mountain' && !nt.cityId;
+      });
+      if (nb) tryPlaceResource(nb.col, nb.row);
+    }
+  }
+
+  for (let row = 3; row < MAP_ROWS - 6; row += 2) {
+    for (let col = 6; col < MAP_COLS - 4; col += 3) {
+      if (seededResources.length >= 48) break;
+      const noise = hashNoise(col * 3 + 5, row * 7 + 11);
+      if (noise < 0.35) continue;
+      const tooClose = seededResources.some(
+        (p) => hexDistance(p, { col, row }) < 5
+      );
+      if (tooClose) continue;
+      tryPlaceResource(col, row);
     }
   }
 

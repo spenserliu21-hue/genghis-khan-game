@@ -23,6 +23,7 @@ import type {
   BuildActionType,
   GameState,
   InvestFocus,
+  SpecialtyId,
   TaxRate,
   UnitType,
 } from './types/game';
@@ -146,10 +147,14 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleDispatchCaravan = (homeCityId: string, targetCityId: string) => {
+  const handleDispatchCaravan = (
+    homeCityId: string,
+    targetCityId: string,
+    cargoSpecialtyId?: SpecialtyId
+  ) => {
     setGameState((prev) => {
       if (!prev) return prev;
-      const res = dispatchCaravan(prev, homeCityId, targetCityId);
+      const res = dispatchCaravan(prev, homeCityId, targetCityId, cargoSpecialtyId);
       if (!res.ok && res.error) notify(res.error);
       else notify('商隊已整裝出發！');
       return res.state;

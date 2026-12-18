@@ -1,7 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Minus, Plus, Route } from 'lucide-react';
+import { Compass, Gem, Minus, Plus, Route } from 'lucide-react';
 import { CULTURES, IMPROVEMENT_LABELS, TERRAINS, UNIT_COSTS } from '../data/cultures';
-import type { Caravan, City, CultureId, GameState, HexTile, TerrainType, Unit } from '../types/game';
+import { SPECIALTIES } from '../data/trade';
+import type {
+  Caravan,
+  City,
+  CultureId,
+  GameState,
+  HexTile,
+  Season,
+  TerrainType,
+  Unit,
+} from '../types/game';
 import {
   getNeighbors,
   getReachableHexes,
@@ -21,6 +31,24 @@ interface HexMapCanvasProps {
 const HEX_SIZE = 34;
 const SQRT3 = Math.sqrt(3);
 
+function tileHash(col: number, row: number): number {
+  let n = col * 374761393 + row * 668265263;
+  n = (n ^ (n >> 13)) * 1274126177;
+  return ((n ^ (n >> 16)) >>> 0) / 4294967295;
+}
+
+function getHexVertices(cx: number, cy: number, radius: number): Array<{ x: number; y: number }> {
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 180) * (60 * i - 30);
+    pts.push({
+      x: cx + radius * Math.cos(angle),
+      y: cy + radius * Math.sin(angle),
+    });
+  }
+  return pts;
+}
+
 function drawHexPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number) {
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
@@ -33,173 +61,458 @@ function drawHexPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, radi
   ctx.closePath();
 }
 
+function getSeasonalFill(terrain: TerrainType, season: Season, col: number, row: number): string {
+  const v = (tileHash(col, row) - 0.5) * 14;
+  const shift = (hex: string, dr: number, dg: number, db: number) => {
+    const r = Math.max(0, Math.min(255, parseInt(hex.slice(1, 3), 16) + Math.round(dr + v)));
+    const g = Math.max(0, Math.min(255, parseInt(hex.slice(3, 5), 16) + Math.round(dg + v)));
+    const b = Math.max(0, Math.min(255, parseInt(hex.slice(5, 7), 16) + Math.round(db + v * 0.7)));
+    return `rgb(${r},${g},${b})`;
+  };
+
+  const base = TERRAINS[terrain].fillColor;
+  if (terrain === 'ocean') {
+    return shift('#6c8b9c', -4, -2, 4);
+  }
+  if (season === 'autumn') {
+    if (terrain === 'plains') return shift(base, 14, -4, -10);
+    if (terrain === 'forest') return shift(base, 26, -6, -16);
+    if (terrain === 'steppe') return shift(base, 12, -6, -8);
+  } else if (season === 'winter') {
+    const northFrost = row < 20 ? 1 : row < 28 ? 0.45 : 0;
+    if (northFrost > 0 && terrain !== 'desert') {
+      return shift(base, 28 * northFrost, 30 * northFrost, 34 * northFrost);
+    }
+  } else if (season === 'summer') {
+    if (terrain === 'plains' || terrain === 'steppe') return shift(base, 4, 8, -4);
+  }
+  return shift(base, 0, 0, 0);
+}
+
 function drawTerrainDecor(
   ctx: CanvasRenderingContext2D,
   terrain: TerrainType,
+  season: Season,
   cx: number,
   cy: number,
-  r: number
+  r: number,
+  col: number,
+  row: number
 ) {
+  const h = tileHash(col + 19, row + 7);
   ctx.save();
   switch (terrain) {
     case 'ocean': {
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(cx - r * 0.35, cy - 3);
-      ctx.quadraticCurveTo(cx - r * 0.15, cy - 7, cx, cy - 3);
-      ctx.quadraticCurveTo(cx + r * 0.15, cy + 1, cx + r * 0.35, cy - 3);
-      ctx.stroke();
+      if (h > 0.45) {
+        ctx.strokeStyle = 'rgba(235, 246, 252, 0.22)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(cx - r * 0.34, cy - 2);
+        ctx.quadraticCurveTo(cx - r * 0.14, cy - 6, cx, cy - 2);
+        ctx.quadraticCurveTo(cx + r * 0.14, cy + 2, cx + r * 0.34, cy - 2);
+        ctx.stroke();
+      }
       break;
     }
     case 'mountain': {
-      ctx.fillStyle = '#6c6256';
+      // Shaded twin peaks with ridgeline and snow caps
+      ctx.fillStyle = '#655a4e';
       ctx.beginPath();
-      ctx.moveTo(cx - r * 0.45, cy + r * 0.28);
-      ctx.lineTo(cx - r * 0.1, cy - r * 0.36);
-      ctx.lineTo(cx + r * 0.2, cy + r * 0.28);
+      ctx.moveTo(cx - r * 0.48, cy + r * 0.3);
+      ctx.lineTo(cx - r * 0.12, cy - r * 0.42);
+      ctx.lineTo(cx + r * 0.22, cy + r * 0.3);
       ctx.closePath();
       ctx.fill();
 
-      ctx.fillStyle = '#7e7366';
+      ctx.fillStyle = '#857869';
       ctx.beginPath();
-      ctx.moveTo(cx - r * 0.05, cy + r * 0.3);
-      ctx.lineTo(cx + r * 0.25, cy - r * 0.26);
-      ctx.lineTo(cx + r * 0.48, cy + r * 0.3);
+      ctx.moveTo(cx - r * 0.12, cy - r * 0.42);
+      ctx.lineTo(cx + r * 0.05, cy + r * 0.3);
+      ctx.lineTo(cx + r * 0.22, cy + r * 0.3);
       ctx.closePath();
       ctx.fill();
 
-      // Snow cap
-      ctx.fillStyle = '#efe9dc';
+      ctx.fillStyle = '#73675a';
       ctx.beginPath();
-      ctx.moveTo(cx - r * 0.1, cy - r * 0.36);
-      ctx.lineTo(cx - r * 0.21, cy - r * 0.16);
-      ctx.lineTo(cx, cy - r * 0.18);
+      ctx.moveTo(cx - r * 0.04, cy + r * 0.32);
+      ctx.lineTo(cx + r * 0.26, cy - r * 0.3);
+      ctx.lineTo(cx + r * 0.5, cy + r * 0.32);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#f3ede1';
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.12, cy - r * 0.42);
+      ctx.lineTo(cx - r * 0.24, cy - r * 0.18);
+      ctx.lineTo(cx - r * 0.09, cy - r * 0.22);
+      ctx.lineTo(cx, cy - r * 0.17);
       ctx.closePath();
       ctx.fill();
       break;
     }
     case 'hills': {
-      ctx.strokeStyle = 'rgba(72, 54, 34, 0.35)';
-      ctx.lineWidth = 1.5;
+      ctx.fillStyle = 'rgba(130, 108, 74, 0.28)';
       ctx.beginPath();
-      ctx.arc(cx - 5, cy + 8, 9, Math.PI, 0);
+      ctx.ellipse(cx - 5, cy + 7, 11, 6, 0, Math.PI, 0);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx + 8, cy + 9, 9, 5, 0, Math.PI, 0);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(72, 54, 34, 0.45)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(cx - 5, cy + 7, 9, Math.PI, 0);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(cx + 8, cy + 10, 7, Math.PI, 0);
+      ctx.arc(cx + 8, cy + 9, 7, Math.PI, 0);
       ctx.stroke();
       break;
     }
     case 'forest': {
-      ctx.fillStyle = '#4c6d3b';
+      const treeFill =
+        season === 'autumn' ? '#8c6931' : season === 'winter' && row < 20 ? '#5c7566' : '#436534';
+      const highlightFill =
+        season === 'autumn' ? '#b8883b' : '#577c45';
       const trees = [
-        [-8, 3],
-        [6, 5],
-        [-1, -6],
+        [-9, 4],
+        [7, 6],
+        [-1, -7],
       ];
       for (const [dx, dy] of trees) {
+        ctx.fillStyle = treeFill;
         ctx.beginPath();
-        ctx.moveTo(cx + dx, cy + dy - 7);
-        ctx.lineTo(cx + dx - 5, cy + dy + 4);
-        ctx.lineTo(cx + dx + 5, cy + dy + 4);
+        ctx.moveTo(cx + dx, cy + dy - 8);
+        ctx.lineTo(cx + dx - 5.5, cy + dy + 4);
+        ctx.lineTo(cx + dx + 5.5, cy + dy + 4);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = highlightFill;
+        ctx.beginPath();
+        ctx.moveTo(cx + dx, cy + dy - 8);
+        ctx.lineTo(cx + dx, cy + dy + 4);
+        ctx.lineTo(cx + dx + 5.5, cy + dy + 4);
         ctx.closePath();
         ctx.fill();
       }
       break;
     }
     case 'steppe': {
-      ctx.strokeStyle = 'rgba(110, 96, 38, 0.35)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(104, 88, 36, 0.4)';
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.moveTo(cx - 8, cy + 5);
-      ctx.lineTo(cx - 10, cy - 2);
-      ctx.moveTo(cx - 5, cy + 5);
-      ctx.lineTo(cx - 4, cy - 3);
+      ctx.moveTo(cx - 9, cy + 6);
+      ctx.lineTo(cx - 11, cy - 1);
+      ctx.moveTo(cx - 6, cy + 6);
+      ctx.lineTo(cx - 5, cy - 2);
       ctx.moveTo(cx + 7, cy - 2);
       ctx.lineTo(cx + 9, cy - 8);
       ctx.stroke();
       break;
     }
+    case 'plains': {
+      if (h > 0.55) {
+        ctx.fillStyle = 'rgba(90, 114, 46, 0.28)';
+        ctx.beginPath();
+        ctx.arc(cx - 8, cy + 4, 2, 0, Math.PI * 2);
+        ctx.arc(cx + 9, cy - 5, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
     case 'desert': {
-      ctx.strokeStyle = 'rgba(166, 124, 62, 0.45)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(166, 120, 56, 0.5)';
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.moveTo(cx - 12, cy + 4);
-      ctx.quadraticCurveTo(cx - 3, cy - 2, cx + 10, cy + 4);
+      ctx.moveTo(cx - 13, cy + 5);
+      ctx.quadraticCurveTo(cx - 3, cy - 2, cx + 11, cy + 5);
       ctx.stroke();
+      if (h > 0.6) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 8, cy - 5);
+        ctx.quadraticCurveTo(cx, cy - 9, cx + 8, cy - 5);
+        ctx.stroke();
+      }
       break;
     }
     case 'tundra': {
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
-      ctx.fillRect(cx - 9, cy - 4, 2, 2);
-      ctx.fillRect(cx + 6, cy + 4, 2, 2);
-      ctx.fillRect(cx + 2, cy - 8, 2, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillRect(cx - 9, cy - 4, 2.2, 2.2);
+      ctx.fillRect(cx + 6, cy + 4, 2.2, 2.2);
+      ctx.fillRect(cx + 2, cy - 8, 2.2, 2.2);
       break;
     }
-    default:
-      break;
   }
   ctx.restore();
 }
 
-function drawImprovementGlyph(
+function drawCompassRose(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.strokeStyle = '#efe0bb';
+  ctx.fillStyle = '#efe0bb';
+  ctx.lineWidth = 1.3;
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const pts = [
+    [0, -34],
+    [7, -7],
+    [34, 0],
+    [7, 7],
+    [0, 34],
+    [-7, 7],
+    [-34, 0],
+    [-7, -7],
+  ];
+  ctx.beginPath();
+  pts.forEach(([dx, dy], idx) => {
+    if (idx === 0) ctx.moveTo(cx + dx, cy + dy);
+    else ctx.lineTo(cx + dx, cy + dy);
+  });
+  ctx.closePath();
+  ctx.stroke();
+
+  ctx.font = 'bold 11px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('N', cx, cy - 42);
+  ctx.fillText('S', cx, cy + 42);
+  ctx.fillText('W', cx - 42, cy);
+  ctx.fillText('E', cx + 42, cy);
+  ctx.restore();
+}
+
+function drawImprovementSprite(
   ctx: CanvasRenderingContext2D,
   tile: HexTile,
   cx: number,
-  cy: number
+  cy: number,
+  zoom: number
 ) {
   if (tile.improvement === 'none' || tile.cityId) return;
   ctx.save();
 
-  ctx.fillStyle = 'rgba(28, 21, 14, 0.78)';
-  ctx.strokeStyle = '#e5bd6e';
-  ctx.lineWidth = 1.2;
+  // Ground shadow base
+  ctx.fillStyle = 'rgba(26, 19, 12, 0.35)';
   ctx.beginPath();
-  ctx.roundRect(cx - 11, cy - 10, 22, 18, 4);
+  ctx.ellipse(cx, cy + 7, 13, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  switch (tile.improvement) {
+    case 'farm': {
+      // Golden terraced wheat strips + tiny barn
+      ctx.fillStyle = '#d9b44a';
+      ctx.fillRect(cx - 12, cy - 2, 16, 10);
+      ctx.strokeStyle = '#8b6820';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i <= 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, cy - 2 + i * 3.3);
+        ctx.lineTo(cx + 4, cy - 2 + i * 3.3);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#a83c2b';
+      ctx.beginPath();
+      ctx.moveTo(cx + 3, cy - 3);
+      ctx.lineTo(cx + 8, cy - 9);
+      ctx.lineTo(cx + 13, cy - 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#e7d5b3';
+      ctx.fillRect(cx + 4, cy - 3, 8, 7);
+      break;
+    }
+    case 'pasture': {
+      // Wooden fence corral + grazing horses
+      ctx.strokeStyle = '#6f4b27';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(cx - 12, cy - 5, 24, 13);
+      ctx.fillStyle = '#f5ecd9';
+      ctx.fillRect(cx - 7, cy - 1, 5, 4);
+      ctx.fillRect(cx - 8, cy - 3, 2, 3);
+      ctx.fillStyle = '#8a522a';
+      ctx.fillRect(cx + 2, cy, 6, 4);
+      ctx.fillRect(cx + 7, cy - 2, 2, 3);
+      break;
+    }
+    case 'village': {
+      // Cozy pitched-roof cottages
+      const houses = [
+        [-8, 1],
+        [4, 2],
+        [-2, -6],
+      ];
+      for (const [dx, dy] of houses) {
+        ctx.fillStyle = '#eadac0';
+        ctx.fillRect(cx + dx - 4, cy + dy - 1, 8, 6);
+        ctx.fillStyle = '#9e4735';
+        ctx.beginPath();
+        ctx.moveTo(cx + dx - 5, cy + dy - 1);
+        ctx.lineTo(cx + dx, cy + dy - 6);
+        ctx.lineTo(cx + dx + 5, cy + dy - 1);
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    }
+    case 'market': {
+      // Merchant awnings
+      ctx.fillStyle = '#f0e2c4';
+      ctx.fillRect(cx - 11, cy - 2, 22, 9);
+      ctx.fillStyle = '#c44233';
+      ctx.beginPath();
+      ctx.moveTo(cx - 13, cy - 2);
+      ctx.lineTo(cx - 8, cy - 9);
+      ctx.lineTo(cx + 8, cy - 9);
+      ctx.lineTo(cx + 13, cy - 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f2c15a';
+      ctx.fillRect(cx - 4, cy - 9, 3, 7);
+      ctx.fillRect(cx + 2, cy - 9, 3, 7);
+      break;
+    }
+    case 'academy': {
+      // Classical scholar pavilion / library
+      ctx.fillStyle = '#e7ddc7';
+      ctx.fillRect(cx - 10, cy - 3, 20, 10);
+      ctx.fillStyle = '#5f4b82';
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy - 3);
+      ctx.lineTo(cx, cy - 11);
+      ctx.lineTo(cx + 12, cy - 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#473a2a';
+      ctx.fillRect(cx - 7, cy - 2, 2, 9);
+      ctx.fillRect(cx - 1, cy - 2, 2, 9);
+      ctx.fillRect(cx + 5, cy - 2, 2, 9);
+      break;
+    }
+    case 'caravanserai': {
+      // Golden arched silk-road inn
+      ctx.fillStyle = '#d9b578';
+      ctx.fillRect(cx - 12, cy - 4, 24, 11);
+      ctx.fillStyle = '#e8b343';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 4, 7, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#3b2817';
+      ctx.beginPath();
+      ctx.arc(cx, cy + 7, 4.5, Math.PI, 0);
+      ctx.fill();
+      ctx.strokeStyle = '#ffdf87';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(cx - 12, cy - 4, 24, 11);
+      break;
+    }
+    case 'irrigation_canal': {
+      // Shimmering turquoise aqueduct & stone arch
+      ctx.fillStyle = '#4cbbe0';
+      ctx.beginPath();
+      ctx.roundRect(cx - 13, cy - 4, 26, 9, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#d6ecf5';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, cy);
+      ctx.lineTo(cx + 9, cy);
+      ctx.stroke();
+      ctx.fillStyle = '#cfc3ad';
+      ctx.fillRect(cx - 5, cy - 7, 10, 4);
+      break;
+    }
+    case 'horse_breeding': {
+      // Grand royal paddock + scarlet pennant
+      ctx.strokeStyle = '#f2c15a';
+      ctx.lineWidth = 1.6;
+      ctx.fillStyle = 'rgba(40, 82, 49, 0.78)';
+      ctx.fillRect(cx - 12, cy - 5, 24, 12);
+      ctx.strokeRect(cx - 12, cy - 5, 24, 12);
+      ctx.fillStyle = '#f7e6c4';
+      ctx.fillRect(cx - 5, cy - 1, 8, 4);
+      ctx.fillRect(cx + 2, cy - 4, 3, 4);
+      ctx.fillStyle = '#d14334';
+      ctx.fillRect(cx - 10, cy - 11, 2, 7);
+      ctx.fillRect(cx - 8, cy - 11, 6, 4);
+      break;
+    }
+    case 'citadel': {
+      // Twin-towered stone fortress
+      ctx.fillStyle = '#b4bcc2';
+      ctx.strokeStyle = '#2d353b';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(cx - 11, cy - 5, 22, 12);
+      ctx.strokeRect(cx - 11, cy - 5, 22, 12);
+      ctx.fillRect(cx - 12, cy - 10, 6, 17);
+      ctx.strokeRect(cx - 12, cy - 10, 6, 17);
+      ctx.fillRect(cx + 6, cy - 10, 6, 17);
+      ctx.strokeRect(cx + 6, cy - 10, 6, 17);
+      ctx.fillStyle = '#d14334';
+      ctx.fillRect(cx, cy - 12, 2, 7);
+      ctx.fillRect(cx + 2, cy - 12, 5, 3);
+      break;
+    }
+  }
+
+  if (zoom >= 1.15) {
+    const label = IMPROVEMENT_LABELS[tile.improvement];
+    ctx.font = 'bold 9.5px "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(20, 15, 10, 0.8)';
+    const w = ctx.measureText(label).width + 6;
+    ctx.fillRect(cx - w / 2, cy + 10, w, 12);
+    ctx.fillStyle = '#f5e2ba';
+    ctx.fillText(label, cx, cy + 11);
+  }
+
+  ctx.restore();
+}
+
+function drawResourceNode(
+  ctx: CanvasRenderingContext2D,
+  tile: HexTile,
+  cx: number,
+  cy: number,
+  zoom: number
+) {
+  if (!tile.resourceSpecialtyId || tile.cityId) return;
+  const spec = SPECIALTIES[tile.resourceSpecialtyId];
+  if (!spec) return;
+
+  ctx.save();
+  const rx = tile.improvement !== 'none' ? cx + 13 : cx;
+  const ry = tile.improvement !== 'none' ? cy - 12 : cy;
+
+  ctx.fillStyle = 'rgba(22, 16, 11, 0.88)';
+  ctx.strokeStyle = spec.color;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(rx, ry, 9, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
+  ctx.fillStyle = spec.color;
+  ctx.font = 'bold 10px "Microsoft JhengHei", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.fillText(spec.shortSymbol, rx, ry + 0.5);
 
-  switch (tile.improvement) {
-    case 'farm':
-      ctx.fillStyle = '#f3d16c';
-      ctx.fillText('田', cx, cy - 1);
-      break;
-    case 'pasture':
-      ctx.fillStyle = '#9be08a';
-      ctx.fillText('牧', cx, cy - 1);
-      break;
-    case 'village':
-      ctx.fillStyle = '#f2b880';
-      ctx.fillText('村', cx, cy - 1);
-      break;
-    case 'market':
-      ctx.fillStyle = '#7cd7ec';
-      ctx.fillText('市', cx, cy - 1);
-      break;
-    case 'academy':
-      ctx.fillStyle = '#d3b5f8';
-      ctx.fillText('學', cx, cy - 1);
-      break;
-    case 'caravanserai':
-      ctx.fillStyle = '#ffcb6b';
-      ctx.fillText('驛', cx, cy - 1);
-      break;
-    case 'irrigation_canal':
-      ctx.fillStyle = '#6bd8ff';
-      ctx.fillText('渠', cx, cy - 1);
-      break;
-    case 'horse_breeding':
-      ctx.fillStyle = '#79f09f';
-      ctx.fillText('馬', cx, cy - 1);
-      break;
-    case 'citadel':
-      ctx.fillStyle = '#dce6f2';
-      ctx.fillText('堡', cx, cy - 1);
-      break;
+  if (zoom >= 1.25 && tile.improvement === 'none') {
+    ctx.font = 'bold 9px "Microsoft JhengHei", sans-serif';
+    ctx.fillStyle = 'rgba(20, 15, 10, 0.78)';
+    const tw = ctx.measureText(spec.name).width + 6;
+    ctx.fillRect(rx - tw / 2, ry + 11, tw, 11);
+    ctx.fillStyle = spec.color;
+    ctx.fillText(spec.name, rx, ry + 16.5);
   }
   ctx.restore();
 }
@@ -209,24 +522,37 @@ function drawCitySprite(
   city: City,
   factionColor: string,
   cx: number,
-  cy: number
+  cy: number,
+  zoom: number
 ) {
   ctx.save();
 
-  // Base platform
+  const radius = 14 + Math.min(3, city.scale - 1);
+  // Drop shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.beginPath();
+  ctx.arc(cx + 1.5, cy, radius + 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer stone/palisade ring
   ctx.fillStyle = '#241b13';
   ctx.strokeStyle = factionColor;
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.8;
   ctx.beginPath();
-  ctx.arc(cx, cy - 2, 15, 0, Math.PI * 2);
+  ctx.arc(cx, cy - 2, radius, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(247, 224, 168, 0.5)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(cx, cy - 2, radius - 3, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.fillStyle = '#f7e5bc';
   const drawCultureIcon = (culture: CultureId) => {
     switch (culture) {
       case 'mongol':
-        // Yurt dome
         ctx.beginPath();
         ctx.arc(cx, cy + 1, 8, Math.PI, 0);
         ctx.lineTo(cx + 8, cy + 5);
@@ -236,7 +562,6 @@ function drawCitySprite(
         ctx.fillRect(cx - 1.5, cy - 10, 3, 4);
         break;
       case 'chinese':
-        // Pagoda / gate roof
         ctx.beginPath();
         ctx.moveTo(cx - 10, cy - 1);
         ctx.lineTo(cx, cy - 10);
@@ -246,7 +571,6 @@ function drawCitySprite(
         ctx.fillRect(cx - 6, cy - 1, 12, 7);
         break;
       case 'islamic':
-        // Dome + minaret
         ctx.beginPath();
         ctx.arc(cx - 2, cy - 1, 6, Math.PI, 0);
         ctx.lineTo(cx + 4, cy + 5);
@@ -256,7 +580,6 @@ function drawCitySprite(
         ctx.fillRect(cx + 5, cy - 9, 3, 14);
         break;
       case 'european':
-        // Battlement castle
         ctx.fillRect(cx - 7, cy - 5, 14, 10);
         ctx.fillRect(cx - 7, cy - 9, 3, 4);
         ctx.fillRect(cx - 1.5, cy - 9, 3, 4);
@@ -267,7 +590,11 @@ function drawCitySprite(
   drawCultureIcon(city.culture);
 
   // City Nameplate
-  const label = `${city.name} Lv.${city.scale}`;
+  const spec = SPECIALTIES[city.specialtyId];
+  const label =
+    zoom >= 1.05 && spec
+      ? `${city.name} Lv.${city.scale} · ${spec.shortSymbol}`
+      : `${city.name} Lv.${city.scale}`;
   ctx.font = 'bold 11.5px "Microsoft JhengHei", sans-serif';
   const metrics = ctx.measureText(label);
   const padX = 7;
@@ -276,9 +603,9 @@ function drawCitySprite(
   const bx = cx - bw / 2;
   const by = cy + 16;
 
-  ctx.fillStyle = 'rgba(20, 15, 11, 0.9)';
+  ctx.fillStyle = 'rgba(20, 15, 11, 0.92)';
   ctx.strokeStyle = factionColor;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.roundRect(bx, by, bw, bh, 4);
   ctx.fill();
@@ -302,22 +629,28 @@ function drawUnitToken(
   hasCityHere: boolean
 ) {
   ctx.save();
-  const ux = hasCityHere ? cx + 15 : cx;
-  const uy = hasCityHere ? cy - 13 : cy - 1;
+  const ux = hasCityHere ? cx + 16 : cx;
+  const uy = hasCityHere ? cy - 14 : cy - 1;
 
   if (isSelected) {
     ctx.strokeStyle = '#ffe17d';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(ux, uy, 14, 0, Math.PI * 2);
+    ctx.arc(ux, uy, 14.5, 0, Math.PI * 2);
     ctx.stroke();
   }
 
+  // Heraldic shield token
   ctx.fillStyle = factionColor;
   ctx.strokeStyle = '#1b140d';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(ux - 10, uy - 10, 20, 20, 5);
+  ctx.moveTo(ux - 10, uy - 10);
+  ctx.lineTo(ux + 10, uy - 10);
+  ctx.lineTo(ux + 10, uy + 3);
+  ctx.lineTo(ux, uy + 12);
+  ctx.lineTo(ux - 10, uy + 3);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
@@ -325,13 +658,14 @@ function drawUnitToken(
   ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(UNIT_COSTS[unit.type]?.shortGlyph ?? '兵', ux, uy + 0.5);
+  ctx.fillText(UNIT_COSTS[unit.type]?.shortGlyph ?? '兵', ux, uy - 1);
 
-  // AP indicator dot
+  // AP bar underneath
+  const ratio = Math.max(0, Math.min(1, unit.ap / Math.max(1, unit.maxAp)));
+  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  ctx.fillRect(ux - 9, uy + 13, 18, 3.2);
   ctx.fillStyle = unit.ap >= 1 ? '#72f09a' : '#888';
-  ctx.beginPath();
-  ctx.arc(ux + 9, uy - 9, 3.2, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillRect(ux - 9, uy + 13, 18 * ratio, 3.2);
 
   ctx.restore();
 }
@@ -347,8 +681,8 @@ function drawCaravanToken(
   ctx.save();
   const x = cx - 12 + offsetIdx * 8;
   const y = cy + 8 + offsetIdx * 4;
+  const cargoSpec = SPECIALTIES[caravan.cargoSpecialtyId];
 
-  // Diamond caravan token
   ctx.fillStyle = '#d6972e';
   ctx.strokeStyle = factionColor;
   ctx.lineWidth = 2;
@@ -367,6 +701,16 @@ function drawCaravanToken(
   ctx.textBaseline = 'middle';
   ctx.fillText(caravan.direction === 'outbound' ? '商' : '歸', x, y + 0.5);
 
+  if (cargoSpec) {
+    ctx.fillStyle = cargoSpec.color;
+    ctx.strokeStyle = '#1b140d';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x + 8, y - 8, 3.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   ctx.restore();
 }
 
@@ -379,13 +723,13 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
-
   const minimapBaseRef = useRef<HTMLCanvasElement | null>(null);
 
   const [size, setSize] = useState({ width: 900, height: 600 });
-  const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 0.85 });
+  const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 0.9 });
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [showTradeRoutes, setShowTradeRoutes] = useState(true);
+  const [showResources, setShowResources] = useState(true);
 
   const dragRef = useRef<{
     active: boolean;
@@ -396,7 +740,6 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     camY: number;
   }>({ active: false, moved: false, startX: 0, startY: 0, camX: 0, camY: 0 });
 
-  // Measure container
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -424,17 +767,15 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     [size.width, size.height]
   );
 
-  // Center on focusTarget whenever it changes
   useEffect(() => {
     if (!focusTarget || size.width <= 0) return;
     centerOnHex(focusTarget.col, focusTarget.row);
   }, [focusTarget, centerOnHex, size.width]);
 
-  // Keyboard panning (WASD / Arrow keys)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const step = 48;
       switch (e.key) {
         case 'ArrowLeft':
@@ -491,8 +832,8 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
 
     // Antique sea background
     const bgGrad = ctx.createLinearGradient(0, 0, 0, size.height);
-    bgGrad.addColorStop(0, '#6a8796');
-    bgGrad.addColorStop(1, '#587280');
+    bgGrad.addColorStop(0, '#5f7d8d');
+    bgGrad.addColorStop(1, '#4c6775');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, size.width, size.height);
 
@@ -500,7 +841,6 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     ctx.translate(camera.x, camera.y);
     ctx.scale(camera.zoom, camera.zoom);
 
-    // Compute visible hex bounds (viewport culling for 100x50 performance)
     const wx0 = -camera.x / camera.zoom;
     const wy0 = -camera.y / camera.zoom;
     const wx1 = (size.width - camera.x) / camera.zoom;
@@ -510,91 +850,174 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     const maxRow = Math.min(state.mapRows - 1, Math.ceil(wy1 / (HEX_SIZE * 1.5)) + 2);
     const minCol = Math.max(0, Math.floor(wx0 / (HEX_SIZE * SQRT3)) - 2);
     const maxCol = Math.min(state.mapCols - 1, Math.ceil(wx1 / (HEX_SIZE * SQRT3)) + 2);
-    const showMicroDecor = camera.zoom >= 0.52;
+    const showMicroDecor = camera.zoom >= 0.5;
 
-    // 1. Draw hex fills, territory overlays, terrain decor (culled)
+    // 0. Vintage cartographic lat/long grid lines
+    ctx.save();
+    ctx.strokeStyle = 'rgba(235, 224, 195, 0.08)';
+    ctx.lineWidth = 1;
+    for (let r = 0; r < state.mapRows; r += 8) {
+      const y = r * HEX_SIZE * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(state.mapCols * HEX_SIZE * SQRT3, y);
+      ctx.stroke();
+    }
+    for (let c = 0; c < state.mapCols; c += 10) {
+      const x = c * HEX_SIZE * SQRT3;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, state.mapRows * HEX_SIZE * 1.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 1. Hex fills, territory tints, shoreline glow, terrain decor
     for (let row = minRow; row <= maxRow; row++) {
       for (let col = minCol; col <= maxCol; col++) {
         const key = hexKey(col, row);
         const tile = state.tiles[key];
         if (!tile) continue;
         const { x, y } = hexToPixel(col, row, HEX_SIZE);
-        const tInfo = TERRAINS[tile.terrain];
 
         drawHexPath(ctx, x, y, HEX_SIZE);
-        ctx.fillStyle = tInfo.fillColor;
+        ctx.fillStyle = getSeasonalFill(tile.terrain, state.season, col, row);
         ctx.fill();
+
+        // Shallow shoreline tint on ocean hexes adjacent to land
+        if (tile.terrain === 'ocean') {
+          const touchesLand = getNeighbors(col, row, state.mapCols, state.mapRows).some((n) => {
+            const nt = state.tiles[hexKey(n.col, n.row)];
+            return nt && nt.terrain !== 'ocean';
+          });
+          if (touchesLand) {
+            ctx.fillStyle = 'rgba(138, 191, 206, 0.28)';
+            ctx.fill();
+          }
+        }
 
         // Faction territory subtle tint
         if (tile.ownerFactionId && tile.terrain !== 'ocean') {
           const faction = state.factions[tile.ownerFactionId];
           if (faction) {
-            ctx.fillStyle = `${faction.color}38`;
+            ctx.fillStyle = `${faction.color}36`;
             ctx.fill();
           }
         }
 
-        // Base grid stroke
-        ctx.strokeStyle = tInfo.strokeColor;
-        ctx.lineWidth = 0.9;
+        // Subtle grid stroke
+        ctx.strokeStyle =
+          tile.terrain === 'ocean' ? 'rgba(65, 92, 107, 0.35)' : 'rgba(72, 58, 40, 0.28)';
+        ctx.lineWidth = 0.8;
         ctx.stroke();
 
         // Reachable highlight
-        if (reachable?.has(key) && !(selectedUnit && selectedUnit.col === col && selectedUnit.row === row)) {
+        if (
+          reachable?.has(key) &&
+          !(selectedUnit && selectedUnit.col === col && selectedUnit.row === row)
+        ) {
           drawHexPath(ctx, x, y, HEX_SIZE - 2);
-          ctx.fillStyle = 'rgba(247, 219, 120, 0.25)';
+          ctx.fillStyle = 'rgba(247, 219, 120, 0.26)';
           ctx.fill();
-          ctx.strokeStyle = 'rgba(255, 226, 130, 0.8)';
+          ctx.strokeStyle = 'rgba(255, 226, 130, 0.85)';
           ctx.lineWidth = 1.4;
           ctx.stroke();
         }
 
         if (showMicroDecor) {
-          drawTerrainDecor(ctx, tile.terrain, x, y, HEX_SIZE);
+          drawTerrainDecor(ctx, tile.terrain, state.season, x, y, HEX_SIZE, col, row);
         }
       }
     }
 
-    // 2. Draw territory borders on edges bordering other owners or unowned (culled)
+    // 2. Outer-frontier territory borders (only stroke edges facing different owner)
+    // Edge i (0..5) of pointy-top odd-r hex corresponds to specific neighbor offset
+    const oddEdgeNeighbors: Array<[number, number]> = [
+      [1, 0],   // edge 0: -30°..30° (East)
+      [1, 1],   // edge 1: 30°..90° (SE)
+      [0, 1],   // edge 2: 90°..150° (SW)
+      [-1, 0],  // edge 3: 150°..210° (West)
+      [0, -1],  // edge 4: 210°..270° (NW)
+      [1, -1],  // edge 5: 270°..330° (NE)
+    ];
+    const evenEdgeNeighbors: Array<[number, number]> = [
+      [1, 0],   // East
+      [0, 1],   // SE
+      [-1, 1],  // SW
+      [-1, 0],  // West
+      [-1, -1], // NW
+      [0, -1],  // NE
+    ];
+
+    ctx.save();
+    ctx.lineCap = 'round';
     for (let row = minRow; row <= maxRow; row++) {
+      const edgeOffsets = (row & 1) === 1 ? oddEdgeNeighbors : evenEdgeNeighbors;
       for (let col = minCol; col <= maxCol; col++) {
         const tile = state.tiles[hexKey(col, row)];
         if (!tile?.ownerFactionId || tile.terrain === 'ocean') continue;
         const faction = state.factions[tile.ownerFactionId];
         if (!faction) continue;
+
         const { x, y } = hexToPixel(col, row, HEX_SIZE);
-        drawHexPath(ctx, x, y, HEX_SIZE - 1.5);
-        ctx.strokeStyle = `${faction.color}aa`;
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
+        const verts = getHexVertices(x, y, HEX_SIZE - 1);
+
+        ctx.strokeStyle = faction.color;
+        ctx.lineWidth = 2.6;
+
+        for (let e = 0; e < 6; e++) {
+          const [dc, dr] = edgeOffsets[e];
+          const nc = col + dc;
+          const nr = row + dr;
+          const nt =
+            nc >= 0 && nc < state.mapCols && nr >= 0 && nr < state.mapRows
+              ? state.tiles[hexKey(nc, nr)]
+              : null;
+          if (!nt || nt.ownerFactionId !== tile.ownerFactionId || nt.terrain === 'ocean') {
+            const v1 = verts[e];
+            const v2 = verts[(e + 1) % 6];
+            ctx.beginPath();
+            ctx.moveTo(v1.x, v1.y);
+            ctx.lineTo(v2.x, v2.y);
+            ctx.stroke();
+          }
+        }
       }
     }
+    ctx.restore();
 
-    // 3. Draw road network connecting adjacent road/city tiles (culled)
+    // 2b. Decorative Compass Rose in the southwestern ocean
+    const compassPos = hexToPixel(14, 44, HEX_SIZE);
+    drawCompassRose(ctx, compassPos.x, compassPos.y);
+
+    // 3. Road network connecting adjacent road/city/caravanserai tiles
     ctx.save();
     ctx.lineCap = 'round';
+    const isRoadLike = (t?: HexTile) =>
+      Boolean(t && (t.hasRoad || t.cityId !== null || t.improvement === 'caravanserai'));
+
     for (let row = minRow; row <= maxRow; row++) {
       for (let col = minCol; col <= maxCol; col++) {
         const tile = state.tiles[hexKey(col, row)];
-        if (!tile || (!tile.hasRoad && !tile.cityId)) continue;
+        if (!isRoadLike(tile)) continue;
         const a = hexToPixel(tile.col, tile.row, HEX_SIZE);
         const neighbors = getNeighbors(tile.col, tile.row, state.mapCols, state.mapRows);
         let hasAdjacentRoad = false;
         for (const n of neighbors) {
           const nt = state.tiles[hexKey(n.col, n.row)];
-          if (!nt || (!nt.hasRoad && !nt.cityId)) continue;
+          if (!isRoadLike(nt)) continue;
           hasAdjacentRoad = true;
           if (n.row > tile.row || (n.row === tile.row && n.col > tile.col)) {
             const b = hexToPixel(n.col, n.row, HEX_SIZE);
-            ctx.strokeStyle = '#5c4228';
-            ctx.lineWidth = 5.5;
+            ctx.strokeStyle = '#583f25';
+            ctx.lineWidth = 5.4;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(b.x, b.y);
             ctx.stroke();
 
-            ctx.strokeStyle = '#d9be8b';
-            ctx.lineWidth = 2.6;
+            ctx.strokeStyle = '#dec493';
+            ctx.lineWidth = 2.4;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(b.x, b.y);
@@ -602,8 +1025,8 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
           }
         }
         if (!hasAdjacentRoad && tile.hasRoad && !tile.cityId) {
-          ctx.fillStyle = '#d9be8b';
-          ctx.strokeStyle = '#5c4228';
+          ctx.fillStyle = '#dec493';
+          ctx.strokeStyle = '#583f25';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(a.x, a.y, 4.5, 0, Math.PI * 2);
@@ -614,7 +1037,7 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     }
     ctx.restore();
 
-    // 4. Draw hovered path preview
+    // 4. Hovered movement path preview
     if (hoveredPath.length > 1) {
       ctx.save();
       ctx.strokeStyle = '#ffe985';
@@ -630,7 +1053,7 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
       ctx.restore();
     }
 
-    // 4b. Draw player trade route lines
+    // 4b. Player trade route lines
     if (showTradeRoutes) {
       ctx.save();
       ctx.lineWidth = 2.2;
@@ -639,8 +1062,8 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
         if (caravan.factionId !== state.playerFactionId || caravan.path.length < 2) continue;
         ctx.strokeStyle =
           caravan.direction === 'outbound'
-            ? 'rgba(247, 206, 102, 0.78)'
-            : 'rgba(116, 224, 179, 0.78)';
+            ? 'rgba(247, 206, 102, 0.82)'
+            : 'rgba(116, 224, 179, 0.82)';
         ctx.beginPath();
         caravan.path.forEach((pt, idx) => {
           const p = hexToPixel(pt.col, pt.row, HEX_SIZE);
@@ -652,13 +1075,18 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
       ctx.restore();
     }
 
-    // 5. Draw improvements (culled)
+    // 5. Improvements & wild regional resource nodes (culled)
     for (let row = minRow; row <= maxRow; row++) {
       for (let col = minCol; col <= maxCol; col++) {
         const tile = state.tiles[hexKey(col, row)];
-        if (!tile || tile.improvement === 'none' || tile.cityId) continue;
+        if (!tile || tile.cityId) continue;
         const { x, y } = hexToPixel(tile.col, tile.row, HEX_SIZE);
-        drawImprovementGlyph(ctx, tile, x, y);
+        if (tile.improvement !== 'none') {
+          drawImprovementSprite(ctx, tile, x, y, camera.zoom);
+        }
+        if (showResources && tile.resourceSpecialtyId) {
+          drawResourceNode(ctx, tile, x, y, camera.zoom);
+        }
       }
     }
 
@@ -676,19 +1104,19 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
       const hov = state.tiles[hoveredKey];
       const { x, y } = hexToPixel(hov.col, hov.row, HEX_SIZE);
       drawHexPath(ctx, x, y, HEX_SIZE - 1);
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.52)';
       ctx.lineWidth = 1.6;
       ctx.stroke();
     }
 
-    // 7. Draw cities (drawn after tiles/roads so labels sit cleanly on top)
+    // 7. Cities
     for (const city of Object.values(state.cities)) {
       const faction = state.factions[city.factionId];
       const { x, y } = hexToPixel(city.col, city.row, HEX_SIZE);
-      drawCitySprite(ctx, city, faction?.color ?? '#c98a2c', x, y);
+      drawCitySprite(ctx, city, faction?.color ?? '#c98a2c', x, y, camera.zoom);
     }
 
-    // 8. Draw units
+    // 8. Units
     const unitsByKey = new Map<string, Unit[]>();
     for (const unit of Object.values(state.units)) {
       const k = hexKey(unit.col, unit.row);
@@ -715,7 +1143,7 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
       });
     }
 
-    // 9. Draw active caravans
+    // 9. Active caravans
     const caravansByKey = new Map<string, Caravan[]>();
     for (const caravan of Object.values(state.caravans)) {
       const k = hexKey(caravan.col, caravan.row);
@@ -732,9 +1160,9 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     }
 
     ctx.restore();
-  }, [state, size, camera, reachable, selectedUnit, hoveredKey, hoveredPath, showTradeRoutes]);
+  }, [state, size, camera, reachable, selectedUnit, hoveredKey, hoveredPath, showTradeRoutes, showResources]);
 
-  // Offscreen Minimap Terrain + City Cache (rebuilt only when map/cities/factions change)
+  // Offscreen Minimap Terrain + City Cache
   useEffect(() => {
     const w = 240;
     const h = 120;
@@ -775,7 +1203,7 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     }
   }, [state.tiles, state.cities, state.factions, state.mapCols, state.mapRows]);
 
-  // Visible Minimap Composite (blits cached base + viewport rectangle)
+  // Visible Minimap Composite
   useEffect(() => {
     const mini = minimapRef.current;
     const base = minimapBaseRef.current;
@@ -859,15 +1287,12 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     if (!coord) return;
     const clickedKey = hexKey(coord.col, coord.row);
 
-    // If a player unit is selected and user clicks a reachable tile (not own tile), move it!
     if (
       selectedUnit &&
       selectedUnit.factionId === state.playerFactionId &&
       reachable?.has(clickedKey) &&
       !(selectedUnit.col === coord.col && selectedUnit.row === coord.row)
     ) {
-      // Allow clicking friendly city/unit tile if they clearly meant to move onto it OR select?
-      // If there's another player unit on the target hex, select that hex instead of stacking confusingly unless empty.
       const otherPlayerUnitHere = Object.values(state.units).some(
         (u) =>
           u.id !== selectedUnit.id &&
@@ -918,10 +1343,16 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
 
   const hoveredTile = hoveredKey ? state.tiles[hoveredKey] : null;
   const hoveredCity = hoveredTile?.cityId ? state.cities[hoveredTile.cityId] : null;
+  const hoveredResSpec = hoveredTile?.resourceSpecialtyId
+    ? SPECIALTIES[hoveredTile.resourceSpecialtyId]
+    : null;
+  const hoveredResMult = hoveredResSpec
+    ? state.market?.priceMultipliers[hoveredResSpec.id] ?? 1
+    : 1;
 
   const jumpToCapital = () => {
     const cap = Object.values(state.cities).find((c) => c.factionId === state.playerFactionId);
-    if (cap) centerOnHex(cap.col, cap.row, 0.9);
+    if (cap) centerOnHex(cap.col, cap.row, 0.95);
   };
 
   return (
@@ -969,12 +1400,23 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
           <Route size={14} />
           商路顯示
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${showResources ? 'btn-primary' : ''}`}
+          onClick={() => setShowResources((v) => !v)}
+          title="顯示或隱藏各地特產產區標記"
+        >
+          <Gem size={14} />
+          特產顯示
+        </button>
       </div>
 
       {hoveredTile && (
         <div className="map-hint-bar">
           ({hoveredTile.col}, {hoveredTile.row}) {TERRAINS[hoveredTile.terrain].name}
           {hoveredCity && ` ｜ ${hoveredCity.name} (${CULTURES[hoveredCity.culture].shortName})`}
+          {hoveredResSpec &&
+            ` ｜ 物產：${hoveredResSpec.name} (${hoveredResMult.toFixed(2)}x)`}
           {hoveredTile.hasRoad && !hoveredCity && ' ｜ 街道'}
           {hoveredTile.improvement !== 'none' &&
             ` ｜ ${IMPROVEMENT_LABELS[hoveredTile.improvement]}`}

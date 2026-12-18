@@ -23,6 +23,7 @@ import {
   endTurn,
   estimateCaravanTrade,
   findRoadConnectedCities,
+  getCityAvailableCargos,
   investCity,
   moveUnit,
   recruitUnit,
@@ -432,10 +433,94 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
       ...state,
       version: 1,
       caravans: undefined,
+      market: undefined,
     };
     const imported = importSaveFromJson(JSON.stringify(legacy));
     expect(imported).not.toBeNull();
     expect(imported?.caravans).toEqual({});
-    expect(imported?.version).toBe(2);
+    expect(imported?.market?.trends).toHaveLength(2);
+    expect(imported?.version).toBe(3);
+  });
+
+  it('seeds diverse regional wild resources, inherits regional specialties on new_city, and supports multi-cargo & dynamic market pricing', () => {
+    let state = createInitialGameState('mongol');
+
+    // Wild resource nodes across diverse regions
+    const resourceTiles = Object.values(state.tiles).filter((t) => Boolean(t.resourceSpecialtyId));
+    expect(resourceTiles.length).toBeGreaterThanOrEqual(25);
+    const uniqueResourceSpecs = new Set(resourceTiles.map((t) => t.resourceSpecialtyId));
+    expect(uniqueResourceSpecs.has('siberian_sable')).toBe(true);
+    expect(uniqueResourceSpecs.has('indian_spices_gems')).toBe(true);
+    expect(uniqueResourceSpecs.has('japanese_lacquer')).toBe(true);
+    expect(uniqueResourceSpecs.has('arabian_frankincense')).toBe(true);
+
+    // Market state starts populated with trends & multipliers
+    expect(state.market.trends).toHaveLength(2);
+    expect(state.market.priceMultipliers.indian_spices_gems).toBeGreaterThan(0.7);
+
+    // Founding a new city in India inherits indian_spices_gems
+    const indianTile = resourceTiles.find(
+      (t) =>
+        t.resourceSpecialtyId === 'indian_spices_gems' &&
+        Object.values(state.cities).every(
+          (c) => hexDistance({ col: c.col, row: c.row }, { col: t.col, row: t.row }) >= 3
+        )
+    )!;
+    expect(indianTile).toBeDefined();
+
+    const worker = Object.values(state.units).find(
+      (u) => u.factionId === 'mongol' && u.type === 'worker'
+    )!;
+    state = {
+      ...state,
+      factions: {
+        ...state.factions,
+        mongol: { ...state.factions.mongol, gold: 4000, food: 4000 },
+      },
+      units: {
+        ...state.units,
+        [worker.id]: { ...worker, col: indianTile.col, row: indianTile.row, ap: 4 },
+      },
+    };
+
+    const founded = buildImprovement(state, worker.id, 'new_city', '德里');
+    expect(founded.ok).toBe(true);
+    const delhi = Object.values(founded.state.cities).find((c) => c.name === '德里')!;
+    expect(delhi).toBeDefined();
+    expect(delhi.specialtyId).toBe('indian_spices_gems');
+
+    // Multi-cargo & custom cargo dispatch (e.g. near Karakorum or Linan)
+    const linanCargos = getCityAvailableCargos(founded.state, 'linan');
+    expect(linanCargos[0]).toBe('silk_porcelain');
+
+    // Add a nearby wild resource next to samarkand or check samarkand's available cargos
+    const samCargos = getCityAvailableCargos(founded.state, 'samarkand');
+    expect(samCargos).toContain('samarkand_paper');
+    expect(samCargos.length).toBeGreaterThanOrEqual(2);
+
+    const altCargo = samCargos.find((c) => c !== 'samarkand_paper')!;
+    const dispAlt = dispatchCaravan(founded.state, 'samarkand', 'linan', altCargo);
+    expect(dispAlt.ok).toBe(true);
+    const createdCaravan = Object.values(dispAlt.state.caravans).find(
+      (c) => c.homeCityId === 'samarkand' && c.targetCityId === 'linan'
+    )!;
+    expect(createdCaravan.cargoSpecialtyId).toBe(altCargo);
+
+    // Market saturation reduces demandFactor when recentSupply has entries
+    const saturatedState = {
+      ...dispAlt.state,
+      market: {
+        ...dispAlt.state.market,
+        recentSupply: { [`linan:${altCargo}`]: 2 },
+      },
+    };
+    const estFresh = estimateCaravanTrade(dispAlt.state, 'samarkand', 'linan', altCargo);
+    const estSat = estimateCaravanTrade(saturatedState, 'samarkand', 'linan', altCargo);
+    expect(estSat.demandFactor).toBeLessThan(estFresh.demandFactor);
+    expect(estSat.estimatedGoldPerTrip).toBeLessThan(estFresh.estimatedGoldPerTrip);
+
+    // Advancing turn updates seasonal market
+    const nextTurnState = endTurn(dispAlt.state);
+    expect(nextTurnState.market.trends).toHaveLength(2);
   });
 });

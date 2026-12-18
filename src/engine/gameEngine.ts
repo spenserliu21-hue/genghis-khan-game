@@ -9,8 +9,10 @@ import {
 import { buildEurasiaWorld, MAP_COLS, MAP_ROWS } from '../data/eurasiaMap';
 import {
   CARAVAN_COST,
+  createMarketState,
   CULTURE_AXIS_LABELS,
   CULTURE_AXIS_ORDER,
+  resolveRegionalSpecialty,
   SPECIAL_BUILDING_UNLOCKS,
   SPECIALTIES,
   type SpecialImprovementType,
@@ -26,6 +28,7 @@ import type {
   InvestFocus,
   LogEntry,
   Season,
+  SpecialtyId,
   TaxRate,
   UnitType,
 } from '../types/game';
@@ -86,7 +89,7 @@ export function createInitialGameState(playerFactionId = 'mongol'): GameState {
     : null;
 
   return {
-    version: 2,
+    version: 3,
     started: true,
     year: 1206,
     season: 'spring',
@@ -99,6 +102,7 @@ export function createInitialGameState(playerFactionId = 'mongol'): GameState {
     generals: world.generals,
     units: world.units,
     caravans: world.caravans,
+    market: createMarketState('spring', 1),
     playerFactionId: playerFaction.id,
     selectedHexKey,
     selectedUnitId: playerWorker?.id ?? null,
@@ -213,6 +217,7 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   let nearbyCanals = 0;
   let nearbyHorseBreedings = 0;
   let nearbyCitadels = 0;
+  let nearbyHarvestedResources = 0;
 
   // Scan within 2-hex radius around the city for improvements belonging to same faction (or unowned)
   const minRow = Math.max(0, city.row - 3);
@@ -227,6 +232,9 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
       if (tile.ownerFactionId && tile.ownerFactionId !== city.factionId) continue;
       const dist = hexDistance({ col: city.col, row: city.row }, { col: tile.col, row: tile.row });
       if (dist <= 2) {
+        if (tile.resourceSpecialtyId) {
+          nearbyHarvestedResources++;
+        }
         switch (tile.improvement) {
           case 'farm':
             nearbyFarms++;
@@ -273,7 +281,11 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   const baseGold = Math.round(
     (45 + city.commerce * 1.15 + city.population / 520 + city.scale * 18) * taxMult
   );
-  const commerceBonus = nearbyMarkets * 48 + nearbyVillages * 24 + nearbyPastures * 12;
+  const commerceBonus =
+    nearbyMarkets * 48 +
+    nearbyVillages * 24 +
+    nearbyPastures * 12 +
+    nearbyHarvestedResources * 30;
   const roadBonus = connectedCities.reduce(
     (sum, other) => sum + (other.culture !== city.culture ? 45 : 28),
     0
@@ -561,13 +573,28 @@ export function buildImprovement(
     const newCityId = `city_${Date.now()}_${entitySeq++}`;
     const cultureInfo = CULTURES[faction.culture];
 
+    // Inherit local wild specialty node if present on tile or adjacent hex, else resolve by region
+    let localSpecId: SpecialtyId =
+      tile.resourceSpecialtyId ??
+      resolveRegionalSpecialty(unit.col, unit.row, tile.terrain);
+    if (!tile.resourceSpecialtyId) {
+      for (const n of getNeighbors(unit.col, unit.row, state.mapCols, state.mapRows)) {
+        const nt = newTiles[hexKey(n.col, n.row)];
+        if (nt?.resourceSpecialtyId) {
+          localSpecId = nt.resourceSpecialtyId;
+          break;
+        }
+      }
+    }
+    const localSpecDef = SPECIALTIES[localSpecId] ?? SPECIALTIES.frontier_goods;
+
     newTiles[key] = {
       ...tile,
       cityId: newCityId,
       hasRoad: true,
       improvement: 'none',
       ownerFactionId: unit.factionId,
-      specialty: SPECIALTIES.frontier_goods.name,
+      specialty: localSpecDef.name,
     };
 
     for (const n of getNeighbors(unit.col, unit.row, state.mapCols, state.mapRows)) {
@@ -595,14 +622,14 @@ export function buildImprovement(
       commerce: Math.max(20, Math.round(cultureInfo.baseCultureLevels.commerce * 0.6)),
       defense: 35,
       taxRate: 'normal',
-      specialtyId: 'frontier_goods',
-      specialty: SPECIALTIES.frontier_goods.name,
+      specialtyId: localSpecId,
+      specialty: localSpecDef.name,
       cultureLevels: { ...cultureInfo.baseCultureLevels },
       investedThisTurn: false,
     };
 
     delete newUnits[unit.id];
-    logText = `${faction.name}築造了新都市「${cityName}」，勢力版圖隨之擴張！`;
+    logText = `${faction.name}築造了新都市「${cityName}」（特產：${localSpecDef.name}），勢力版圖隨之擴張！`;
   } else {
     newTiles[key] = {
       ...tile,
@@ -957,13 +984,59 @@ function computeCultureDiffusion(homeCity: City, targetCity: City): Partial<Cult
   return gains;
 }
 
+export function getCityAvailableCargos(state: GameState, cityId: string): SpecialtyId[] {
+  const city = state.cities[cityId];
+  if (!city) return [];
+
+  const cargos: SpecialtyId[] = [city.specialtyId];
+  const minRow = Math.max(0, city.row - 2);
+  const maxRow = Math.min(state.mapRows - 1, city.row + 2);
+  const minCol = Math.max(0, city.col - 2);
+  const maxCol = Math.min(state.mapCols - 1, city.col + 2);
+
+  for (let r = minRow; r <= maxRow; r++) {
+    for (let c = minCol; c <= maxCol; c++) {
+      const t = state.tiles[hexKey(c, r)];
+      if (!t) continue;
+      if (t.ownerFactionId && t.ownerFactionId !== city.factionId) continue;
+      if (hexDistance({ col: city.col, row: city.row }, { col: c, row: r }) > 2) continue;
+
+      if (t.resourceSpecialtyId && !cargos.includes(t.resourceSpecialtyId)) {
+        cargos.push(t.resourceSpecialtyId);
+      }
+      if (t.improvement === 'horse_breeding' && !cargos.includes('warhorses')) {
+        cargos.push('warhorses');
+      } else if (t.improvement === 'irrigation_canal' && !cargos.includes('shu_tea')) {
+        cargos.push('shu_tea');
+      } else if (
+        (t.improvement === 'market' || t.improvement === 'caravanserai') &&
+        cargos.length < 4
+      ) {
+        const reg = resolveRegionalSpecialty(c, r, t.terrain);
+        if (!cargos.includes(reg)) cargos.push(reg);
+      }
+      if (cargos.length >= 4) break;
+    }
+    if (cargos.length >= 4) break;
+  }
+
+  return cargos;
+}
+
 export function estimateCaravanTrade(
   state: GameState,
   homeCityId: string,
-  targetCityId: string
+  targetCityId: string,
+  cargoSpecialtyId?: SpecialtyId
 ): CaravanTradeEstimate {
   const home = state.cities[homeCityId];
   const target = state.cities[targetCityId];
+  const availableCargos = home ? getCityAvailableCargos(state, home.id) : [];
+  const chosenCargo =
+    cargoSpecialtyId && availableCargos.includes(cargoSpecialtyId)
+      ? cargoSpecialtyId
+      : home?.specialtyId ?? 'frontier_goods';
+
   if (!home || !target || home.id === target.id) {
     return {
       reachable: false,
@@ -972,6 +1045,10 @@ export function estimateCaravanTrade(
       estimatedGoldPerTrip: 0,
       isCrossCulture: false,
       cultureGains: {},
+      cargoSpecialtyId: chosenCargo,
+      marketMultiplier: 1,
+      demandFactor: 1,
+      availableCargos,
     };
   }
 
@@ -984,6 +1061,10 @@ export function estimateCaravanTrade(
       estimatedGoldPerTrip: 0,
       isCrossCulture: false,
       cultureGains: {},
+      cargoSpecialtyId: chosenCargo,
+      marketMultiplier: 1,
+      demandFactor: 1,
+      availableCargos,
     };
   }
 
@@ -996,19 +1077,29 @@ export function estimateCaravanTrade(
     if (t.improvement === 'caravanserai') hasCaravanserai = true;
   }
 
-  const homeSpec = SPECIALTIES[home.specialtyId] ?? SPECIALTIES.frontier_goods;
+  const cargoSpec = SPECIALTIES[chosenCargo] ?? SPECIALTIES.frontier_goods;
   const targetSpec = SPECIALTIES[target.specialtyId] ?? SPECIALTIES.frontier_goods;
   const isCrossCulture = home.culture !== target.culture;
 
   const dist = hexDistance({ col: home.col, row: home.row }, { col: target.col, row: target.row });
-  const baseValue = homeSpec.baseValue + targetSpec.baseValue * 0.6;
+  const baseValue = cargoSpec.baseValue + targetSpec.baseValue * 0.6;
   const crossMult = isCrossCulture ? 1.5 : 1.0;
   const distMult = 1 + Math.min(1.2, dist * 0.025);
   const commerceMult = 1 + (home.commerce + home.cultureLevels.commerce) / 400;
   const caravanseraiMult = hasCaravanserai ? 1.15 : 1.0;
 
+  const marketMultiplier = state.market?.priceMultipliers[chosenCargo] ?? 1.0;
+  const supplyCount = state.market?.recentSupply?.[`${target.id}:${chosenCargo}`] ?? 0;
+  const demandFactor = Math.round(Math.max(0.7, 1 - supplyCount * 0.12) * 100) / 100;
+
   const estimatedGoldPerTrip = Math.round(
-    baseValue * crossMult * distMult * commerceMult * caravanseraiMult
+    baseValue *
+      crossMult *
+      distMult *
+      commerceMult *
+      caravanseraiMult *
+      marketMultiplier *
+      demandFactor
   );
   const estimatedOneWayTurns = Math.max(1, Math.ceil(totalPathCost / CARAVAN_COST.baseSpeed));
   const cultureGains = computeCultureDiffusion(home, target);
@@ -1020,13 +1111,18 @@ export function estimateCaravanTrade(
     estimatedGoldPerTrip,
     isCrossCulture,
     cultureGains,
+    cargoSpecialtyId: chosenCargo,
+    marketMultiplier,
+    demandFactor,
+    availableCargos,
   };
 }
 
 export function dispatchCaravan(
   state: GameState,
   homeCityId: string,
-  targetCityId: string
+  targetCityId: string,
+  cargoSpecialtyId?: SpecialtyId
 ): ActionResult {
   const home = state.cities[homeCityId];
   const target = state.cities[targetCityId];
@@ -1055,6 +1151,12 @@ export function dispatchCaravan(
     };
   }
 
+  const availableCargos = getCityAvailableCargos(state, home.id);
+  const chosenCargo =
+    cargoSpecialtyId && availableCargos.includes(cargoSpecialtyId)
+      ? cargoSpecialtyId
+      : home.specialtyId;
+
   const path = findBestPath(
     state,
     { col: home.col, row: home.row },
@@ -1065,7 +1167,7 @@ export function dispatchCaravan(
   }
 
   const caravanId = `caravan_${Date.now()}_${entitySeq++}`;
-  const homeSpec = SPECIALTIES[home.specialtyId] ?? SPECIALTIES.frontier_goods;
+  const cargoSpec = SPECIALTIES[chosenCargo] ?? SPECIALTIES.frontier_goods;
   const caravan: Caravan = {
     id: caravanId,
     name: `${home.name}—${target.name}商隊`,
@@ -1075,7 +1177,7 @@ export function dispatchCaravan(
     col: home.col,
     row: home.row,
     direction: 'outbound',
-    cargoSpecialtyId: home.specialtyId,
+    cargoSpecialtyId: chosenCargo,
     pendingCultureGain: {},
     path,
     pathIndex: 0,
@@ -1105,7 +1207,7 @@ export function dispatchCaravan(
         createLog(
           state.year,
           state.season,
-          `${faction.name}從「${home.name}」派出載運【${homeSpec.name}】的商隊前往「${target.name}」。`,
+          `${faction.name}從「${home.name}」派出載運【${cargoSpec.name}】的商隊前往「${target.name}」。`,
           'trade'
         )
       ),
@@ -1140,6 +1242,7 @@ function advanceCaravans(state: GameState): GameState {
   const newFactions = { ...state.factions };
   const newCities = { ...state.cities };
   const newCaravans = { ...state.caravans };
+  const nextSupply = { ...(state.market?.recentSupply ?? {}) };
   let logs = state.logs;
 
   for (const caravan of Object.values(state.caravans)) {
@@ -1174,13 +1277,18 @@ function advanceCaravans(state: GameState): GameState {
 
     // Arrived at end of current leg
     if (idx >= path.length - 1) {
-      const estimate = estimateCaravanTrade(state, home.id, target.id);
+      const estimate = estimateCaravanTrade(state, home.id, target.id, cargoSpecialtyId);
       const legGold = Math.max(
         60,
         dir === 'outbound'
           ? estimate.estimatedGoldPerTrip
           : Math.round(estimate.estimatedGoldPerTrip * 0.85)
       );
+
+      // Track supply saturation at destination
+      const destId = dir === 'outbound' ? target.id : home.id;
+      const supplyKey = `${destId}:${cargoSpecialtyId}`;
+      nextSupply[supplyKey] = Math.min(4, (nextSupply[supplyKey] ?? 0) + 1);
 
       newFactions[faction.id] = {
         ...newFactions[faction.id],
@@ -1293,6 +1401,10 @@ function advanceCaravans(state: GameState): GameState {
     factions: newFactions,
     cities: newCities,
     caravans: newCaravans,
+    market: {
+      ...(state.market ?? createMarketState(state.season, state.turn)),
+      recentSupply: nextSupply,
+    },
     logs,
   };
 }
@@ -1500,12 +1612,17 @@ export function endTurn(state: GameState): GameState {
     };
   }
 
-  // 4. Advance season & year
+  // 4. Advance season, year & dynamic commodity market
   const curIdx = SEASON_ORDER.indexOf(working.season);
   const nextIdx = (curIdx + 1) % SEASON_ORDER.length;
   const nextSeason = SEASON_ORDER[nextIdx];
   const nextYear = nextIdx === 0 ? working.year + 1 : working.year;
   const nextTurn = working.turn + 1;
+  const nextMarket = createMarketState(
+    nextSeason,
+    nextTurn,
+    working.market?.recentSupply ?? {}
+  );
 
   // 5. Refresh unit AP
   const newUnits = { ...working.units };
@@ -1524,10 +1641,14 @@ export function endTurn(state: GameState): GameState {
         ? '（寒冬來臨，行軍與商隊速度減緩）'
         : '';
 
+  const headlineTrend = nextMarket.trends[0]?.title
+    ? `｜商情：${nextMarket.trends[0].title}`
+    : '';
+
   const logEntry = createLog(
     nextYear,
     nextSeason,
-    `進入 ${nextYear}年${SEASON_LABELS[nextSeason]} ${seasonNote}｜都市歲入：金 +${playerGoldDelta}、糧 +${playerFoodDelta}`,
+    `進入 ${nextYear}年${SEASON_LABELS[nextSeason]} ${seasonNote}｜都市歲入：金 +${playerGoldDelta}、糧 +${playerFoodDelta}${headlineTrend}`,
     'economy'
   );
 
@@ -1539,6 +1660,7 @@ export function endTurn(state: GameState): GameState {
     factions: newFactions,
     cities: newCities,
     units: newUnits,
+    market: nextMarket,
     logs: appendLog(working.logs, logEntry),
   };
 }

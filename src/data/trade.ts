@@ -1,9 +1,14 @@
 import type {
+  CommodityCategory,
   CultureAxis,
   CultureId,
   CultureLevels,
   ImprovementType,
+  MarketState,
+  MarketTrend,
+  Season,
   SpecialtyId,
+  TerrainType,
 } from '../types/game';
 
 export const CULTURE_AXIS_ORDER: CultureAxis[] = [
@@ -28,11 +33,42 @@ export const CULTURE_AXIS_LABELS: Record<CultureAxis, string> = {
   craft: '工藝',
 };
 
+export const COMMODITY_CATEGORY_ORDER: CommodityCategory[] = [
+  'livestock',
+  'textile',
+  'metal_craft',
+  'luxury',
+  'agriculture',
+  'knowledge',
+];
+
+export const COMMODITY_CATEGORY_LABELS: Record<CommodityCategory, string> = {
+  livestock: '畜牧名馬',
+  textile: '絲織錦緞',
+  metal_craft: '金工軍械',
+  luxury: '珍寶香料',
+  agriculture: '茶酒農產',
+  knowledge: '紙墨典籍',
+};
+
+export const COMMODITY_CATEGORY_COLORS: Record<CommodityCategory, string> = {
+  livestock: '#8ee089',
+  textile: '#f28b9c',
+  metal_craft: '#a6c4e6',
+  luxury: '#f7ca65',
+  agriculture: '#b9db72',
+  knowledge: '#cba8f7',
+};
+
 export interface SpecialtyDef {
   id: SpecialtyId;
   name: string;
+  shortSymbol: string;
+  category: CommodityCategory;
   culture: CultureId;
   baseValue: number;
+  peakSeason?: Season;
+  color: string;
   cultureBoosts: CultureAxis[];
   description: string;
 }
@@ -41,164 +77,509 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
   warhorses: {
     id: 'warhorses',
     name: '良駒戰馬',
+    shortSymbol: '馬',
+    category: 'livestock',
     culture: 'mongol',
     baseValue: 150,
+    peakSeason: 'spring',
+    color: '#8ee089',
     cultureBoosts: ['pasture', 'tactics'],
     description: '蒙古草原馳名天下的駿馬，深受中原與西域各國爭購。',
   },
   furs_dairy: {
     id: 'furs_dairy',
     name: '毛皮乳酪',
+    shortSymbol: '裘',
+    category: 'livestock',
     culture: 'mongol',
-    baseValue: 115,
+    baseValue: 120,
+    peakSeason: 'winter',
+    color: '#b8d9a3',
     cultureBoosts: ['pasture', 'craft'],
-    description: '北境珍貴裘皮與耐儲乾酪，冬季行商極為搶手。',
+    description: '北境珍貴裘皮與耐儲乾酪，寒冬行商極為搶手。',
   },
   iron_weapons: {
     id: 'iron_weapons',
     name: '精鐵兵器',
+    shortSymbol: '鐵',
+    category: 'metal_craft',
     culture: 'chinese',
     baseValue: 165,
+    peakSeason: 'autumn',
+    color: '#a6c4e6',
     cultureBoosts: ['weapons', 'craft'],
     description: '燕雲重鎮冶煉的精良鐵甲與刀劍，提升軍械工藝。',
   },
   fen_liquor_iron: {
     id: 'fen_liquor_iron',
     name: '汾酒鐵礦',
+    shortSymbol: '酒',
+    category: 'metal_craft',
     culture: 'chinese',
     baseValue: 135,
+    peakSeason: 'winter',
+    color: '#8eb2d9',
     cultureBoosts: ['weapons', 'agriculture'],
     description: '晉地佳釀與優質生鐵，兼具軍需與商路價值。',
   },
   central_brocade: {
     id: 'central_brocade',
     name: '中原錦緞',
+    shortSymbol: '錦',
+    category: 'textile',
     culture: 'chinese',
     baseValue: 175,
+    peakSeason: 'autumn',
+    color: '#f28b9c',
     cultureBoosts: ['craft', 'commerce'],
     description: '汴梁織造坊精工紡織的華麗錦緞，沿絲路遠銷西方。',
   },
   shu_tea: {
     id: 'shu_tea',
     name: '蜀錦茶葉',
+    shortSymbol: '茶',
+    category: 'agriculture',
     culture: 'chinese',
     baseValue: 170,
+    peakSeason: 'spring',
+    color: '#b9db72',
     cultureBoosts: ['agriculture', 'craft'],
     description: '天府之國盛產的名茶與蜀錦，是茶馬古道核心貨品。',
   },
   grain_herbs: {
     id: 'grain_herbs',
     name: '糧米藥材',
+    shortSymbol: '藥',
+    category: 'agriculture',
     culture: 'chinese',
     baseValue: 130,
+    peakSeason: 'autumn',
+    color: '#9fd46c',
     cultureBoosts: ['agriculture', 'scholarship'],
     description: '江漢平原精米與珍稀藥材，兼顧民生與醫藥知識。',
   },
   silk_porcelain: {
     id: 'silk_porcelain',
     name: '絲綢瓷器',
+    shortSymbol: '絲',
+    category: 'textile',
     culture: 'chinese',
     baseValue: 220,
+    peakSeason: 'summer',
+    color: '#f79ab0',
     cultureBoosts: ['craft', 'commerce', 'agriculture'],
     description: '江南極品青瓷與湖絲，全歐亞價值最高的奢侈貿易品之一。',
   },
   salt_cashmere: {
     id: 'salt_cashmere',
     name: '鹽礦羊絨',
+    shortSymbol: '鹽',
+    category: 'livestock',
     culture: 'chinese',
     baseValue: 140,
+    peakSeason: 'winter',
+    color: '#a3d9b5',
     cultureBoosts: ['pasture', 'commerce'],
     description: '賀蘭山麓優質池鹽與細軟羊絨，河西商隊必備貨源。',
   },
   jade_scrolls: {
     id: 'jade_scrolls',
     name: '玉石經卷',
+    shortSymbol: '玉',
+    category: 'knowledge',
     culture: 'chinese',
     baseValue: 160,
+    peakSeason: 'spring',
+    color: '#cba8f7',
     cultureBoosts: ['scholarship', 'commerce'],
     description: '絲路咽喉流轉的和田美玉與多語佛道典籍。',
   },
   samarkand_paper: {
     id: 'samarkand_paper',
     name: '撒馬爾罕紙',
+    shortSymbol: '紙',
+    category: 'knowledge',
     culture: 'islamic',
     baseValue: 190,
+    peakSeason: 'autumn',
+    color: '#d8b7ff',
     cultureBoosts: ['scholarship', 'craft', 'commerce'],
     description: '中亞名聞遐邇的精細紙張與天文手稿，帶動學術工藝傳播。',
   },
   carpets_books: {
     id: 'carpets_books',
     name: '地毯藏書',
+    shortSymbol: '毯',
+    category: 'textile',
     culture: 'islamic',
     baseValue: 170,
+    peakSeason: 'winter',
+    color: '#e887a7',
     cultureBoosts: ['craft', 'scholarship'],
     description: '布哈拉手工波斯掛毯與星象哲學抄本。',
   },
   damascus_steel: {
     id: 'damascus_steel',
     name: '大馬士革鋼',
+    shortSymbol: '鋼',
+    category: 'metal_craft',
     culture: 'islamic',
     baseValue: 210,
+    peakSeason: 'summer',
+    color: '#88c5f7',
     cultureBoosts: ['weapons', 'craft', 'tactics'],
     description: '閃耀水波花紋的傳奇鋼刃，各國武將夢寐以求的神兵材料。',
   },
   spices_cotton: {
     id: 'spices_cotton',
     name: '香料棉花',
+    shortSymbol: '香',
+    category: 'luxury',
     culture: 'islamic',
     baseValue: 185,
+    peakSeason: 'summer',
+    color: '#f7ca65',
     cultureBoosts: ['commerce', 'agriculture'],
     description: '紅海轉運的珍稀東方香料與尼羅河長絨棉。',
   },
   wine_wool: {
     id: 'wine_wool',
     name: '葡萄酒毛織',
+    shortSymbol: '葡',
+    category: 'agriculture',
     culture: 'european',
     baseValue: 165,
+    peakSeason: 'autumn',
+    color: '#c7d96f',
     cultureBoosts: ['agriculture', 'craft'],
     description: '西歐法蘭西醇厚葡萄酒與精美絨布。',
   },
   venetian_glass: {
     id: 'venetian_glass',
     name: '威尼斯玻璃',
+    shortSymbol: '琉',
+    category: 'luxury',
     culture: 'european',
     baseValue: 205,
+    peakSeason: 'summer',
+    color: '#7ee6e2',
     cultureBoosts: ['craft', 'commerce', 'scholarship'],
     description: '晶瑩剔透的穆拉諾玻璃器皿與遠洋航貿帳簿。',
   },
   marble_relics: {
     id: 'marble_relics',
     name: '大理石聖器',
+    shortSymbol: '石',
+    category: 'knowledge',
     culture: 'european',
     baseValue: 175,
+    peakSeason: 'spring',
+    color: '#d4c3f5',
     cultureBoosts: ['architecture', 'scholarship'],
     description: '亞平寧精雕石材與古典建築測繪圖卷。',
   },
   imperial_purple: {
     id: 'imperial_purple',
     name: '紫袍金器',
+    shortSymbol: '紫',
+    category: 'luxury',
     culture: 'european',
     baseValue: 200,
+    peakSeason: 'spring',
+    color: '#dfa3f5',
     cultureBoosts: ['architecture', 'commerce', 'weapons'],
     description: '東羅馬帝都傳承千年的皇家紫綢、金飾與攻城工程術。',
   },
   amber_honey: {
     id: 'amber_honey',
     name: '琥珀蜂蜜',
+    shortSymbol: '珀',
+    category: 'luxury',
     culture: 'european',
     baseValue: 145,
+    peakSeason: 'summer',
+    color: '#f7b955',
     cultureBoosts: ['commerce', 'pasture'],
     description: '北方森林與波羅的海沿岸匯聚的琥珀原石與蜂蠟。',
   },
   frontier_goods: {
     id: 'frontier_goods',
     name: '開拓物資',
+    shortSymbol: '貨',
+    category: 'livestock',
     culture: 'mongol',
     baseValue: 95,
+    color: '#c9b489',
     cultureBoosts: ['commerce'],
     description: '新興開拓都市所產的皮革、木材與基礎手工業品。',
   },
+  // --- 8 Additional Regional Eurasian Specialties ---
+  siberian_sable: {
+    id: 'siberian_sable',
+    name: '西伯利亞貂皮',
+    shortSymbol: '貂',
+    category: 'livestock',
+    culture: 'mongol',
+    baseValue: 185,
+    peakSeason: 'winter',
+    color: '#9ee8c7',
+    cultureBoosts: ['pasture', 'commerce'],
+    description: '極北針葉林獵獲的頂級黑貂裘皮，歐亞宮廷冬季禦寒珍寶。',
+  },
+  indian_spices_gems: {
+    id: 'indian_spices_gems',
+    name: '天竺胡椒寶石',
+    shortSymbol: '椒',
+    category: 'luxury',
+    culture: 'islamic',
+    baseValue: 230,
+    peakSeason: 'summer',
+    color: '#ffbc5e',
+    cultureBoosts: ['commerce', 'scholarship', 'craft'],
+    description: '印度半島盛產的黑胡椒、肉桂與璀璨紅藍寶石，海陸商隊夢幻貨品。',
+  },
+  arabian_frankincense: {
+    id: 'arabian_frankincense',
+    name: '阿拉伯乳香名駒',
+    shortSymbol: '乳',
+    category: 'luxury',
+    culture: 'islamic',
+    baseValue: 195,
+    peakSeason: 'spring',
+    color: '#f7cf79',
+    cultureBoosts: ['commerce', 'pasture', 'scholarship'],
+    description: '沙漠綠洲產出的神聖乳香樹脂與耐渴阿拉伯純血名馬。',
+  },
+  persian_turquoise: {
+    id: 'persian_turquoise',
+    name: '波斯青金寶石',
+    shortSymbol: '翠',
+    category: 'luxury',
+    culture: 'islamic',
+    baseValue: 190,
+    peakSeason: 'autumn',
+    color: '#63d9d2',
+    cultureBoosts: ['craft', 'architecture', 'commerce'],
+    description: '呼羅珊高原開採的青金石與綠松石，可作彩釉壁畫與宮廷珠寶。',
+  },
+  japanese_lacquer: {
+    id: 'japanese_lacquer',
+    name: '東瀛漆器太刀',
+    shortSymbol: '刀',
+    category: 'metal_craft',
+    culture: 'chinese',
+    baseValue: 205,
+    peakSeason: 'autumn',
+    color: '#93c8f7',
+    cultureBoosts: ['weapons', 'craft', 'tactics'],
+    description: '海東群島匠人百煉鍛造的弧形鋼刃與華美金蒔繪漆器。',
+  },
+  korean_ginseng: {
+    id: 'korean_ginseng',
+    name: '高麗人蔘青瓷',
+    shortSymbol: '蔘',
+    category: 'agriculture',
+    culture: 'chinese',
+    baseValue: 180,
+    peakSeason: 'autumn',
+    color: '#9ee07c',
+    cultureBoosts: ['agriculture', 'scholarship', 'craft'],
+    description: '半島深山採集的百年野山蔘與溫潤翡翠色高麗青瓷。',
+  },
+  iberian_olive_silver: {
+    id: 'iberian_olive_silver',
+    name: '伊比利銀礦橄欖',
+    shortSymbol: '銀',
+    category: 'metal_craft',
+    culture: 'european',
+    baseValue: 175,
+    peakSeason: 'summer',
+    color: '#b7d4f2',
+    cultureBoosts: ['commerce', 'agriculture', 'architecture'],
+    description: '西歐南端山脈開採的精純白銀與地中海冷壓橄欖油。',
+  },
+  southeast_ivory: {
+    id: 'southeast_ivory',
+    name: '南洋象牙沉香',
+    shortSymbol: '象',
+    category: 'luxury',
+    culture: 'chinese',
+    baseValue: 215,
+    peakSeason: 'spring',
+    color: '#f5d487',
+    cultureBoosts: ['craft', 'tactics', 'commerce'],
+    description: '熱帶雨林珍貴象牙雕件與水沉奇楠香，極具東方宮廷收藏價值。',
+  },
 };
+
+export const SPECIALTY_ORDER = Object.keys(SPECIALTIES) as SpecialtyId[];
+
+/**
+ * Resolves authentic regional specialty based on 100x50 Eurasian coordinates & terrain.
+ */
+export function resolveRegionalSpecialty(
+  col: number,
+  row: number,
+  terrain: TerrainType
+): SpecialtyId {
+  // 1. Far East Islands & Peninsulas
+  if (col >= 90 && row >= 16 && row <= 26) return 'japanese_lacquer';
+  if (col >= 85 && col <= 89 && row >= 16 && row <= 24) return 'korean_ginseng';
+
+  // 2. Siberia / Northern Taiga
+  if (row <= 9) return 'siberian_sable';
+
+  // 3. Southern Asia & Indochina
+  if (col >= 52 && col <= 66 && row >= 30) return 'indian_spices_gems';
+  if (col >= 68 && col <= 82 && row >= 33) return 'southeast_ivory';
+
+  // 4. Arabia & Persia / Levant
+  if (col >= 32 && col <= 47 && row >= 31) return 'arabian_frankincense';
+  if (col >= 40 && col <= 53 && row >= 24 && row <= 31) return 'persian_turquoise';
+  if (col >= 26 && col <= 35 && row >= 30) return 'spices_cotton';
+
+  // 5. Europe & Mediterranean
+  if (col <= 15 && row >= 18) return 'iberian_olive_silver';
+  if (col >= 26 && col <= 37 && row <= 18) return 'amber_honey';
+  if (col <= 24 && row >= 19) return 'marble_relics';
+  if (col <= 28 && row <= 18) return 'wine_wool';
+  if (col >= 25 && col <= 37 && row >= 19 && row <= 27) return 'imperial_purple';
+
+  // 6. Central Asia & Silk Road
+  if (col >= 46 && col <= 56 && row >= 19 && row <= 25) return 'samarkand_paper';
+  if (col >= 57 && col <= 67 && row >= 17 && row <= 24) return 'jade_scrolls';
+
+  // 7. Mongolian Steppe
+  if (col >= 55 && col <= 83 && row >= 10 && row <= 17) {
+    return col >= 74 ? 'furs_dairy' : 'warhorses';
+  }
+
+  // 8. China Regions
+  if (col >= 68 && col <= 75 && row >= 26 && row <= 33) return 'shu_tea';
+  if (col >= 76 && col <= 88 && row >= 26 && row <= 33) return 'silk_porcelain';
+  if (col >= 73 && col <= 86 && row >= 17 && row <= 25) {
+    return terrain === 'hills' ? 'iron_weapons' : 'central_brocade';
+  }
+
+  // Fallback by terrain
+  switch (terrain) {
+    case 'steppe':
+      return 'warhorses';
+    case 'forest':
+      return 'furs_dairy';
+    case 'desert':
+      return 'spices_cotton';
+    case 'hills':
+      return 'iron_weapons';
+    case 'tundra':
+      return 'siberian_sable';
+    case 'plains':
+      return 'grain_herbs';
+    default:
+      return 'frontier_goods';
+  }
+}
+
+const SEASONAL_TREND_POOL: MarketTrend[] = [
+  {
+    title: '寒冬禦寒皮裘暴漲',
+    description: '歐亞北風刺骨，各國宮廷大量收購貂皮、羊絨與溫補佳釀。',
+    category: 'livestock',
+    multiplier: 1.32,
+  },
+  {
+    title: '絲綢與瓷器商潮',
+    description: '地中海與波斯貴族競逐東方織錦與青瓷，紡織品市價大漲！',
+    category: 'textile',
+    multiplier: 1.34,
+  },
+  {
+    title: '列強整軍軍械熱銷',
+    description: '東西各國擴充武備，精鐵兵器、大馬士革鋼與東瀛名刀價格看俏。',
+    category: 'metal_craft',
+    multiplier: 1.3,
+  },
+  {
+    title: '宮廷珍寶香料盛會',
+    description: '天竺胡椒、阿拉伯乳香與威尼斯玻璃於絲路各大都市供不應求。',
+    category: 'luxury',
+    multiplier: 1.33,
+  },
+  {
+    title: '名茶佳釀秋實豐市',
+    description: '蜀茶、高麗人蔘與法蘭西葡萄酒於各地酒館熱賣。',
+    category: 'agriculture',
+    multiplier: 1.28,
+  },
+  {
+    title: '書院典籍求知風氣',
+    description: '撒馬爾罕紙張、和田玉卷與古典測繪手稿身價倍增。',
+    category: 'knowledge',
+    multiplier: 1.3,
+  },
+];
+
+function deterministicWave(seed: number): number {
+  const s = Math.sin(seed * 12.9898) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+/**
+ * Generates seasonal commodity prices, active market trends, and decays local supply saturation.
+ */
+export function createMarketState(
+  season: Season,
+  turn: number,
+  prevSupply: Record<string, number> = {}
+): MarketState {
+  // Decay local supply saturation by 1 each season
+  const recentSupply: Record<string, number> = {};
+  for (const [key, val] of Object.entries(prevSupply)) {
+    if (val > 1) {
+      recentSupply[key] = val - 1;
+    }
+  }
+
+  // Pick 2 active market trends deterministically for this season
+  const primaryIdx =
+    season === 'winter'
+      ? 0
+      : season === 'summer'
+        ? 3
+        : (turn - 1) % SEASONAL_TREND_POOL.length;
+  const secondaryIdx = (primaryIdx + 2 + (turn % 2)) % SEASONAL_TREND_POOL.length;
+  const trends: MarketTrend[] = [
+    SEASONAL_TREND_POOL[primaryIdx],
+    SEASONAL_TREND_POOL[secondaryIdx === primaryIdx ? (primaryIdx + 1) % SEASONAL_TREND_POOL.length : secondaryIdx],
+  ];
+
+  const priceMultipliers = {} as Record<SpecialtyId, number>;
+  SPECIALTY_ORDER.forEach((id, idx) => {
+    const spec = SPECIALTIES[id];
+    const wave = (deterministicWave(turn * 37 + idx * 13) - 0.5) * 0.2; // -0.10 to +0.10
+    let mult = 1.0 + wave;
+
+    if (spec.peakSeason === season) {
+      mult += 0.16;
+    }
+
+    for (const trend of trends) {
+      if (trend.category && trend.category === spec.category) {
+        mult *= trend.multiplier;
+      } else if (trend.specialtyIds?.includes(id)) {
+        mult *= trend.multiplier;
+      }
+    }
+
+    priceMultipliers[id] = Math.round(Math.max(0.75, Math.min(1.48, mult)) * 100) / 100;
+  });
+
+  return {
+    priceMultipliers,
+    trends,
+    recentSupply,
+  };
+}
 
 export const CARAVAN_COST = {
   gold: 160,

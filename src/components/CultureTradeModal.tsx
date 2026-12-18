@@ -1,15 +1,28 @@
 import React, { useState } from 'react';
-import { Compass, Lock, Package, Sparkles, Trash2, Unlock, X } from 'lucide-react';
+import {
+  Compass,
+  Lock,
+  Package,
+  Sparkles,
+  Trash2,
+  TrendingUp,
+  Unlock,
+  X,
+} from 'lucide-react';
 import { CULTURAL_UNIT_ORDER, CULTURES, UNIT_COSTS } from '../data/cultures';
 import {
+  COMMODITY_CATEGORY_COLORS,
+  COMMODITY_CATEGORY_LABELS,
+  COMMODITY_CATEGORY_ORDER,
   CULTURE_AXIS_LABELS,
   CULTURE_AXIS_ORDER,
   SPECIAL_BUILDING_UNLOCKS,
   SPECIALTIES,
+  SPECIALTY_ORDER,
   type SpecialImprovementType,
 } from '../data/trade';
 import { getFactionCultureLevels, meetsCultureRequirement } from '../engine/gameEngine';
-import type { GameState } from '../types/game';
+import type { CommodityCategory, GameState } from '../types/game';
 
 interface CultureTradeModalProps {
   state: GameState;
@@ -32,6 +45,8 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
   onCancelCaravan,
 }) => {
   const [tab, setTab] = useState<'culture' | 'specialties' | 'caravans'>('culture');
+  const [categoryFilter, setCategoryFilter] = useState<CommodityCategory | 'all'>('all');
+
   const playerFaction = state.factions[state.playerFactionId];
   const factionCulture = getFactionCultureLevels(state, state.playerFactionId);
   const playerCaravans = Object.values(state.caravans).filter(
@@ -45,11 +60,46 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
       .join(' · ');
   };
 
+  const renderPriceBadge = (mult: number) => {
+    if (mult >= 1.15) {
+      return <span className="status-badge ok">↑ {mult.toFixed(2)}x 熱銷</span>;
+    }
+    if (mult <= 0.9) {
+      return <span className="status-badge locked">↓ {mult.toFixed(2)}x 偏低</span>;
+    }
+    return <span className="culture-pill">→ {mult.toFixed(2)}x 平穩</span>;
+  };
+
+  const filteredSpecialties = SPECIALTY_ORDER.filter((id) => {
+    if (id === 'frontier_goods') return false;
+    if (categoryFilter === 'all') return true;
+    return SPECIALTIES[id].category === categoryFilter;
+  });
+
+  // Map specialtyId -> cities or wild resource tiles producing it
+  const citiesBySpecialty = new Map<string, Array<{ name: string; col: number; row: number; owner: string }>>();
+  for (const city of Object.values(state.cities)) {
+    const arr = citiesBySpecialty.get(city.specialtyId) ?? [];
+    arr.push({
+      name: city.name,
+      col: city.col,
+      row: city.row,
+      owner: state.factions[city.factionId]?.name ?? '',
+    });
+    citiesBySpecialty.set(city.specialtyId, arr);
+  }
+  const wildBySpecialty = new Map<string, { col: number; row: number }>();
+  for (const tile of Object.values(state.tiles)) {
+    if (tile.resourceSpecialtyId && !wildBySpecialty.has(tile.resourceSpecialtyId)) {
+      wildBySpecialty.set(tile.resourceSpecialtyId, { col: tile.col, row: tile.row });
+    }
+  }
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>文化圈、特產與商隊總覽</h2>
+          <h2>文化圈、各地物產與商情總覽</h2>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             <X size={15} />
           </button>
@@ -68,7 +118,7 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
             className={`inspector-tab ${tab === 'specialties' ? 'active' : ''}`}
             onClick={() => setTab('specialties')}
           >
-            歐亞特產行情 ({Object.keys(state.cities).length})
+            歐亞特產與行情 ({filteredSpecialties.length})
           </button>
           <button
             type="button"
@@ -165,40 +215,106 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
           )}
 
           {tab === 'specialties' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ fontSize: 12, color: '#bba98b' }}>
-                跨文化商隊（例如蒙古 ↔ 中華、中華 ↔ 伊斯蘭／歐洲）可獲得 <strong>+50%</strong>{' '}
-                貿易利潤與更高的異域文化傳播。點擊任一都市可立即將鏡頭移至該城。
-              </div>
-              {Object.values(state.cities).map((city) => {
-                const spec = SPECIALTIES[city.specialtyId] ?? SPECIALTIES.frontier_goods;
-                const owner = state.factions[city.factionId];
-                return (
-                  <div key={city.id} className="save-slot-row">
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <strong style={{ color: '#f5e5c3' }}>{city.name}</strong>
-                        <span className="culture-pill">{CULTURES[city.culture].shortName}</span>
-                        <span style={{ fontSize: 12, color: '#bba98b' }}>{owner?.name}</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* Seasonal Market Trends */}
+              <div className="panel-card">
+                <div className="panel-card-title">
+                  <span>
+                    <TrendingUp size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+                    本季歐亞商情快報
+                  </span>
+                  <span style={{ fontSize: 11.5, color: '#bba98b' }}>價格每季隨季節與供需波動</span>
+                </div>
+                <div className="unlock-grid">
+                  {state.market?.trends.map((trend, idx) => (
+                    <div key={idx} className="unlock-item unlocked">
+                      <div className="unlock-item-head">
+                        <strong style={{ color: '#f7de9c' }}>{trend.title}</strong>
+                        <span className="status-badge ok">{trend.multiplier.toFixed(2)}x</span>
                       </div>
-                      <div style={{ fontSize: 12, color: '#f0c067', marginTop: 2 }}>
+                      <div style={{ fontSize: 11.5, color: '#d7c3a0' }}>{trend.description}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Category Filter Pills */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <button
+                  type="button"
+                  className={`tax-btn ${categoryFilter === 'all' ? 'active' : ''}`}
+                  style={{ padding: '4px 10px' }}
+                  onClick={() => setCategoryFilter('all')}
+                >
+                  全部商品
+                </button>
+                {COMMODITY_CATEGORY_ORDER.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`tax-btn ${categoryFilter === cat ? 'active' : ''}`}
+                    style={{ padding: '4px 10px' }}
+                    onClick={() => setCategoryFilter(cat)}
+                  >
+                    {COMMODITY_CATEGORY_LABELS[cat]}
+                  </button>
+                ))}
+              </div>
+
+              {filteredSpecialties.map((specId) => {
+                const spec = SPECIALTIES[specId];
+                const mult = state.market?.priceMultipliers[specId] ?? 1.0;
+                const livePrice = Math.round(spec.baseValue * mult);
+                const producers = citiesBySpecialty.get(specId) ?? [];
+                const wildPos = wildBySpecialty.get(specId);
+                const jumpTarget = producers[0] ?? wildPos;
+
+                return (
+                  <div key={specId} className="save-slot-row">
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 7 }}>
+                        <span
+                          className="commodity-chip"
+                          style={{
+                            borderColor: COMMODITY_CATEGORY_COLORS[spec.category],
+                            color: spec.color,
+                          }}
+                        >
+                          {spec.shortSymbol}
+                        </span>
+                        <strong style={{ color: '#f5e5c3' }}>{spec.name}</strong>
+                        <span className="culture-pill">
+                          {COMMODITY_CATEGORY_LABELS[spec.category]}
+                        </span>
+                        {renderPriceBadge(mult)}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#f0c067', marginTop: 3 }}>
                         <Package size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                        特產：{spec.name}（基準價值 {spec.baseValue}）｜傳播：
+                        基準 {spec.baseValue} → 本季實價 <strong>{livePrice}</strong> ｜傳播：
                         {spec.cultureBoosts.map((b) => CULTURE_AXIS_LABELS[b]).join('、')}
                       </div>
-                      <div style={{ fontSize: 11.5, color: '#bba98b' }}>{spec.description}</div>
+                      <div style={{ fontSize: 11.5, color: '#bba98b' }}>
+                        產地：
+                        {producers.length > 0
+                          ? producers.map((p) => `${p.name}(${p.owner})`).join('、')
+                          : '野外物產產區（派遣工作隊築城或建村可採集）'}
+                        {' — '}
+                        {spec.description}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => {
-                        onFocusHex(city.col, city.row);
-                        onClose();
-                      }}
-                    >
-                      <Compass size={13} />
-                      定位
-                    </button>
+                    {jumpTarget && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          onFocusHex(jumpTarget.col, jumpTarget.row);
+                          onClose();
+                        }}
+                      >
+                        <Compass size={13} />
+                        定位
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -210,7 +326,7 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
               {playerCaravans.length === 0 ? (
                 <div className="panel-card">
                   <p style={{ margin: 0, color: '#bba98b' }}>
-                    目前尚未派出商隊。請點選任一己方都市，於右側面板的「派遣跨城商隊」區塊選擇目的名城即可出發！
+                    目前尚未派出商隊。請點選任一己方都市，於右側面板的「派遣跨城商隊」區塊選擇商品與目的名城即可出發！
                   </p>
                 </div>
               ) : (
@@ -231,7 +347,7 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
                           {caravan.direction === 'outbound'
                             ? `前往「${target?.name}」(${progressPct}%)`
                             : `返航「${home?.name}」(${progressPct}%)`}
-                          {' ｜ '}貨品：{spec?.name}
+                          {' ｜ '}載貨：{spec?.name}
                         </div>
                         <div style={{ fontSize: 11.5, color: '#bba98b' }}>
                           已完成往返 {caravan.tripsCompleted} 趟 ｜ 累計貿易收入：金{' '}

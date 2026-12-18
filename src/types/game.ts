@@ -64,6 +64,14 @@ export interface CultureLevels {
 
 export type CultureAxis = keyof CultureLevels;
 
+export type CommodityCategory =
+  | 'livestock'
+  | 'textile'
+  | 'metal_craft'
+  | 'luxury'
+  | 'agriculture'
+  | 'knowledge';
+
 export type SpecialtyId =
   | 'warhorses'
   | 'furs_dairy'
@@ -84,7 +92,29 @@ export type SpecialtyId =
   | 'marble_relics'
   | 'imperial_purple'
   | 'amber_honey'
-  | 'frontier_goods';
+  | 'frontier_goods'
+  | 'siberian_sable'
+  | 'indian_spices_gems'
+  | 'arabian_frankincense'
+  | 'persian_turquoise'
+  | 'japanese_lacquer'
+  | 'korean_ginseng'
+  | 'iberian_olive_silver'
+  | 'southeast_ivory';
+
+export interface MarketTrend {
+  title: string;
+  description: string;
+  category?: CommodityCategory;
+  specialtyIds?: SpecialtyId[];
+  multiplier: number;
+}
+
+export interface MarketState {
+  priceMultipliers: Record<SpecialtyId, number>;
+  trends: MarketTrend[];
+  recentSupply: Record<string, number>;
+}
 
 export interface HexTile {
   col: number;
@@ -95,6 +125,7 @@ export interface HexTile {
   ownerFactionId: string | null;
   cityId: string | null;
   specialty?: string;
+  resourceSpecialtyId?: SpecialtyId;
 }
 
 export interface City {
@@ -200,6 +231,7 @@ export interface GameState {
   generals: Record<string, General>;
   units: Record<string, Unit>;
   caravans: Record<string, Caravan>;
+  market: MarketState;
   playerFactionId: string;
   selectedHexKey: string | null;
   selectedUnitId: string | null;
@@ -233,4 +265,8 @@ export interface CaravanTradeEstimate {
   estimatedGoldPerTrip: number;
   isCrossCulture: boolean;
   cultureGains: Partial<CultureLevels>;
+  cargoSpecialtyId: SpecialtyId;
+  marketMultiplier: number;
+  demandFactor: number;
+  availableCargos: SpecialtyId[];
 }
