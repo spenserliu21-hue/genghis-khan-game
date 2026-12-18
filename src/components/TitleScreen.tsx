@@ -19,7 +19,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   return (
     <div className="title-screen">
       <div className="title-hero">
-        <span className="title-badge">PHASE 1 MVP ｜ 100 × 50 歐亞大陸六角格大戰略</span>
+        <span className="title-badge">PHASE 2 ｜ 歐亞六角格 × 文化貿易大戰略</span>
         <h1>蒼狼紀元：歐亞霸業</h1>
         <p>
           西元 1206 年春，鐵木真於斡難河畔登基稱汗，而西方歐陸、中亞花剌子模、河西西夏、中原金宋亦群雄並起。

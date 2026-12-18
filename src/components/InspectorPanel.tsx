@@ -1,23 +1,37 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowUpCircle,
   Building2,
+  Compass,
   Hammer,
   MapPin,
+  Package,
   Pickaxe,
   Shield,
+  Sparkles,
+  Trash2,
+  Truck,
   Users,
 } from 'lucide-react';
 import {
   BUILD_ACTIONS,
+  CULTURAL_UNIT_ORDER,
   CULTURES,
   IMPROVEMENT_LABELS,
   TERRAINS,
   UNIT_COSTS,
 } from '../data/cultures';
 import {
+  CARAVAN_COST,
+  CULTURE_AXIS_LABELS,
+  CULTURE_AXIS_ORDER,
+  SPECIALTIES,
+} from '../data/trade';
+import {
   calculateCityPreview,
   canPerformBuildAction,
+  canRecruitUnit,
+  estimateCaravanTrade,
   getCityUpgradeRequirement,
 } from '../engine/gameEngine';
 import type {
@@ -27,7 +41,6 @@ import type {
   TaxRate,
   UnitType,
 } from '../types/game';
-import { hexKey } from '../utils/hex';
 
 interface InspectorPanelProps {
   state: GameState;
@@ -38,9 +51,11 @@ interface InspectorPanelProps {
   onInvestCity: (cityId: string, focus: InvestFocus) => void;
   onSetTaxRate: (cityId: string, taxRate: TaxRate) => void;
   onUpgradeCity: (cityId: string) => void;
+  onDispatchCaravan: (homeCityId: string, targetCityId: string) => void;
+  onCancelCaravan: (caravanId: string) => void;
 }
 
-const BUILD_ACTION_ORDER: BuildActionType[] = [
+const BASE_BUILD_ACTIONS: BuildActionType[] = [
   'road',
   'demolish_road',
   'farm',
@@ -49,6 +64,13 @@ const BUILD_ACTION_ORDER: BuildActionType[] = [
   'market',
   'academy',
   'new_city',
+];
+
+const SPECIAL_BUILD_ACTIONS: BuildActionType[] = [
+  'caravanserai',
+  'irrigation_canal',
+  'horse_breeding',
+  'citadel',
 ];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
@@ -60,9 +82,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onInvestCity,
   onSetTaxRate,
   onUpgradeCity,
+  onDispatchCaravan,
+  onCancelCaravan,
 }) => {
-  const [tab, setTab] = useState<'inspect' | 'cities' | 'units'>('inspect');
+  const [tab, setTab] = useState<'inspect' | 'cities' | 'units' | 'caravans'>('inspect');
   const [newCityName, setNewCityName] = useState('');
+  const [selectedTradeTargetId, setSelectedTradeTargetId] = useState<string>('');
 
   const selectedTile = state.selectedHexKey ? state.tiles[state.selectedHexKey] : null;
   const tileCity = selectedTile?.cityId ? state.cities[selectedTile.cityId] : null;
@@ -84,6 +109,31 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const myUnits = Object.values(state.units).filter(
     (u) => u.factionId === state.playerFactionId
   );
+  const myCaravans = Object.values(state.caravans).filter(
+    (c) => c.factionId === state.playerFactionId
+  );
+
+  // Pick a sensible default foreign trade partner for the currently inspected player city
+  const tradeTargetOptions = useMemo(() => {
+    if (!tileCity) return [];
+    return Object.values(state.cities)
+      .filter((c) => c.id !== tileCity.id)
+      .sort((a, b) => {
+        const aCross = a.culture !== tileCity.culture ? 0 : 1;
+        const bCross = b.culture !== tileCity.culture ? 0 : 1;
+        return aCross - bCross || b.scale - a.scale;
+      });
+  }, [state.cities, tileCity]);
+
+  const effectiveTargetId =
+    tradeTargetOptions.some((c) => c.id === selectedTradeTargetId)
+      ? selectedTradeTargetId
+      : tradeTargetOptions[0]?.id ?? '';
+
+  const tradeEstimate = useMemo(() => {
+    if (!tileCity || !effectiveTargetId) return null;
+    return estimateCaravanTrade(state, tileCity.id, effectiveTargetId);
+  }, [state, tileCity, effectiveTargetId]);
 
   const renderInspectTab = () => {
     if (!selectedTile) {
@@ -91,7 +141,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="panel-card">
           <div className="panel-card-title">歐亞戰局總覽</div>
           <p style={{ margin: 0, fontSize: 12.5, color: '#bba98b', lineHeight: 1.6 }}>
-            點擊地圖上的六角格、都市或部隊，即可在此查看詳細情報與下達建設／內政指令。
+            點擊地圖上的六角格、都市或部隊，即可在此查看詳細情報與下達建設、貿易或內政指令。
           </p>
         </div>
       );
@@ -109,6 +159,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const cityGenerals = tileCity
       ? Object.values(state.generals).filter((g) => g.cityId === tileCity.id)
       : [];
+    const citySpec = tileCity
+      ? SPECIALTIES[tileCity.specialtyId] ?? SPECIALTIES.frontier_goods
+      : null;
 
     return (
       <>
@@ -170,8 +223,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <strong>{UNIT_COSTS[activeUnit.type].label}</strong>
               </div>
               <div className="kv-item">
-                <span>所屬勢力</span>
-                <strong>{state.factions[activeUnit.factionId]?.name}</strong>
+                <span>戰力 / 所屬</span>
+                <strong>
+                  {activeUnit.strength} · {state.factions[activeUnit.factionId]?.name}
+                </strong>
               </div>
             </div>
 
@@ -222,7 +277,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     />
 
                     <div className="action-grid">
-                      {BUILD_ACTION_ORDER.map((actionKey) => {
+                      {BASE_BUILD_ACTIONS.map((actionKey) => {
                         const def = BUILD_ACTIONS[actionKey];
                         const check = canPerformBuildAction(state, activeUnit.id, actionKey);
                         return (
@@ -252,6 +307,43 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         );
                       })}
                     </div>
+
+                    <div
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: '#f0c067',
+                        marginTop: 4,
+                      }}
+                    >
+                      <Sparkles size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+                      文化解鎖特色建築
+                    </div>
+
+                    <div className="action-grid">
+                      {SPECIAL_BUILD_ACTIONS.map((actionKey) => {
+                        const def = BUILD_ACTIONS[actionKey];
+                        const check = canPerformBuildAction(state, activeUnit.id, actionKey);
+                        return (
+                          <button
+                            key={actionKey}
+                            type="button"
+                            className="build-btn"
+                            disabled={!check.allowed}
+                            title={def.summary}
+                            onClick={() => onBuildAction(activeUnit.id, actionKey)}
+                          >
+                            <span className="build-btn-title">{def.label}</span>
+                            <span className="build-btn-cost">
+                              金{def.goldCost} · 糧{def.foodCost} · AP{def.apCost}
+                            </span>
+                            {!check.allowed && check.reason && (
+                              <span className="build-btn-reason">{check.reason}</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </>
                 )}
               </>
@@ -260,7 +352,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         )}
 
         {/* City Card */}
-        {tileCity && cityPreview && (
+        {tileCity && cityPreview && citySpec && (
           <div className="panel-card">
             <div className="panel-card-title">
               <span>
@@ -268,6 +360,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {tileCity.name}（Lv.{tileCity.scale}）
               </span>
               <span className="culture-pill">{CULTURES[tileCity.culture].shortName}文化</span>
+            </div>
+
+            <div className="specialty-banner">
+              <Package size={13} color="#f0c067" />
+              <span>
+                特產品：<strong>{citySpec.name}</strong>（價 {citySpec.baseValue}）
+              </span>
+              <span style={{ color: '#bba98b', fontSize: 11 }}>
+                傳播 {citySpec.cultureBoosts.map((b) => CULTURE_AXIS_LABELS[b]).join('·')}
+              </span>
             </div>
 
             <div className="kv-grid">
@@ -305,30 +407,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               周邊建設（2格內）：農田 {cityPreview.nearbyFarms} · 牧場{' '}
               {cityPreview.nearbyPastures} · 村落 {cityPreview.nearbyVillages} · 市場{' '}
               {cityPreview.nearbyMarkets} · 學堂 {cityPreview.nearbyAcademies}
+              {cityPreview.nearbySpecialCount > 0 && ` · 奇觀 ${cityPreview.nearbySpecialCount}`}
               <br />
-              街道聯網：{cityPreview.roadConnected ? `已連通 ${cityPreview.connectedCityCount} 座都市（商路 +${cityPreview.roadBonus}）` : '尚未與其他都市道路聯通'}
+              街道聯網：
+              {cityPreview.roadConnected
+                ? `已連通 ${cityPreview.connectedCityCount} 座都市（商路 +${cityPreview.roadBonus}）`
+                : '尚未與其他都市道路聯通'}
             </div>
 
             <div className="culture-bars">
-              {(
-                [
-                  ['agriculture', '農耕'],
-                  ['pasture', '牧畜'],
-                  ['commerce', '商業'],
-                  ['architecture', '建築'],
-                  ['tactics', '戰術'],
-                  ['scholarship', '學術'],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key} className="culture-bar-item">
+              {CULTURE_AXIS_ORDER.map((axis) => (
+                <div key={axis} className="culture-bar-item">
                   <div className="culture-bar-label">
-                    <span>{label}</span>
-                    <span>{tileCity.cultureLevels[key]}</span>
+                    <span>{CULTURE_AXIS_LABELS[axis]}</span>
+                    <span>{tileCity.cultureLevels[axis]}</span>
                   </div>
                   <div className="culture-bar-track">
                     <div
                       className="culture-bar-fill"
-                      style={{ width: `${tileCity.cultureLevels[key]}%` }}
+                      style={{ width: `${tileCity.cultureLevels[axis]}%` }}
                     />
                   </div>
                 </div>
@@ -343,7 +440,58 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             {isPlayerCity && (
               <>
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 2 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 4 }}>
+                  <Truck size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+                  派遣跨城商隊（金{CARAVAN_COST.gold} · 糧{CARAVAN_COST.food}）
+                </div>
+                <select
+                  className="input-field"
+                  value={effectiveTargetId}
+                  onChange={(e) => setSelectedTradeTargetId(e.target.value)}
+                >
+                  {tradeTargetOptions.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}（{CULTURES[c.culture].shortName} ·{' '}
+                      {SPECIALTIES[c.specialtyId]?.name}）
+                      {c.culture !== tileCity.culture ? ' [異文化+50%]' : ''}
+                    </option>
+                  ))}
+                </select>
+                {tradeEstimate && (
+                  <div style={{ fontSize: 11.5, color: '#d7c3a0', lineHeight: 1.5 }}>
+                    {tradeEstimate.reachable ? (
+                      <>
+                        單程約 {tradeEstimate.estimatedOneWayTurns} 季（{tradeEstimate.pathLength}
+                        格）｜單趟預估 金 +{tradeEstimate.estimatedGoldPerTrip}
+                        <br />
+                        文化傳播：
+                        {Object.keys(tradeEstimate.cultureGains).length > 0
+                          ? CULTURE_AXIS_ORDER.filter(
+                              (a) => (tradeEstimate.cultureGains[a] ?? 0) > 0
+                            )
+                              .map(
+                                (a) =>
+                                  `${CULTURE_AXIS_LABELS[a]}+${tradeEstimate.cultureGains[a]}`
+                              )
+                              .join('、')
+                          : '無額外文化領先項'}
+                      </>
+                    ) : (
+                      <span style={{ color: '#e48f82' }}>兩城之間無可通行陸路</span>
+                    )}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!tradeEstimate?.reachable}
+                  onClick={() => onDispatchCaravan(tileCity.id, effectiveTargetId)}
+                >
+                  <Truck size={13} />
+                  出發！派遣貿易商隊
+                </button>
+
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 4 }}>
                   稅率政策
                 </div>
                 <div className="tax-group">
@@ -365,7 +513,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   ))}
                 </div>
 
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 2 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 4 }}>
                   內政投資（每季 1 次，金 120）
                 </div>
                 <div className="action-grid">
@@ -389,30 +537,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   ))}
                 </div>
 
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 2 }}>
-                  編組部隊與擴建
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 4 }}>
+                  編組基礎與文化特色兵種
                 </div>
                 <div className="action-grid">
-                  <button
-                    type="button"
-                    className="build-btn"
-                    onClick={() => onRecruitUnit(tileCity.id, 'worker')}
-                  >
-                    <span className="build-btn-title">編組工作隊</span>
-                    <span className="build-btn-cost">
-                      金{UNIT_COSTS.worker.gold} · 糧{UNIT_COSTS.worker.food}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="build-btn"
-                    onClick={() => onRecruitUnit(tileCity.id, 'scout')}
-                  >
-                    <span className="build-btn-title">編組輕騎巡邏隊</span>
-                    <span className="build-btn-cost">
-                      金{UNIT_COSTS.scout.gold} · 糧{UNIT_COSTS.scout.food}
-                    </span>
-                  </button>
+                  {(['worker', 'scout', ...CULTURAL_UNIT_ORDER] as UnitType[]).map((uType) => {
+                    const spec = UNIT_COSTS[uType];
+                    const recCheck = canRecruitUnit(state, tileCity.id, uType);
+                    return (
+                      <button
+                        key={uType}
+                        type="button"
+                        className="build-btn"
+                        disabled={!recCheck.allowed}
+                        title={spec.description}
+                        onClick={() => onRecruitUnit(tileCity.id, uType)}
+                      >
+                        <span className="build-btn-title">{spec.label}</span>
+                        <span className="build-btn-cost">
+                          金{spec.gold} · 糧{spec.food} · 戰力{spec.strength}
+                        </span>
+                        {!recCheck.allowed && recCheck.reason && (
+                          <span className="build-btn-reason">{recCheck.reason}</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {upgradeReq && (
@@ -463,7 +613,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {city.name} (Lv.{city.scale})
               </strong>
               <div style={{ fontSize: 11, color: '#bba98b' }}>
-                人口 {city.population.toLocaleString()} · 民忠 {city.loyalty}
+                特產 {SPECIALTIES[city.specialtyId]?.name} · 人口 {city.population.toLocaleString()}
               </div>
             </div>
             <div style={{ textAlign: 'right', fontSize: 11.5 }}>
@@ -486,7 +636,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
       {myUnits.length === 0 ? (
         <div style={{ fontSize: 12.5, color: '#bba98b' }}>
-          目前沒有在外部隊，請點選任一己方都市編組工作隊或輕騎巡邏隊。
+          目前沒有在外部隊，請點選任一己方都市編組部隊。
         </div>
       ) : (
         myUnits.map((unit) => (
@@ -503,7 +653,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div>
               <strong>{unit.name}</strong>
               <div style={{ fontSize: 11, color: '#bba98b' }}>
-                位置 ({unit.col}, {unit.row}) · {UNIT_COSTS[unit.type].label}
+                ({unit.col}, {unit.row}) · {UNIT_COSTS[unit.type].label} · 戰力 {unit.strength}
               </div>
             </div>
             <div style={{ fontSize: 12, color: unit.ap >= 1 ? '#82d1a3' : '#999' }}>
@@ -515,18 +665,71 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     </div>
   );
 
-  // Keep selected hex synced when clicking units tab
-  void hexKey;
+  const renderCaravansTab = () => (
+    <div className="panel-card">
+      <div className="panel-card-title">
+        <span>
+          <Truck size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+          我方商隊（{myCaravans.length}/{CARAVAN_COST.maxPerFaction}）
+        </span>
+      </div>
+      {myCaravans.length === 0 ? (
+        <div style={{ fontSize: 12.5, color: '#bba98b', lineHeight: 1.5 }}>
+          尚未派出商隊。點選我方都市並在面板下方選擇目的名城，即可派出跨城商隊賺取貿易金錢與異域文化！
+        </div>
+      ) : (
+        myCaravans.map((caravan) => {
+          const target = state.cities[caravan.targetCityId];
+          const home = state.cities[caravan.homeCityId];
+          return (
+            <div key={caravan.id} className="save-slot-row" style={{ padding: '8px 10px' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#f5e5c3' }}>
+                  {caravan.name}
+                </div>
+                <div style={{ fontSize: 11, color: '#bba98b' }}>
+                  {caravan.direction === 'outbound'
+                    ? `前往 ${target?.name}`
+                    : `返航 ${home?.name}`}
+                  {' · '}貨：{SPECIALTIES[caravan.cargoSpecialtyId]?.name}
+                  <br />
+                  往返 {caravan.tripsCompleted} 趟 · 累計 金{caravan.totalGoldEarned}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onFocusHex(caravan.col, caravan.row)}
+                  title="在地圖上追蹤商隊"
+                >
+                  <Compass size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onCancelCaravan(caravan.id)}
+                  title="召回解散商隊"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
 
   return (
     <aside className="inspector-panel">
-      <div className="inspector-tabs">
+      <div className="inspector-tabs inspector-tabs-4">
         <button
           type="button"
           className={`inspector-tab ${tab === 'inspect' ? 'active' : ''}`}
           onClick={() => setTab('inspect')}
         >
-          地格／指令
+          檢視
         </button>
         <button
           type="button"
@@ -542,12 +745,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         >
           部隊 ({myUnits.length})
         </button>
+        <button
+          type="button"
+          className={`inspector-tab ${tab === 'caravans' ? 'active' : ''}`}
+          onClick={() => setTab('caravans')}
+        >
+          商隊 ({myCaravans.length})
+        </button>
       </div>
 
       <div className="inspector-body">
         {tab === 'inspect' && renderInspectTab()}
         {tab === 'cities' && renderCitiesTab()}
         {tab === 'units' && renderUnitsTab()}
+        {tab === 'caravans' && renderCaravansTab()}
       </div>
     </aside>
   );

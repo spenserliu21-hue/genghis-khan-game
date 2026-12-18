@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { TERRAINS } from '../../data/cultures';
 import { FACTION_SEEDS, MAP_COLS, MAP_ROWS } from '../../data/eurasiaMap';
+import { SPECIALTIES } from '../../data/trade';
 import {
+  findBestPath,
   getNeighbors,
   getReachableHexes,
   hexDistance,
@@ -14,8 +16,12 @@ import {
   buildImprovement,
   calculateCityPreview,
   canPerformBuildAction,
+  canRecruitUnit,
+  cancelCaravan,
   createInitialGameState,
+  dispatchCaravan,
   endTurn,
+  estimateCaravanTrade,
   findRoadConnectedCities,
   investCity,
   moveUnit,
@@ -287,5 +293,149 @@ describe('Domestic Governance, Turns & Save/Load', () => {
     expect(imported?.playerFactionId).toBe('europe');
     expect(imported?.season).toBe('summer');
     expect(Object.keys(imported?.cities ?? {})).toHaveLength(19);
+  });
+});
+
+describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
+  it('assigns valid specialties to all 19 cities and routes caravans across Eurasia', () => {
+    const state = createInitialGameState('mongol');
+    for (const city of Object.values(state.cities)) {
+      expect(SPECIALTIES[city.specialtyId]).toBeDefined();
+      expect(city.cultureLevels.weapons).toBeGreaterThan(0);
+      expect(city.cultureLevels.craft).toBeGreaterThan(0);
+    }
+
+    const pathToLinan = findBestPath(
+      state,
+      { col: state.cities.karakorum.col, row: state.cities.karakorum.row },
+      { col: state.cities.linan.col, row: state.cities.linan.row }
+    );
+    expect(pathToLinan.length).toBeGreaterThan(5);
+
+    const pathToSamarkand = findBestPath(
+      state,
+      { col: state.cities.karakorum.col, row: state.cities.karakorum.row },
+      { col: state.cities.samarkand.col, row: state.cities.samarkand.row }
+    );
+    expect(pathToSamarkand.length).toBeGreaterThan(5);
+  });
+
+  it('estimates higher profits for cross-culture trade and diffuses culture on return trip', () => {
+    const state = createInitialGameState('mongol');
+    const sameCultureEst = estimateCaravanTrade(state, 'karakorum', 'kerulen');
+    const crossCultureEst = estimateCaravanTrade(state, 'karakorum', 'linan');
+
+    expect(sameCultureEst.reachable).toBe(true);
+    expect(crossCultureEst.reachable).toBe(true);
+    expect(crossCultureEst.isCrossCulture).toBe(true);
+    expect(crossCultureEst.estimatedGoldPerTrip).toBeGreaterThan(sameCultureEst.estimatedGoldPerTrip);
+    expect(crossCultureEst.cultureGains.agriculture).toBeGreaterThan(0);
+    expect(crossCultureEst.cultureGains.craft).toBeGreaterThan(0);
+
+    const disp = dispatchCaravan(state, 'karakorum', 'zhongdu');
+    expect(disp.ok).toBe(true);
+    const caravanId = Object.keys(disp.state.caravans)[0];
+    expect(caravanId).toBeDefined();
+
+    const startAgri = disp.state.cities.karakorum.cultureLevels.agriculture;
+    const startCraft = disp.state.cities.karakorum.cultureLevels.craft;
+
+    // Advance turns until at least 1 round trip finishes
+    let sim = disp.state;
+    for (let i = 0; i < 12; i++) {
+      sim = endTurn(sim);
+      if (sim.caravans[caravanId]?.tripsCompleted >= 1) break;
+    }
+
+    expect(sim.caravans[caravanId].tripsCompleted).toBeGreaterThanOrEqual(1);
+    expect(sim.caravans[caravanId].totalGoldEarned).toBeGreaterThan(0);
+    expect(sim.cities.karakorum.cultureLevels.agriculture).toBeGreaterThan(startAgri);
+    expect(sim.cities.karakorum.cultureLevels.craft).toBeGreaterThan(startCraft);
+
+    const cancelled = cancelCaravan(sim, caravanId);
+    expect(cancelled.ok).toBe(true);
+    expect(cancelled.state.caravans[caravanId]).toBeUndefined();
+  });
+
+  it('enforces culture unlock gates on special buildings and cultural units', () => {
+    let state = createInitialGameState('mongol');
+    state = {
+      ...state,
+      factions: {
+        ...state.factions,
+        mongol: { ...state.factions.mongol, gold: 4000, food: 4000 },
+      },
+    };
+
+    // Mongol starts with pasture 74 & tactics 78 -> horse_breeding & mongol_horse_archer unlocked,
+    // while irrigation_canal (agriculture 65) & european_knight (architecture 60/weapons 65) are locked
+    expect(canRecruitUnit(state, 'karakorum', 'mongol_horse_archer').allowed).toBe(true);
+    expect(canRecruitUnit(state, 'karakorum', 'european_knight').allowed).toBe(false);
+
+    const worker = Object.values(state.units).find(
+      (u) => u.factionId === 'mongol' && u.type === 'worker'
+    )!;
+    const steppeTile = Object.values(state.tiles).find(
+      (t) =>
+        t.terrain === 'steppe' &&
+        !t.cityId &&
+        t.improvement === 'none' &&
+        (!t.ownerFactionId || t.ownerFactionId === 'mongol')
+    )!;
+
+    state = {
+      ...state,
+      units: {
+        ...state.units,
+        [worker.id]: { ...worker, col: steppeTile.col, row: steppeTile.row, ap: 4 },
+      },
+    };
+
+    expect(canPerformBuildAction(state, worker.id, 'irrigation_canal').allowed).toBe(false);
+    expect(canPerformBuildAction(state, worker.id, 'horse_breeding').allowed).toBe(true);
+
+    const builtHorse = buildImprovement(state, worker.id, 'horse_breeding');
+    expect(builtHorse.ok).toBe(true);
+    expect(
+      builtHorse.state.tiles[hexKey(steppeTile.col, steppeTile.row)].improvement
+    ).toBe('horse_breeding');
+
+    // Simulate trade absorbing European & Chinese culture
+    const boostedState = {
+      ...builtHorse.state,
+      cities: {
+        ...builtHorse.state.cities,
+        karakorum: {
+          ...builtHorse.state.cities.karakorum,
+          cultureLevels: {
+            ...builtHorse.state.cities.karakorum.cultureLevels,
+            agriculture: 70,
+            architecture: 65,
+            weapons: 68,
+            craft: 65,
+          },
+        },
+      },
+    };
+
+    expect(canRecruitUnit(boostedState, 'karakorum', 'european_knight').allowed).toBe(true);
+    const knightRes = recruitUnit(boostedState, 'karakorum', 'european_knight');
+    expect(knightRes.ok).toBe(true);
+    expect(
+      Object.values(knightRes.state.units).some((u) => u.type === 'european_knight')
+    ).toBe(true);
+  });
+
+  it('migrates legacy Phase 1 save payloads cleanly', () => {
+    const state = createInitialGameState('song');
+    const legacy = {
+      ...state,
+      version: 1,
+      caravans: undefined,
+    };
+    const imported = importSaveFromJson(JSON.stringify(legacy));
+    expect(imported).not.toBeNull();
+    expect(imported?.caravans).toEqual({});
+    expect(imported?.version).toBe(2);
   });
 });

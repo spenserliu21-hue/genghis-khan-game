@@ -1,5 +1,6 @@
-import { SEASON_LABELS } from '../data/cultures';
-import type { GameState } from '../types/game';
+import { CULTURES, SEASON_LABELS } from '../data/cultures';
+import { SPECIALTIES } from '../data/trade';
+import type { City, GameState } from '../types/game';
 
 export interface SaveSlotMeta {
   slotId: string;
@@ -36,6 +37,31 @@ function buildMeta(slotId: string, label: string, state: GameState): SaveSlotMet
   };
 }
 
+export function migrateGameState(raw: GameState): GameState {
+  const cities: Record<string, City> = {};
+  for (const [id, city] of Object.entries(raw.cities)) {
+    const baseLevels = CULTURES[city.culture]?.baseCultureLevels ?? CULTURES.mongol.baseCultureLevels;
+    const specialtyId =
+      city.specialtyId && SPECIALTIES[city.specialtyId] ? city.specialtyId : 'frontier_goods';
+    cities[id] = {
+      ...city,
+      specialtyId,
+      specialty: city.specialty ?? SPECIALTIES[specialtyId].name,
+      cultureLevels: {
+        ...baseLevels,
+        ...city.cultureLevels,
+        weapons: city.cultureLevels?.weapons ?? baseLevels.weapons,
+        craft: city.cultureLevels?.craft ?? baseLevels.craft,
+      },
+    };
+  }
+  return {
+    ...raw,
+    version: Math.max(2, raw.version ?? 1),
+    cities,
+    caravans: raw.caravans ?? {},
+  };
+}
 export function saveGameToSlot(slotId: string, label: string, state: GameState): boolean {
   try {
     const payload: StoredPayload = {
@@ -55,7 +81,7 @@ export function loadGameFromSlot(slotId: string): GameState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredPayload;
     if (!isValidGameState(parsed?.state)) return null;
-    return parsed.state;
+    return migrateGameState(parsed.state);
   } catch {
     return null;
   }
@@ -109,7 +135,7 @@ export function importSaveFromJson(jsonText: string): GameState | null {
     const parsed = JSON.parse(jsonText) as { state?: unknown };
     const candidate = parsed?.state ?? parsed;
     if (!isValidGameState(candidate)) return null;
-    return candidate as GameState;
+    return migrateGameState(candidate as GameState);
   } catch {
     return null;
   }

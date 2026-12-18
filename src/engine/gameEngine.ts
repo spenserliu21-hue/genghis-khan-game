@@ -7,10 +7,21 @@ import {
   UNIT_COSTS,
 } from '../data/cultures';
 import { buildEurasiaWorld, MAP_COLS, MAP_ROWS } from '../data/eurasiaMap';
+import {
+  CARAVAN_COST,
+  CULTURE_AXIS_LABELS,
+  CULTURE_AXIS_ORDER,
+  SPECIAL_BUILDING_UNLOCKS,
+  SPECIALTIES,
+  type SpecialImprovementType,
+} from '../data/trade';
 import type {
   BuildActionType,
+  Caravan,
+  CaravanTradeEstimate,
   City,
   CityIncomePreview,
+  CultureLevels,
   GameState,
   InvestFocus,
   LogEntry,
@@ -18,7 +29,15 @@ import type {
   TaxRate,
   UnitType,
 } from '../types/game';
-import { getNeighbors, getReachableHexes, hexDistance, hexKey, parseHexKey } from '../utils/hex';
+import {
+  findBestPath,
+  getMoveCost,
+  getNeighbors,
+  getReachableHexes,
+  hexDistance,
+  hexKey,
+  parseHexKey,
+} from '../utils/hex';
 
 export interface ActionResult {
   state: GameState;
@@ -45,7 +64,7 @@ function createLog(
 }
 
 function appendLog(logs: LogEntry[], entry: LogEntry): LogEntry[] {
-  return [entry, ...logs].slice(0, 60);
+  return [entry, ...logs].slice(0, 75);
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -67,7 +86,7 @@ export function createInitialGameState(playerFactionId = 'mongol'): GameState {
     : null;
 
   return {
-    version: 1,
+    version: 2,
     started: true,
     year: 1206,
     season: 'spring',
@@ -79,6 +98,7 @@ export function createInitialGameState(playerFactionId = 'mongol'): GameState {
     cities: world.cities,
     generals: world.generals,
     units: world.units,
+    caravans: world.caravans,
     playerFactionId: playerFaction.id,
     selectedHexKey,
     selectedUnitId: playerWorker?.id ?? null,
@@ -86,7 +106,7 @@ export function createInitialGameState(playerFactionId = 'mongol'): GameState {
       createLog(
         1206,
         'spring',
-        `1206年春，${playerFaction.rulerName}統率「${playerFaction.name}」於歐亞大陸啟程。派遣工作隊修路、開墾或建城，奠定霸業根基！`,
+        `1206年春，${playerFaction.rulerName}統率「${playerFaction.name}」於歐亞大陸啟程。派遣工作隊與跨城商隊，吸納四方文化、解鎖各國精銳與奇觀建設！`,
         'milestone'
       ),
     ],
@@ -94,7 +114,39 @@ export function createInitialGameState(playerFactionId = 'mongol'): GameState {
 }
 
 /**
- * Finds cities connected to `startCity` along continuous road/city hexes.
+ * Computes a faction's peak knowledge across all owned cities for each culture axis.
+ */
+export function getFactionCultureLevels(state: GameState, factionId: string): CultureLevels {
+  const faction = state.factions[factionId];
+  const fallback = faction ? CULTURES[faction.culture].baseCultureLevels : CULTURES.mongol.baseCultureLevels;
+  const peak: CultureLevels = { ...fallback };
+
+  const ownedCities = Object.values(state.cities).filter((c) => c.factionId === factionId);
+  if (ownedCities.length === 0) return peak;
+
+  for (const axis of CULTURE_AXIS_ORDER) {
+    peak[axis] = Math.max(...ownedCities.map((c) => c.cultureLevels[axis] ?? 0));
+  }
+  return peak;
+}
+
+export function meetsCultureRequirement(
+  levels: CultureLevels,
+  req?: Partial<CultureLevels>
+): { met: boolean; missing: string[] } {
+  if (!req) return { met: true, missing: [] };
+  const missing: string[] = [];
+  for (const axis of CULTURE_AXIS_ORDER) {
+    const need = req[axis];
+    if (typeof need === 'number' && (levels[axis] ?? 0) < need) {
+      missing.push(`${CULTURE_AXIS_LABELS[axis]}${need}`);
+    }
+  }
+  return { met: missing.length === 0, missing };
+}
+
+/**
+ * Finds cities connected to `startCity` along continuous road/city/caravanserai hexes.
  */
 export function findRoadConnectedCities(state: GameState, startCity: City): City[] {
   const startKey = hexKey(startCity.col, startCity.row);
@@ -118,7 +170,7 @@ export function findRoadConnectedCities(state: GameState, startCity: City): City
       if (visited.has(nKey)) continue;
       const nt = state.tiles[nKey];
       if (!nt) continue;
-      if (nt.hasRoad || nt.cityId !== null) {
+      if (nt.hasRoad || nt.cityId !== null || nt.improvement === 'caravanserai') {
         visited.add(nKey);
         queue.push(nKey);
       }
@@ -142,10 +194,13 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
       nearbyVillages: 0,
       nearbyMarkets: 0,
       nearbyAcademies: 0,
+      nearbySpecialCount: 0,
       farmBonus: 0,
       pastureBonus: 0,
       commerceBonus: 0,
       roadBonus: 0,
+      specialBonusGold: 0,
+      specialBonusFood: 0,
     };
   }
 
@@ -154,6 +209,10 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   let nearbyVillages = 0;
   let nearbyMarkets = 0;
   let nearbyAcademies = 0;
+  let nearbyCaravanserais = 0;
+  let nearbyCanals = 0;
+  let nearbyHorseBreedings = 0;
+  let nearbyCitadels = 0;
 
   // Scan within 2-hex radius around the city for improvements belonging to same faction (or unowned)
   const minRow = Math.max(0, city.row - 3);
@@ -184,10 +243,25 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
           case 'academy':
             nearbyAcademies++;
             break;
+          case 'caravanserai':
+            nearbyCaravanserais++;
+            break;
+          case 'irrigation_canal':
+            nearbyCanals++;
+            break;
+          case 'horse_breeding':
+            nearbyHorseBreedings++;
+            break;
+          case 'citadel':
+            nearbyCitadels++;
+            break;
         }
       }
     }
   }
+
+  const nearbySpecialCount =
+    nearbyCaravanserais + nearbyCanals + nearbyHorseBreedings + nearbyCitadels;
 
   const connectedCities = findRoadConnectedCities(state, city);
   const connectedCityCount = connectedCities.length;
@@ -196,25 +270,37 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   const taxMult = city.taxRate === 'high' ? 1.3 : city.taxRate === 'low' ? 0.75 : 1;
   const autumnMult = state.season === 'autumn' ? 1.4 : state.season === 'winter' ? 0.8 : 1;
 
-  const baseGold = Math.round((45 + city.commerce * 1.15 + city.population / 520 + city.scale * 18) * taxMult);
+  const baseGold = Math.round(
+    (45 + city.commerce * 1.15 + city.population / 520 + city.scale * 18) * taxMult
+  );
   const commerceBonus = nearbyMarkets * 48 + nearbyVillages * 24 + nearbyPastures * 12;
   const roadBonus = connectedCities.reduce(
     (sum, other) => sum + (other.culture !== city.culture ? 45 : 28),
     0
   );
+  const specialBonusGold =
+    nearbyCaravanserais * 75 + nearbyHorseBreedings * 45 + nearbyCitadels * 25;
 
-  const baseFood = Math.round((65 + city.agriculture * 1.4 + city.pastoral * 0.9 + city.scale * 22) * autumnMult);
+  const baseFood = Math.round(
+    (65 + city.agriculture * 1.4 + city.pastoral * 0.9 + city.scale * 22) * autumnMult
+  );
   const farmBonus = Math.round(nearbyFarms * 55 * autumnMult);
   const pastureBonus = Math.round(nearbyPastures * 38 * (state.season === 'winter' ? 0.9 : 1));
   const villageFood = nearbyVillages * 28;
+  const specialBonusFood = Math.round(
+    nearbyCanals * 95 * autumnMult +
+      nearbyHorseBreedings * 60 * (state.season === 'winter' ? 0.95 : 1)
+  );
 
-  const goldIncome = Math.round(baseGold + commerceBonus + roadBonus);
-  const foodIncome = Math.round(baseFood + farmBonus + pastureBonus + villageFood);
+  const goldIncome = Math.round(baseGold + commerceBonus + roadBonus + specialBonusGold);
+  const foodIncome = Math.round(baseFood + farmBonus + pastureBonus + villageFood + specialBonusFood);
 
   const loyaltyFactor = city.loyalty >= 75 ? 1.15 : city.loyalty < 50 ? 0.6 : 1;
   const taxPopMult = city.taxRate === 'low' ? 1.35 : city.taxRate === 'high' ? 0.65 : 1;
   const popGrowth = Math.round(
-    (120 + city.scale * 60 + nearbyVillages * 110 + nearbyFarms * 45) * loyaltyFactor * taxPopMult
+    (120 + city.scale * 60 + nearbyVillages * 110 + nearbyFarms * 45 + nearbyCanals * 90) *
+      loyaltyFactor *
+      taxPopMult
   );
 
   return {
@@ -228,10 +314,13 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
     nearbyVillages,
     nearbyMarkets,
     nearbyAcademies,
+    nearbySpecialCount,
     farmBonus,
     pastureBonus,
     commerceBonus,
     roadBonus,
+    specialBonusGold,
+    specialBonusFood,
   };
 }
 
@@ -241,6 +330,7 @@ export function getFactionSummary(state: GameState, factionId: string): {
   totalPopulation: number;
   cityCount: number;
   unitCount: number;
+  caravanCount: number;
   territoryCount: number;
 } {
   let goldIncome = 0;
@@ -258,11 +348,22 @@ export function getFactionSummary(state: GameState, factionId: string): {
   }
 
   const unitCount = Object.values(state.units).filter((u) => u.factionId === factionId).length;
+  const caravanCount = Object.values(state.caravans).filter(
+    (c) => c.factionId === factionId
+  ).length;
   const territoryCount = Object.values(state.tiles).filter(
     (t) => t.ownerFactionId === factionId
   ).length;
 
-  return { goldIncome, foodIncome, totalPopulation, cityCount, unitCount, territoryCount };
+  return {
+    goldIncome,
+    foodIncome,
+    totalPopulation,
+    cityCount,
+    unitCount,
+    caravanCount,
+    territoryCount,
+  };
 }
 
 export function moveUnit(
@@ -291,7 +392,6 @@ export function moveUnit(
   const targetTile = newTiles[targetKey];
   if (!targetTile) return { state, ok: false, error: '無效的目標格位。' };
 
-  // Claim unowned passable tile when moving onto it
   if (targetTile.ownerFactionId === null && TERRAINS[targetTile.terrain].passable) {
     newTiles[targetKey] = {
       ...targetTile,
@@ -334,6 +434,16 @@ export function canPerformBuildAction(
   const def = BUILD_ACTIONS[action];
   const faction = state.factions[unit.factionId];
   if (!faction) return { allowed: false, reason: '找不到所屬勢力' };
+
+  // Culture-unlocked special buildings check
+  if (def.isSpecial && action in SPECIAL_BUILDING_UNLOCKS) {
+    const unlockDef = SPECIAL_BUILDING_UNLOCKS[action as SpecialImprovementType];
+    const factionCulture = getFactionCultureLevels(state, unit.factionId);
+    const reqCheck = meetsCultureRequirement(factionCulture, unlockDef.requirements);
+    if (!reqCheck.met) {
+      return { allowed: false, reason: `文化未解鎖（需 ${reqCheck.missing.join('、')}）` };
+    }
+  }
 
   if (unit.ap < def.apCost) {
     return { allowed: false, reason: `需要行動力 ${def.apCost}（剩餘 ${unit.ap}）` };
@@ -457,9 +567,9 @@ export function buildImprovement(
       hasRoad: true,
       improvement: 'none',
       ownerFactionId: unit.factionId,
+      specialty: SPECIALTIES.frontier_goods.name,
     };
 
-    // Claim immediate empty passable neighbors
     for (const n of getNeighbors(unit.col, unit.row, state.mapCols, state.mapRows)) {
       const nKey = hexKey(n.col, n.row);
       const nt = newTiles[nKey];
@@ -485,7 +595,8 @@ export function buildImprovement(
       commerce: Math.max(20, Math.round(cultureInfo.baseCultureLevels.commerce * 0.6)),
       defense: 35,
       taxRate: 'normal',
-      specialty: '開拓物資',
+      specialtyId: 'frontier_goods',
+      specialty: SPECIALTIES.frontier_goods.name,
       cultureLevels: { ...cultureInfo.baseCultureLevels },
       investedThisTurn: false,
     };
@@ -496,10 +607,10 @@ export function buildImprovement(
     newTiles[key] = {
       ...tile,
       improvement: action,
+      hasRoad: action === 'caravanserai' ? true : tile.hasRoad,
       ownerFactionId: tile.ownerFactionId ?? unit.factionId,
     };
 
-    // Villages expand surrounding neutral tiles
     if (action === 'village') {
       for (const n of getNeighbors(unit.col, unit.row, state.mapCols, state.mapRows)) {
         const nKey = hexKey(n.col, n.row);
@@ -534,10 +645,47 @@ export function buildImprovement(
       selectedUnitId: action === 'new_city' ? null : unit.id,
       logs: appendLog(
         state.logs,
-        createLog(state.year, state.season, logText, action === 'new_city' ? 'milestone' : 'build')
+        createLog(
+          state.year,
+          state.season,
+          logText,
+          action === 'new_city' || def.isSpecial ? 'milestone' : 'build'
+        )
       ),
     },
   };
+}
+
+export function canRecruitUnit(
+  state: GameState,
+  cityId: string,
+  unitType: UnitType
+): { allowed: boolean; reason?: string } {
+  const city = state.cities[cityId];
+  if (!city) return { allowed: false, reason: '找不到指定都市' };
+  const faction = state.factions[city.factionId];
+  if (!faction) return { allowed: false, reason: '找不到所屬勢力' };
+
+  const spec = UNIT_COSTS[unitType];
+  if (spec.unlockReq) {
+    const factionCulture = getFactionCultureLevels(state, faction.id);
+    const reqCheck = meetsCultureRequirement(factionCulture, spec.unlockReq);
+    if (!reqCheck.met) {
+      return { allowed: false, reason: `須先達成 ${reqCheck.missing.join('、')}` };
+    }
+  }
+
+  if (faction.gold < spec.gold || faction.food < spec.food) {
+    return {
+      allowed: false,
+      reason: `資源不足（需 金${spec.gold} / 糧${spec.food}）`,
+    };
+  }
+  if (city.population < 2500) {
+    return { allowed: false, reason: '都市人口不足' };
+  }
+
+  return { allowed: true };
 }
 
 export function recruitUnit(
@@ -545,24 +693,15 @@ export function recruitUnit(
   cityId: string,
   unitType: UnitType
 ): ActionResult {
+  const check = canRecruitUnit(state, cityId, unitType);
+  if (!check.allowed) {
+    return { state, ok: false, error: check.reason };
+  }
+
   const city = state.cities[cityId];
-  if (!city) return { state, ok: false, error: '找不到指定都市。' };
   const faction = state.factions[city.factionId];
-  if (!faction) return { state, ok: false, error: '找不到所屬勢力。' };
-
   const spec = UNIT_COSTS[unitType];
-  if (faction.gold < spec.gold || faction.food < spec.food) {
-    return {
-      state,
-      ok: false,
-      error: `資源不足（需要 金${spec.gold} / 糧${spec.food}）。`,
-    };
-  }
-  if (city.population < 2500) {
-    return { state, ok: false, error: '都市人口不足，無法編組新部隊。' };
-  }
 
-  // Prefer placing on city tile if no friendly unit occupies it, else nearest empty passable neighbor
   const occupiedKeys = new Set(
     Object.values(state.units).map((u) => hexKey(u.col, u.row))
   );
@@ -627,7 +766,7 @@ export function recruitUnit(
           state.year,
           state.season,
           `「${city.name}」編組了新部隊：${newUnit.name}。`,
-          'build'
+          spec.unlockReq ? 'milestone' : 'build'
         )
       ),
     },
@@ -799,6 +938,365 @@ export function upgradeCityScale(state: GameState, cityId: string): ActionResult
   };
 }
 
+// --- Phase 2: Caravan Trade & Culture Diffusion ---
+
+function computeCultureDiffusion(homeCity: City, targetCity: City): Partial<CultureLevels> {
+  const gains: Partial<CultureLevels> = {};
+  for (const axis of CULTURE_AXIS_ORDER) {
+    const diff = targetCity.cultureLevels[axis] - homeCity.cultureLevels[axis];
+    if (diff > 0) {
+      gains[axis] = clamp(Math.ceil(diff * 0.18), 2, 7);
+    }
+  }
+  const targetSpec = SPECIALTIES[targetCity.specialtyId];
+  if (targetSpec) {
+    for (const axis of targetSpec.cultureBoosts) {
+      gains[axis] = clamp((gains[axis] ?? 0) + 2, 1, 8);
+    }
+  }
+  return gains;
+}
+
+export function estimateCaravanTrade(
+  state: GameState,
+  homeCityId: string,
+  targetCityId: string
+): CaravanTradeEstimate {
+  const home = state.cities[homeCityId];
+  const target = state.cities[targetCityId];
+  if (!home || !target || home.id === target.id) {
+    return {
+      reachable: false,
+      pathLength: 0,
+      estimatedOneWayTurns: 0,
+      estimatedGoldPerTrip: 0,
+      isCrossCulture: false,
+      cultureGains: {},
+    };
+  }
+
+  const path = findBestPath(state, { col: home.col, row: home.row }, { col: target.col, row: target.row });
+  if (path.length === 0) {
+    return {
+      reachable: false,
+      pathLength: 0,
+      estimatedOneWayTurns: 0,
+      estimatedGoldPerTrip: 0,
+      isCrossCulture: false,
+      cultureGains: {},
+    };
+  }
+
+  let totalPathCost = 0;
+  let hasCaravanserai = false;
+  for (let i = 1; i < path.length; i++) {
+    const t = state.tiles[hexKey(path[i].col, path[i].row)];
+    if (!t) continue;
+    totalPathCost += getMoveCost(t, 'spring');
+    if (t.improvement === 'caravanserai') hasCaravanserai = true;
+  }
+
+  const homeSpec = SPECIALTIES[home.specialtyId] ?? SPECIALTIES.frontier_goods;
+  const targetSpec = SPECIALTIES[target.specialtyId] ?? SPECIALTIES.frontier_goods;
+  const isCrossCulture = home.culture !== target.culture;
+
+  const dist = hexDistance({ col: home.col, row: home.row }, { col: target.col, row: target.row });
+  const baseValue = homeSpec.baseValue + targetSpec.baseValue * 0.6;
+  const crossMult = isCrossCulture ? 1.5 : 1.0;
+  const distMult = 1 + Math.min(1.2, dist * 0.025);
+  const commerceMult = 1 + (home.commerce + home.cultureLevels.commerce) / 400;
+  const caravanseraiMult = hasCaravanserai ? 1.15 : 1.0;
+
+  const estimatedGoldPerTrip = Math.round(
+    baseValue * crossMult * distMult * commerceMult * caravanseraiMult
+  );
+  const estimatedOneWayTurns = Math.max(1, Math.ceil(totalPathCost / CARAVAN_COST.baseSpeed));
+  const cultureGains = computeCultureDiffusion(home, target);
+
+  return {
+    reachable: true,
+    pathLength: path.length - 1,
+    estimatedOneWayTurns,
+    estimatedGoldPerTrip,
+    isCrossCulture,
+    cultureGains,
+  };
+}
+
+export function dispatchCaravan(
+  state: GameState,
+  homeCityId: string,
+  targetCityId: string
+): ActionResult {
+  const home = state.cities[homeCityId];
+  const target = state.cities[targetCityId];
+  if (!home || !target) return { state, ok: false, error: '找不到出發或目的都市。' };
+  if (home.id === target.id) return { state, ok: false, error: '出發與目的都市不可相同。' };
+
+  const faction = state.factions[home.factionId];
+  if (!faction) return { state, ok: false, error: '找不到所屬勢力。' };
+
+  const activeCount = Object.values(state.caravans).filter(
+    (c) => c.factionId === faction.id
+  ).length;
+  if (activeCount >= CARAVAN_COST.maxPerFaction) {
+    return {
+      state,
+      ok: false,
+      error: `勢力商隊已達上限（最多 ${CARAVAN_COST.maxPerFaction} 支）。`,
+    };
+  }
+
+  if (faction.gold < CARAVAN_COST.gold || faction.food < CARAVAN_COST.food) {
+    return {
+      state,
+      ok: false,
+      error: `資源不足（需 金${CARAVAN_COST.gold} / 糧${CARAVAN_COST.food}）。`,
+    };
+  }
+
+  const path = findBestPath(
+    state,
+    { col: home.col, row: home.row },
+    { col: target.col, row: target.row }
+  );
+  if (path.length < 2) {
+    return { state, ok: false, error: '兩城之間缺乏可通行的陸路航線。' };
+  }
+
+  const caravanId = `caravan_${Date.now()}_${entitySeq++}`;
+  const homeSpec = SPECIALTIES[home.specialtyId] ?? SPECIALTIES.frontier_goods;
+  const caravan: Caravan = {
+    id: caravanId,
+    name: `${home.name}—${target.name}商隊`,
+    factionId: faction.id,
+    homeCityId: home.id,
+    targetCityId: target.id,
+    col: home.col,
+    row: home.row,
+    direction: 'outbound',
+    cargoSpecialtyId: home.specialtyId,
+    pendingCultureGain: {},
+    path,
+    pathIndex: 0,
+    speed: CARAVAN_COST.baseSpeed,
+    tripsCompleted: 0,
+    totalGoldEarned: 0,
+  };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: {
+          ...faction,
+          gold: faction.gold - CARAVAN_COST.gold,
+          food: faction.food - CARAVAN_COST.food,
+        },
+      },
+      caravans: {
+        ...state.caravans,
+        [caravanId]: caravan,
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `${faction.name}從「${home.name}」派出載運【${homeSpec.name}】的商隊前往「${target.name}」。`,
+          'trade'
+        )
+      ),
+    },
+  };
+}
+
+export function cancelCaravan(state: GameState, caravanId: string): ActionResult {
+  const caravan = state.caravans[caravanId];
+  if (!caravan) return { state, ok: false, error: '找不到指定商隊。' };
+  if (caravan.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '無法解散其他勢力的商隊。' };
+  }
+
+  const newCaravans = { ...state.caravans };
+  delete newCaravans[caravanId];
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      caravans: newCaravans,
+      logs: appendLog(
+        state.logs,
+        createLog(state.year, state.season, `已召回並解散「${caravan.name}」。`, 'trade')
+      ),
+    },
+  };
+}
+
+function advanceCaravans(state: GameState): GameState {
+  const newFactions = { ...state.factions };
+  const newCities = { ...state.cities };
+  const newCaravans = { ...state.caravans };
+  let logs = state.logs;
+
+  for (const caravan of Object.values(state.caravans)) {
+    const home = newCities[caravan.homeCityId];
+    const target = newCities[caravan.targetCityId];
+    const faction = newFactions[caravan.factionId];
+    if (!home || !target || !faction || caravan.path.length < 2) {
+      delete newCaravans[caravan.id];
+      continue;
+    }
+
+    let budget = state.season === 'winter' ? Math.max(3, caravan.speed - 1) : caravan.speed;
+    let idx = caravan.pathIndex;
+    let dir = caravan.direction;
+    let path = caravan.path;
+    let cargoSpecialtyId = caravan.cargoSpecialtyId;
+    let pendingCultureGain = { ...caravan.pendingCultureGain };
+    let tripsCompleted = caravan.tripsCompleted;
+    let totalGoldEarned = caravan.totalGoldEarned;
+
+    while (budget > 0 && idx < path.length - 1) {
+      const nextPt = path[idx + 1];
+      const nextTile = state.tiles[hexKey(nextPt.col, nextPt.row)];
+      const stepCost = nextTile ? getMoveCost(nextTile, state.season) : Infinity;
+      if (!Number.isFinite(stepCost)) break;
+      if (budget < stepCost && idx > caravan.pathIndex) break;
+      budget -= stepCost;
+      idx++;
+    }
+
+    const pos = path[idx] ?? { col: caravan.col, row: caravan.row };
+
+    // Arrived at end of current leg
+    if (idx >= path.length - 1) {
+      const estimate = estimateCaravanTrade(state, home.id, target.id);
+      const legGold = Math.max(
+        60,
+        dir === 'outbound'
+          ? estimate.estimatedGoldPerTrip
+          : Math.round(estimate.estimatedGoldPerTrip * 0.85)
+      );
+
+      newFactions[faction.id] = {
+        ...newFactions[faction.id],
+        gold: newFactions[faction.id].gold + legGold,
+      };
+      totalGoldEarned += legGold;
+
+      if (dir === 'outbound') {
+        pendingCultureGain = computeCultureDiffusion(home, target);
+        cargoSpecialtyId = target.specialtyId;
+        dir = 'returning';
+        const retPath = findBestPath(
+          state,
+          { col: target.col, row: target.row },
+          { col: home.col, row: home.row }
+        );
+        path = retPath.length >= 2 ? retPath : [...path].reverse();
+        idx = 0;
+
+        if (faction.id === state.playerFactionId) {
+          const specName = SPECIALTIES[target.specialtyId]?.name ?? '異域特產';
+          logs = appendLog(
+            logs,
+            createLog(
+              state.year,
+              state.season,
+              `商隊抵達「${target.name}」售出貨物（金 +${legGold}），購入【${specName}】返航中！`,
+              'trade'
+            )
+          );
+        }
+      } else {
+        // Returned home: apply culture diffusion & increment trips
+        tripsCompleted++;
+        const updatedHomeLevels: CultureLevels = { ...home.cultureLevels };
+        const gainedSummary: string[] = [];
+
+        for (const axis of CULTURE_AXIS_ORDER) {
+          const add = pendingCultureGain[axis] ?? 0;
+          if (add > 0) {
+            const nextVal = clamp((updatedHomeLevels[axis] ?? 0) + add, 0, 100);
+            if (nextVal > updatedHomeLevels[axis]) {
+              updatedHomeLevels[axis] = nextVal;
+              gainedSummary.push(`${CULTURE_AXIS_LABELS[axis]}+${add}`);
+            }
+          }
+        }
+
+        newCities[home.id] = {
+          ...home,
+          commerce: clamp(home.commerce + 1, 0, 100),
+          cultureLevels: updatedHomeLevels,
+        };
+
+        // Subtle +1 knowledge spillover to other cities in the same faction
+        for (const otherCity of Object.values(newCities)) {
+          if (otherCity.factionId !== faction.id || otherCity.id === home.id) continue;
+          const nextLevels = { ...otherCity.cultureLevels };
+          for (const axis of CULTURE_AXIS_ORDER) {
+            if ((pendingCultureGain[axis] ?? 0) > 0) {
+              nextLevels[axis] = clamp((nextLevels[axis] ?? 0) + 1, 0, 100);
+            }
+          }
+          newCities[otherCity.id] = { ...otherCity, cultureLevels: nextLevels };
+        }
+
+        if (faction.id === state.playerFactionId) {
+          const diffText = gainedSummary.length > 0 ? `｜文化傳播：${gainedSummary.join('、')}` : '';
+          logs = appendLog(
+            logs,
+            createLog(
+              state.year,
+              state.season,
+              `商隊凱旋返回「${home.name}」（金 +${legGold}${diffText}），隨即整裝再出發！`,
+              'trade'
+            )
+          );
+        }
+
+        // Launch next outbound leg with refreshed road path
+        dir = 'outbound';
+        cargoSpecialtyId = home.specialtyId;
+        pendingCultureGain = {};
+        const nextOutPath = findBestPath(
+          state,
+          { col: home.col, row: home.row },
+          { col: target.col, row: target.row }
+        );
+        path = nextOutPath.length >= 2 ? nextOutPath : [...path].reverse();
+        idx = 0;
+      }
+    }
+
+    newCaravans[caravan.id] = {
+      ...caravan,
+      col: pos.col,
+      row: pos.row,
+      direction: dir,
+      cargoSpecialtyId,
+      pendingCultureGain,
+      path,
+      pathIndex: idx,
+      tripsCompleted,
+      totalGoldEarned,
+    };
+  }
+
+  return {
+    ...state,
+    factions: newFactions,
+    cities: newCities,
+    caravans: newCaravans,
+    logs,
+  };
+}
+
 function runAiTurn(state: GameState): GameState {
   let working = state;
 
@@ -819,7 +1317,31 @@ function runAiTurn(state: GameState): GameState {
       if (inv.ok) working = inv.state;
     }
 
-    // 2. Ensure AI has at least 1 worker
+    // 2. AI dispatches up to 2 cross-culture caravans
+    const aiCaravans = Object.values(working.caravans).filter(
+      (c) => c.factionId === faction.id
+    );
+    if (
+      aiCaravans.length < 2 &&
+      myCities.length > 0 &&
+      working.factions[faction.id].gold >= 450 &&
+      working.factions[faction.id].food >= 200
+    ) {
+      const homeCity = myCities[working.turn % myCities.length];
+      const foreignTargets = Object.values(working.cities).filter(
+        (c) =>
+          c.factionId !== faction.id &&
+          c.culture !== faction.culture &&
+          !aiCaravans.some((ac) => ac.targetCityId === c.id)
+      );
+      if (foreignTargets.length > 0) {
+        const target = foreignTargets[(working.turn + homeCity.col) % foreignTargets.length];
+        const disp = dispatchCaravan(working, homeCity.id, target.id);
+        if (disp.ok) working = disp.state;
+      }
+    }
+
+    // 3. Ensure AI has at least 1 worker
     const myWorkers = Object.values(working.units).filter(
       (u) => u.factionId === faction.id && u.type === 'worker'
     );
@@ -828,7 +1350,7 @@ function runAiTurn(state: GameState): GameState {
       if (rec.ok) working = rec.state;
     }
 
-    // 3. AI moves each worker toward an unimproved nearby tile and builds road/farm/pasture
+    // 4. AI moves each worker toward an unimproved nearby tile and builds road/farm/pasture
     const currentWorkers = Object.values(working.units).filter(
       (u) => u.factionId === faction.id && u.type === 'worker'
     );
@@ -851,7 +1373,6 @@ function runAiTurn(state: GameState): GameState {
         }
       }
 
-      // Otherwise move 1 step toward an unimproved neighbor within territory or neutral
       const reachable = getReachableHexes(working, worker);
       const candidates = Array.from(reachable.keys())
         .map((k) => ({ key: k, tile: working.tiles[k] }))
@@ -928,7 +1449,10 @@ export function endTurn(state: GameState): GameState {
   // 1. Run AI turns for non-player factions
   let working = runAiTurn(state);
 
-  // 2. Collect seasonal city income, pop growth, loyalty, and academy culture bonus
+  // 2. Advance active trade caravans & apply trade profits / culture diffusion
+  working = advanceCaravans(working);
+
+  // 3. Collect seasonal city income, pop growth, loyalty, and special building culture bonuses
   const newFactions = { ...working.factions };
   const newCities = { ...working.cities };
 
@@ -952,19 +1476,23 @@ export function endTurn(state: GameState): GameState {
 
     const loyaltyDelta =
       city.taxRate === 'low' ? 2 : city.taxRate === 'high' ? -3 : 0;
-    const academyBonus = preview.nearbyAcademies * 1;
+    const academyBonus = preview.nearbyAcademies;
     const maxPop = city.scale * 18000;
 
     newCities[city.id] = {
       ...city,
       population: clamp(city.population + preview.popGrowth, 1000, maxPop),
-      loyalty: clamp(city.loyalty + loyaltyDelta + (preview.nearbyAcademies > 0 ? 1 : 0), 20, 100),
+      loyalty: clamp(
+        city.loyalty + loyaltyDelta + (preview.nearbyAcademies > 0 || preview.nearbySpecialCount > 0 ? 1 : 0),
+        20,
+        100
+      ),
       investedThisTurn: false,
       cultureLevels: {
         ...city.cultureLevels,
-        scholarship: clamp(city.cultureLevels.scholarship + academyBonus, 0, 100),
+        scholarship: clamp((city.cultureLevels.scholarship ?? 0) + academyBonus, 0, 100),
         commerce: clamp(
-          city.cultureLevels.commerce + (preview.roadConnected ? 1 : 0),
+          (city.cultureLevels.commerce ?? 0) + (preview.roadConnected ? 1 : 0),
           0,
           100
         ),
@@ -972,14 +1500,14 @@ export function endTurn(state: GameState): GameState {
     };
   }
 
-  // 3. Advance season & year
+  // 4. Advance season & year
   const curIdx = SEASON_ORDER.indexOf(working.season);
   const nextIdx = (curIdx + 1) % SEASON_ORDER.length;
   const nextSeason = SEASON_ORDER[nextIdx];
   const nextYear = nextIdx === 0 ? working.year + 1 : working.year;
   const nextTurn = working.turn + 1;
 
-  // 4. Refresh unit AP (winter trims movement slightly to reflect harsh climate)
+  // 5. Refresh unit AP
   const newUnits = { ...working.units };
   for (const unit of Object.values(working.units)) {
     const winterPenalty = nextSeason === 'winter' ? 1 : 0;
@@ -993,13 +1521,13 @@ export function endTurn(state: GameState): GameState {
     nextSeason === 'autumn'
       ? '（秋季農田收成 +40%）'
       : nextSeason === 'winter'
-        ? '（寒冬來臨，行軍消耗增加且農產減緩）'
+        ? '（寒冬來臨，行軍與商隊速度減緩）'
         : '';
 
   const logEntry = createLog(
     nextYear,
     nextSeason,
-    `進入 ${nextYear}年${SEASON_LABELS[nextSeason]} ${seasonNote}｜國庫收入：金 +${playerGoldDelta}、糧 +${playerFoodDelta}`,
+    `進入 ${nextYear}年${SEASON_LABELS[nextSeason]} ${seasonNote}｜都市歲入：金 +${playerGoldDelta}、糧 +${playerFoodDelta}`,
     'economy'
   );
 

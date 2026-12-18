@@ -7,6 +7,7 @@ import {
   Home,
   MapPin,
   Save,
+  Sparkles,
   Users,
   Wheat,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import type { GameState } from '../types/game';
 interface TopBarProps {
   state: GameState;
   onEndTurn: () => void;
+  onOpenCultureTrade: () => void;
   onOpenSaveLoad: () => void;
   onOpenHelp: () => void;
   onReturnTitle: () => void;
@@ -26,6 +28,7 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   state,
   onEndTurn,
+  onOpenCultureTrade,
   onOpenSaveLoad,
   onOpenHelp,
   onReturnTitle,
@@ -62,7 +65,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="top-center">
-        <div className="stat-chip" title="國庫金錢（每季預估淨收入）">
+        <div className="stat-chip" title="國庫金錢（每季都市歲入，不含商隊單趟抵達收益）">
           <Coins size={15} color="#e5b95c" />
           <strong>{faction?.gold.toLocaleString() ?? 0}</strong>
           <span className="delta">+{summary.goldIncome}</span>
@@ -84,6 +87,10 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="top-right">
+        <button type="button" className="btn btn-sm" onClick={onOpenCultureTrade}>
+          <Sparkles size={14} color="#f0c067" />
+          文化與商隊 ({summary.caravanCount})
+        </button>
         <button type="button" className="btn btn-sm" onClick={onQuickSave} title="快速存檔至自動槽">
           <Save size={14} />
           快存

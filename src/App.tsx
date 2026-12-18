@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChronicleLog } from './components/ChronicleLog';
+import { CultureTradeModal } from './components/CultureTradeModal';
 import { HelpModal } from './components/HelpModal';
 import { HexMapCanvas } from './components/HexMapCanvas';
 import { InspectorPanel } from './components/InspectorPanel';
@@ -8,7 +9,9 @@ import { TitleScreen } from './components/TitleScreen';
 import { TopBar } from './components/TopBar';
 import {
   buildImprovement,
+  cancelCaravan,
   createInitialGameState,
+  dispatchCaravan,
   endTurn,
   investCity,
   moveUnit,
@@ -35,6 +38,7 @@ export const App: React.FC = () => {
   } | null>(null);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [showCultureTradeModal, setShowCultureTradeModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = useCallback((message: string) => {
@@ -142,6 +146,25 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleDispatchCaravan = (homeCityId: string, targetCityId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = dispatchCaravan(prev, homeCityId, targetCityId);
+      if (!res.ok && res.error) notify(res.error);
+      else notify('商隊已整裝出發！');
+      return res.state;
+    });
+  };
+
+  const handleCancelCaravan = (caravanId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = cancelCaravan(prev, caravanId);
+      if (!res.ok && res.error) notify(res.error);
+      return res.state;
+    });
+  };
+
   const handleEndTurn = () => {
     setGameState((prev) => {
       if (!prev) return prev;
@@ -170,6 +193,7 @@ export const App: React.FC = () => {
           <TopBar
             state={gameState}
             onEndTurn={handleEndTurn}
+            onOpenCultureTrade={() => setShowCultureTradeModal(true)}
             onOpenSaveLoad={() => setShowSaveModal(true)}
             onOpenHelp={() => setShowHelpModal(true)}
             onReturnTitle={() => setGameState(null)}
@@ -200,6 +224,8 @@ export const App: React.FC = () => {
               onInvestCity={handleInvestCity}
               onSetTaxRate={handleSetTaxRate}
               onUpgradeCity={handleUpgradeCity}
+              onDispatchCaravan={handleDispatchCaravan}
+              onCancelCaravan={handleCancelCaravan}
             />
 
             {toast && <div className="toast-banner">{toast}</div>}
@@ -213,6 +239,18 @@ export const App: React.FC = () => {
           onClose={() => setShowSaveModal(false)}
           onLoadState={handleLoadState}
           onNotify={notify}
+        />
+      )}
+
+      {showCultureTradeModal && gameState && (
+        <CultureTradeModal
+          state={gameState}
+          onClose={() => setShowCultureTradeModal(false)}
+          onFocusHex={(col, row) => {
+            handleSelectHex(col, row);
+            focusHex(col, row);
+          }}
+          onCancelCaravan={handleCancelCaravan}
         />
       )}
 

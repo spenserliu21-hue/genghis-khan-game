@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Minus, Plus } from 'lucide-react';
-import { CULTURES, IMPROVEMENT_LABELS, TERRAINS } from '../data/cultures';
-import type { City, CultureId, GameState, HexTile, TerrainType, Unit } from '../types/game';
+import { Compass, Minus, Plus, Route } from 'lucide-react';
+import { CULTURES, IMPROVEMENT_LABELS, TERRAINS, UNIT_COSTS } from '../data/cultures';
+import type { Caravan, City, CultureId, GameState, HexTile, TerrainType, Unit } from '../types/game';
 import {
   getNeighbors,
   getReachableHexes,
@@ -184,6 +184,22 @@ function drawImprovementGlyph(
       ctx.fillStyle = '#d3b5f8';
       ctx.fillText('學', cx, cy - 1);
       break;
+    case 'caravanserai':
+      ctx.fillStyle = '#ffcb6b';
+      ctx.fillText('驛', cx, cy - 1);
+      break;
+    case 'irrigation_canal':
+      ctx.fillStyle = '#6bd8ff';
+      ctx.fillText('渠', cx, cy - 1);
+      break;
+    case 'horse_breeding':
+      ctx.fillStyle = '#79f09f';
+      ctx.fillText('馬', cx, cy - 1);
+      break;
+    case 'citadel':
+      ctx.fillStyle = '#dce6f2';
+      ctx.fillText('堡', cx, cy - 1);
+      break;
   }
   ctx.restore();
 }
@@ -309,13 +325,47 @@ function drawUnitToken(
   ctx.font = 'bold 11px "Microsoft JhengHei", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(unit.type === 'worker' ? '工' : '騎', ux, uy + 0.5);
+  ctx.fillText(UNIT_COSTS[unit.type]?.shortGlyph ?? '兵', ux, uy + 0.5);
 
   // AP indicator dot
   ctx.fillStyle = unit.ap >= 1 ? '#72f09a' : '#888';
   ctx.beginPath();
   ctx.arc(ux + 9, uy - 9, 3.2, 0, Math.PI * 2);
   ctx.fill();
+
+  ctx.restore();
+}
+
+function drawCaravanToken(
+  ctx: CanvasRenderingContext2D,
+  caravan: Caravan,
+  factionColor: string,
+  cx: number,
+  cy: number,
+  offsetIdx: number
+) {
+  ctx.save();
+  const x = cx - 12 + offsetIdx * 8;
+  const y = cy + 8 + offsetIdx * 4;
+
+  // Diamond caravan token
+  ctx.fillStyle = '#d6972e';
+  ctx.strokeStyle = factionColor;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 10);
+  ctx.lineTo(x + 10, y);
+  ctx.lineTo(x, y + 10);
+  ctx.lineTo(x - 10, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#1b140d';
+  ctx.font = 'bold 10px "Microsoft JhengHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(caravan.direction === 'outbound' ? '商' : '歸', x, y + 0.5);
 
   ctx.restore();
 }
@@ -335,6 +385,7 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
   const [size, setSize] = useState({ width: 900, height: 600 });
   const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 0.85 });
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [showTradeRoutes, setShowTradeRoutes] = useState(true);
 
   const dragRef = useRef<{
     active: boolean;
@@ -579,6 +630,28 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
       ctx.restore();
     }
 
+    // 4b. Draw player trade route lines
+    if (showTradeRoutes) {
+      ctx.save();
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([7, 5]);
+      for (const caravan of Object.values(state.caravans)) {
+        if (caravan.factionId !== state.playerFactionId || caravan.path.length < 2) continue;
+        ctx.strokeStyle =
+          caravan.direction === 'outbound'
+            ? 'rgba(247, 206, 102, 0.78)'
+            : 'rgba(116, 224, 179, 0.78)';
+        ctx.beginPath();
+        caravan.path.forEach((pt, idx) => {
+          const p = hexToPixel(pt.col, pt.row, HEX_SIZE);
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // 5. Draw improvements (culled)
     for (let row = minRow; row <= maxRow; row++) {
       for (let col = minCol; col <= maxCol; col++) {
@@ -642,8 +715,24 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
       });
     }
 
+    // 9. Draw active caravans
+    const caravansByKey = new Map<string, Caravan[]>();
+    for (const caravan of Object.values(state.caravans)) {
+      const k = hexKey(caravan.col, caravan.row);
+      const arr = caravansByKey.get(k) ?? [];
+      arr.push(caravan);
+      caravansByKey.set(k, arr);
+    }
+    for (const list of caravansByKey.values()) {
+      list.forEach((caravan, idx) => {
+        const faction = state.factions[caravan.factionId];
+        const { x, y } = hexToPixel(caravan.col, caravan.row, HEX_SIZE);
+        drawCaravanToken(ctx, caravan, faction?.color ?? '#c98a2c', x, y, idx);
+      });
+    }
+
     ctx.restore();
-  }, [state, size, camera, reachable, selectedUnit, hoveredKey, hoveredPath]);
+  }, [state, size, camera, reachable, selectedUnit, hoveredKey, hoveredPath, showTradeRoutes]);
 
   // Offscreen Minimap Terrain + City Cache (rebuilt only when map/cities/factions change)
   useEffect(() => {
@@ -870,6 +959,15 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
         <button type="button" className="btn btn-sm" onClick={jumpToCapital}>
           <Compass size={14} />
           回到首都
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${showTradeRoutes ? 'btn-primary' : ''}`}
+          onClick={() => setShowTradeRoutes((v) => !v)}
+          title="顯示或隱藏我方商隊路線"
+        >
+          <Route size={14} />
+          商路顯示
         </button>
       </div>
 

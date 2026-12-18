@@ -5,6 +5,7 @@ import type {
   ImprovementType,
   Season,
   TerrainType,
+  UnitType,
 } from '../types/game';
 
 export interface CultureInfo {
@@ -27,14 +28,16 @@ export const CULTURES: Record<CultureId, CultureInfo> = {
     badgeColor: '#c98a2c',
     architectureStyle: '金帳斡耳朵',
     strengths: '牧畜、騎射戰術、草原機動',
-    description: '馳騁歐亞草原的遊牧文明，擅長牧畜與長途奔襲，若能吸納中原農工與商業技術將所向披靡。',
+    description: '馳騁歐亞草原的遊牧文明，擅長牧畜與長途奔襲，若能透過商隊吸納農耕、建築與工藝技術將所向披靡。',
     baseCultureLevels: {
       agriculture: 18,
-      pasture: 72,
+      pasture: 74,
+      weapons: 56,
+      tactics: 78,
       commerce: 30,
       architecture: 24,
-      tactics: 76,
       scholarship: 22,
+      craft: 28,
     },
     newCityNames: ['撒里怯兒', '別失八里', '阿力麻里', '斡難河城', '土拉鎮', '巴爾虎'],
   },
@@ -44,17 +47,19 @@ export const CULTURES: Record<CultureId, CultureInfo> = {
     shortName: '中華',
     badgeColor: '#b53a2d',
     architectureStyle: '重簷城闕',
-    strengths: '農耕水利、城防建築、學術文治',
+    strengths: '農耕水利、城防建築、手工業工藝',
     description: '擁有高度發達的農業、人口規模與手工業體系，城防堅固、財稅豐厚，是歐亞東方的核心文明。',
     baseCultureLevels: {
-      agriculture: 78,
+      agriculture: 80,
       pasture: 32,
-      commerce: 68,
-      architecture: 74,
+      weapons: 66,
       tactics: 58,
+      commerce: 68,
+      architecture: 76,
       scholarship: 76,
+      craft: 78,
     },
-    newCityNames: ['太原', '洛陽', '長安', '揚州', '泉州', '平陽', '幽州', '荊州'],
+    newCityNames: ['洛陽', '長安', '揚州', '泉州', '平陽', '幽州', '荊州', '武昌'],
   },
   islamic: {
     id: 'islamic',
@@ -62,17 +67,19 @@ export const CULTURES: Record<CultureId, CultureInfo> = {
     shortName: '伊斯蘭',
     badgeColor: '#1f7a63',
     architectureStyle: '穹頂宣禮塔',
-    strengths: '商隊貿易、天文學術、沙漠適應',
+    strengths: '商隊貿易、天文學術、大馬士革冶金',
     description: '橫跨絲路中樞與兩河流域的商業學術巨擘，商業與學堂收益卓越，串聯東西方物資與文化。',
     baseCultureLevels: {
       agriculture: 50,
-      pasture: 48,
-      commerce: 80,
-      architecture: 68,
+      pasture: 56,
+      weapons: 68,
       tactics: 62,
-      scholarship: 78,
+      commerce: 82,
+      architecture: 68,
+      scholarship: 80,
+      craft: 74,
     },
-    newCityNames: ['布哈拉', '內沙布爾', '赫拉特', '大馬士革', '設拉子', '梅爾夫'],
+    newCityNames: ['內沙布爾', '赫拉特', '大馬士革', '設拉子', '梅爾夫', '伊斯法罕'],
   },
   european: {
     id: 'european',
@@ -80,17 +87,19 @@ export const CULTURES: Record<CultureId, CultureInfo> = {
     shortName: '歐洲',
     badgeColor: '#365e8d',
     architectureStyle: '石砌要塞',
-    strengths: '石造建築、重裝戰術、地中海商港',
-    description: '城邦與王國林立的西方文明，擁有堅固石造城塞與活躍的海洋貿易據點。',
+    strengths: '石造建築、重裝武器、地中海商港',
+    description: '城邦與王國林立的西方文明，擁有堅固石造城塞、重甲鍛造與活躍的海洋貿易據點。',
     baseCultureLevels: {
       agriculture: 58,
       pasture: 46,
-      commerce: 64,
-      architecture: 76,
+      weapons: 72,
       tactics: 66,
+      commerce: 64,
+      architecture: 78,
       scholarship: 62,
+      craft: 60,
     },
-    newCityNames: ['羅馬', '維也納', '基輔', '倫敦', '里昂', '熱那亞'],
+    newCityNames: ['維也納', '倫敦', '里昂', '熱那亞', '布拉格', '托萊多'],
   },
 };
 
@@ -160,7 +169,7 @@ export const TERRAINS: Record<TerrainType, TerrainInfo> = {
     passable: true,
     foodBonus: 0,
     goldBonus: 10,
-    description: '絲綢之路必經之地，修築街道能大幅降低行軍損耗。',
+    description: '絲綢之路必經之地，修築街道或驛站能大幅降低行軍損耗。',
   },
   hills: {
     id: 'hills',
@@ -206,6 +215,7 @@ export interface BuildActionDef {
   allowedTerrains: TerrainType[];
   summary: string;
   consumesUnit?: boolean;
+  isSpecial?: boolean;
 }
 
 export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
@@ -216,7 +226,7 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 20,
     apCost: 1,
     allowedTerrains: ['plains', 'steppe', 'forest', 'desert', 'hills', 'tundra'],
-    summary: '使該格移動消耗降為 0.5；串聯都市後可增加每季商業與貿易收入。',
+    summary: '使該格移動消耗降為 0.5；串聯都市後可增加每季商業與商隊移動速度。',
   },
   demolish_road: {
     action: 'demolish_road',
@@ -225,7 +235,7 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 10,
     apCost: 1,
     allowedTerrains: ['plains', 'steppe', 'forest', 'desert', 'hills', 'tundra'],
-    summary: '拆除該格街道，恢復原始地形移動消耗；可用於重整路網或切斷敵軍通道。',
+    summary: '拆除該格街道，恢復原始地形移動消耗；可用於重整路網或切斷通道。',
   },
   farm: {
     action: 'farm',
@@ -270,7 +280,47 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 30,
     apCost: 1,
     allowedTerrains: ['plains', 'steppe', 'hills', 'forest'],
-    summary: '提升附近都市治安民忠與學術／戰術文化成長。',
+    summary: '提升附近都市治安民忠與學術文化成長。',
+  },
+  caravanserai: {
+    action: 'caravanserai',
+    label: '絲路驛站',
+    goldCost: 240,
+    foodCost: 40,
+    apCost: 1,
+    allowedTerrains: ['plains', 'steppe', 'desert', 'hills', 'forest'],
+    summary: '【文化建築：商業60】自動附帶街道、加速商隊並大幅提高商路與都市金錢收益。',
+    isSpecial: true,
+  },
+  irrigation_canal: {
+    action: 'irrigation_canal',
+    label: '大運河水利',
+    goldCost: 260,
+    foodCost: 50,
+    apCost: 1,
+    allowedTerrains: ['plains', 'forest', 'steppe'],
+    summary: '【文化建築：農耕65】大幅提升鄰近都市糧食產量與人口繁榮。',
+    isSpecial: true,
+  },
+  horse_breeding: {
+    action: 'horse_breeding',
+    label: '皇家牧馬場',
+    goldCost: 240,
+    foodCost: 45,
+    apCost: 1,
+    allowedTerrains: ['steppe', 'plains', 'hills', 'tundra'],
+    summary: '【文化建築：牧畜65】產出優質戰馬、糧食與金錢，強化牧畜與戰術底蘊。',
+    isSpecial: true,
+  },
+  citadel: {
+    action: 'citadel',
+    label: '石造要塞',
+    goldCost: 280,
+    foodCost: 60,
+    apCost: 1,
+    allowedTerrains: ['hills', 'plains', 'steppe', 'forest', 'desert'],
+    summary: '【文化建築：建築65】鞏固領土防禦與附近都市民忠，並促進建築文化。',
+    isSpecial: true,
   },
   new_city: {
     action: 'new_city',
@@ -291,6 +341,10 @@ export const IMPROVEMENT_LABELS: Record<ImprovementType, string> = {
   village: '村落',
   market: '市場',
   academy: '學堂',
+  caravanserai: '絲路驛站',
+  irrigation_canal: '大運河水利',
+  horse_breeding: '皇家牧馬場',
+  citadel: '石造要塞',
 };
 
 export const SEASON_LABELS: Record<Season, string> = {
@@ -302,21 +356,108 @@ export const SEASON_LABELS: Record<Season, string> = {
 
 export const SEASON_ORDER: Season[] = ['spring', 'summer', 'autumn', 'winter'];
 
-export const UNIT_COSTS = {
+export interface UnitSpec {
+  type: UnitType;
+  label: string;
+  shortGlyph: string;
+  gold: number;
+  food: number;
+  maxAp: number;
+  strength: number;
+  cultureTag: string;
+  unlockReq?: Partial<CultureLevels>;
+  description: string;
+}
+
+export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
   worker: {
+    type: 'worker',
     label: '工作隊',
+    shortGlyph: '工',
     gold: 150,
     food: 100,
     maxAp: 4,
     strength: 30,
-    description: '可於大地圖修築／拆除街道、開墾農田牧場、建村設市與築造新都市。',
+    cultureTag: '基礎',
+    description: '可於大地圖修築／拆除街道、開墾農牧村落、興建文化建築與築造新都市。',
   },
   scout: {
+    type: 'scout',
     label: '輕騎巡邏隊',
+    shortGlyph: '斥',
     gold: 180,
     food: 120,
     maxAp: 6,
     strength: 100,
+    cultureTag: '基礎',
     description: '機動力高，擅長長距離勘察歐亞地形與開拓無主邊境領土。',
   },
-} as const;
+  mongol_horse_archer: {
+    type: 'mongol_horse_archer',
+    label: '蒙古弓騎兵',
+    shortGlyph: '弓',
+    gold: 260,
+    food: 180,
+    maxAp: 7,
+    strength: 180,
+    cultureTag: '蒙古特色',
+    unlockReq: { pasture: 65, tactics: 65 },
+    description: '草原機動之王，具備極高機動力與遠程齊射戰力。',
+  },
+  chinese_crossbow: {
+    type: 'chinese_crossbow',
+    label: '神臂連弩兵',
+    shortGlyph: '弩',
+    gold: 240,
+    food: 160,
+    maxAp: 4,
+    strength: 165,
+    cultureTag: '中華特色',
+    unlockReq: { weapons: 60, craft: 65 },
+    description: '精密機括連弩部隊，防禦與遠程穿透火力極為強大。',
+  },
+  siege_trebuchet: {
+    type: 'siege_trebuchet',
+    label: '回回霹靂砲',
+    shortGlyph: '砲',
+    gold: 340,
+    food: 200,
+    maxAp: 3,
+    strength: 220,
+    cultureTag: '融合攻城',
+    unlockReq: { architecture: 65, weapons: 65, craft: 60 },
+    description: '匯聚建築力學與工匠精藝的重型攻城器械，威力冠絕歐亞。',
+  },
+  islamic_mamluk: {
+    type: 'islamic_mamluk',
+    label: '馬穆魯克重騎',
+    shortGlyph: '穆',
+    gold: 280,
+    food: 180,
+    maxAp: 6,
+    strength: 190,
+    cultureTag: '伊斯蘭特色',
+    unlockReq: { commerce: 65, pasture: 55, weapons: 55 },
+    description: '裝備精良鎖子甲與大馬士革彎刀的菁英騎兵，兼顧機動力與衝擊力。',
+  },
+  european_knight: {
+    type: 'european_knight',
+    label: '西歐重裝騎士',
+    shortGlyph: '騎',
+    gold: 300,
+    food: 190,
+    maxAp: 5,
+    strength: 205,
+    cultureTag: '歐洲特色',
+    unlockReq: { architecture: 60, weapons: 65, tactics: 60 },
+    description: '全身板甲衝鋒的西方重裝騎兵，正面突破力極強。',
+  },
+};
+
+export const CULTURAL_UNIT_ORDER: UnitType[] = [
+  'mongol_horse_archer',
+  'chinese_crossbow',
+  'islamic_mamluk',
+  'european_knight',
+  'siege_trebuchet',
+];

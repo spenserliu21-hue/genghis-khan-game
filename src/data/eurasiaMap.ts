@@ -1,14 +1,17 @@
 import type {
+  Caravan,
   City,
   CultureId,
   Faction,
   General,
   HexTile,
+  SpecialtyId,
   TerrainType,
   Unit,
 } from '../types/game';
 import { getNeighbors, hexDistance, hexKey, parseHexKey } from '../utils/hex';
 import { CULTURES } from './cultures';
+import { SPECIALTIES } from './trade';
 
 export const MAP_COLS = 100;
 export const MAP_ROWS = 50;
@@ -342,7 +345,7 @@ interface CitySeed {
   pastoral: number;
   commerce: number;
   defense: number;
-  specialty: string;
+  specialtyId: SpecialtyId;
 }
 
 export const CITY_SEEDS: CitySeed[] = [
@@ -360,7 +363,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 84,
     commerce: 46,
     defense: 55,
-    specialty: '良駒戰馬',
+    specialtyId: 'warhorses',
   },
   {
     id: 'kerulen',
@@ -375,7 +378,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 80,
     commerce: 36,
     defense: 48,
-    specialty: '毛皮乳酪',
+    specialtyId: 'furs_dairy',
   },
 
   // Jin Dynasty (North China)
@@ -392,7 +395,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 50,
     commerce: 68,
     defense: 75,
-    specialty: '精鐵兵器',
+    specialtyId: 'iron_weapons',
   },
   {
     id: 'taiyuan',
@@ -407,7 +410,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 46,
     commerce: 60,
     defense: 78,
-    specialty: '汾酒鐵礦',
+    specialtyId: 'fen_liquor_iron',
   },
   {
     id: 'bianjing',
@@ -422,7 +425,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 36,
     commerce: 72,
     defense: 68,
-    specialty: '中原錦緞',
+    specialtyId: 'central_brocade',
   },
 
   // Southern Song (Central & South China)
@@ -439,7 +442,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 30,
     commerce: 66,
     defense: 72,
-    specialty: '蜀錦茶葉',
+    specialtyId: 'shu_tea',
   },
   {
     id: 'xiangyang',
@@ -454,7 +457,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 28,
     commerce: 62,
     defense: 82,
-    specialty: '糧米藥材',
+    specialtyId: 'grain_herbs',
   },
   {
     id: 'linan',
@@ -469,7 +472,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 24,
     commerce: 88,
     defense: 70,
-    specialty: '絲綢瓷器',
+    specialtyId: 'silk_porcelain',
   },
 
   // Western Xia (Hexi Corridor)
@@ -486,7 +489,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 64,
     commerce: 58,
     defense: 68,
-    specialty: '鹽礦羊絨',
+    specialtyId: 'salt_cashmere',
   },
   {
     id: 'dunhuang',
@@ -501,7 +504,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 52,
     commerce: 76,
     defense: 58,
-    specialty: '玉石經卷',
+    specialtyId: 'jade_scrolls',
   },
 
   // Khwarazmian Empire (Central Asia & Middle East)
@@ -518,7 +521,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 56,
     commerce: 86,
     defense: 72,
-    specialty: '撒馬爾罕紙',
+    specialtyId: 'samarkand_paper',
   },
   {
     id: 'bukhara',
@@ -533,7 +536,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 50,
     commerce: 80,
     defense: 64,
-    specialty: '地毯藏書',
+    specialtyId: 'carpets_books',
   },
   {
     id: 'baghdad',
@@ -548,7 +551,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 46,
     commerce: 84,
     defense: 70,
-    specialty: '大馬士革鋼',
+    specialtyId: 'damascus_steel',
   },
   {
     id: 'cairo',
@@ -563,7 +566,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 40,
     commerce: 78,
     defense: 66,
-    specialty: '香料棉花',
+    specialtyId: 'spices_cotton',
   },
 
   // Europe & Eastern Europe
@@ -580,7 +583,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 48,
     commerce: 74,
     defense: 76,
-    specialty: '葡萄酒毛織',
+    specialtyId: 'wine_wool',
   },
   {
     id: 'venice',
@@ -595,7 +598,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 36,
     commerce: 86,
     defense: 72,
-    specialty: '威尼斯玻璃',
+    specialtyId: 'venetian_glass',
   },
   {
     id: 'rome',
@@ -610,7 +613,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 42,
     commerce: 70,
     defense: 74,
-    specialty: '大理石聖器',
+    specialtyId: 'marble_relics',
   },
   {
     id: 'constantinople',
@@ -625,7 +628,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 44,
     commerce: 82,
     defense: 86,
-    specialty: '紫袍金器',
+    specialtyId: 'imperial_purple',
   },
   {
     id: 'kiev',
@@ -640,7 +643,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 54,
     commerce: 66,
     defense: 68,
-    specialty: '琥珀蜂蜜',
+    specialtyId: 'amber_honey',
   },
 ];
 
@@ -751,6 +754,7 @@ export function buildEurasiaWorld(playerFactionId: string): {
   cities: Record<string, City>;
   generals: Record<string, General>;
   units: Record<string, Unit>;
+  caravans: Record<string, Caravan>;
 } {
   const terrainMap = generateEurasiaTerrain(MAP_COLS, MAP_ROWS);
   const tiles: Record<string, HexTile> = {};
@@ -788,10 +792,11 @@ export function buildEurasiaWorld(playerFactionId: string): {
     if (tile.terrain === 'ocean' || tile.terrain === 'mountain') {
       tile.terrain = 'plains';
     }
+    const specDef = SPECIALTIES[seed.specialtyId];
     tile.cityId = seed.id;
     tile.hasRoad = true;
     tile.ownerFactionId = seed.factionId;
-    tile.specialty = seed.specialty;
+    tile.specialty = specDef.name;
 
     const cultureInfo = CULTURES[seed.culture];
     cities[seed.id] = {
@@ -811,7 +816,8 @@ export function buildEurasiaWorld(playerFactionId: string): {
       commerce: seed.commerce,
       defense: seed.defense,
       taxRate: 'normal',
-      specialty: seed.specialty,
+      specialtyId: seed.specialtyId,
+      specialty: specDef.name,
       cultureLevels: { ...cultureInfo.baseCultureLevels },
       investedThisTurn: false,
     };
@@ -950,5 +956,5 @@ export function buildEurasiaWorld(playerFactionId: string): {
     };
   }
 
-  return { tiles, factions, cities, generals, units };
+  return { tiles, factions, cities, generals, units, caravans: {} };
 }
