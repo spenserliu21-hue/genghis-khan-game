@@ -31,7 +31,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ onClose }) => {
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
               <li>點選我方部隊（或從右側「部隊」分頁選擇），地圖會以亮框標示本季可到達的格位。</li>
               <li>直接點擊亮框格位即可行軍移動（沿街道移動每格僅需 0.5 行動力）。</li>
-              <li>選取「工作隊」後，在右側面板可執行：<strong>修築街道、開墾農田、建設牧場、建立村落、建造市場、興建學堂</strong>，或於空地<strong>築造新都市</strong>（須與現有都市間隔 3 格以上）。</li>
+              <li>選取「工作隊」後，在右側面板可執行：<strong>修築街道、拆除街道、開墾農田、建設牧場、建立村落、建造市場、興建學堂</strong>，或於空地<strong>築造新都市</strong>（須與現有都市間隔 3 格以上）。</li>
             </ul>
           </div>
 

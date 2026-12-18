@@ -42,6 +42,7 @@ interface InspectorPanelProps {
 
 const BUILD_ACTION_ORDER: BuildActionType[] = [
   'road',
+  'demolish_road',
   'farm',
   'pasture',
   'village',

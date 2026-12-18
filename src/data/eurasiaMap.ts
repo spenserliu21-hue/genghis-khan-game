@@ -4,66 +4,249 @@ import type {
   Faction,
   General,
   HexTile,
-  ImprovementType,
   TerrainType,
   Unit,
 } from '../types/game';
-import { hexKey, getNeighbors } from '../utils/hex';
+import { getNeighbors, hexDistance, hexKey, parseHexKey } from '../utils/hex';
 import { CULTURES } from './cultures';
 
-export const MAP_COLS = 38;
-export const MAP_ROWS = 18;
+export const MAP_COLS = 100;
+export const MAP_ROWS = 50;
+
+function hashNoise(col: number, row: number): number {
+  let n = col * 374761393 + row * 668265263;
+  n = (n ^ (n >> 13)) * 1274126177;
+  return ((n ^ (n >> 16)) >>> 0) / 4294967295;
+}
+
+function inEllipse(
+  col: number,
+  row: number,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number
+): boolean {
+  const dx = (col - cx) / rx;
+  const dy = (row - cy) / ry;
+  return dx * dx + dy * dy <= 1;
+}
 
 /**
- * 38x18 compact Eurasia map legend:
- * '~' = ocean
- * 'T' = tundra
- * 'S' = steppe
- * 'P' = plains
- * 'F' = forest
- * 'D' = desert
- * 'H' = hills
- * '^' = mountain
- *
- * Rows 0..17, each string length 38.
- * Geographic layout (West -> East):
- * - Cols 0..10: Atlantic, Western Europe, Mediterranean, North Africa
- * - Cols 11..18: Eastern Europe, Anatolia, Levant/Egypt, Caspian/Mesopotamia
- * - Cols 19..24: Central Asia (Samarkand), Tarim/Hexi (Dunhuang), Himalayas
- * - Cols 25..31: Mongolian Steppe, Western Xia, North China, South China
- * - Cols 32..37: East Coast, Korea/Japan Sea, Pacific
+ * Deterministic 100x50 Eurasian continent terrain generator.
+ * Produces recognizable coastlines, inland seas (Mediterranean, Black, Caspian, Red),
+ * mountain ranges with navigable Silk Road passes, steppes, deserts, forests, and tundra.
  */
-const MAP_TEMPLATE: string[] = [
-  '~~~TTTTTTT~~~~TTTTTTTTTTTTTTTTTTTTTT~~', // 0: Arctic / Tundra
-  '~~FFTTTTTTT~~TTTTTTTTTTTTTTTTTTTTT~~~~', // 1: Northern Forests & Siberia
-  '~PFFFTTTTTTFFSSSSSSSSSSSSSSSSSSFFF~~~~', // 2: Northern Europe & Steppe Belt
-  '~~PPFFFFPFFSSSSSSSSSSSSSSSSSSSSSFFF~~~', // 3: France/Germany -> Eurasian Steppe
-  '~~PPPFFPPPSSSSSSSSSSSSSSSSSSSSSSSF~F~~', // 4: Paris/Europe -> Karakorum / Kerulen
-  '~~PPPPFFPPPSSSSSS~~SSSSSSSSSSSSSSF~F~~', // 5: Europe -> Caspian North -> Mongolia
-  '~~PPP^^PPPPPHHHSS~~SSSDDSSSSSSSSPF~P~~', // 6: Alps -> Steppe -> Jin Zhongdu
-  '~~HH^PP^^PPPHHHSS~~SSSDDDHHSSSSPPF~~~~', // 7: Italy/Balkans -> Central Asia -> Xingqing
-  '~~~PPPP^PPPPHHHH~~~~SDDDDD^SSSPPPP~~~~', // 8: Venice/Byzantium -> Samarkand -> Dunhuang -> North China
-  '~~PP~~PP~~PPPHHH~~~SSDDD^^^SSPPPPPP~~~', // 9: Med Sea -> Anatolia -> Bianjing
-  '~~S~~~~~~~~~HHH^^~~SDDD^^^^PPPPPPPP~~~', // 10: Med Sea -> Caucasus -> Tianshan -> Central China
-  '~~DDD~~~DDDDHHHHHDDDDD^^^^^PPPPPPPF~~~', // 11: N.Africa -> Levant -> Persia -> Chengdu/Xiangyang/Linan
-  '~~DDDD~~DDDDDDDDDDDDD~~^^^HPPPPPPPP~~~', // 12: Sahara -> Cairo -> Baghdad -> South China
-  '~~DDDDD~DDDDDDDDDDDD~~~~^^HHPPPPP~~~~~', // 13: Red Sea / Arabia / India / South Sea
-  '~~~DDDD~~DDDD~DDDDD~~~~~~PPPPPP~~~~~~~', // 14: Arabia -> Indian Peninsula -> Indochina
-  '~~~~~~~~~DDD~~~DDD~~~~~~~~~PP~~~~~~~~~', // 15: Southern Seas
-  '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~', // 16: Ocean
-  '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~', // 17: Ocean
-];
+function generateEurasiaTerrain(cols: number, rows: number): Record<string, TerrainType> {
+  const terrains: Record<string, TerrainType> = {};
 
-const CHAR_TO_TERRAIN: Record<string, TerrainType> = {
-  '~': 'ocean',
-  T: 'tundra',
-  S: 'steppe',
-  P: 'plains',
-  F: 'forest',
-  D: 'desert',
-  H: 'hills',
-  '^': 'mountain',
-};
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const jitter = (hashNoise(col, row) - 0.5) * 2.2;
+      let terrain: TerrainType = 'ocean';
+
+      // --- 1. Determine base Eurasia landmass ---
+      let isLand = false;
+
+      // Northern Eurasia / Siberia / Steppe core
+      if (col >= 10 + jitter * 0.6 && col <= 90 + jitter && row >= 3 + Math.abs(jitter) * 0.4 && row <= 24) {
+        isLand = true;
+      }
+      // Western Europe (France, Iberia, Germany)
+      if (inEllipse(col, row, 14, 15, 7.5, 6.2)) {
+        isLand = true;
+      }
+      // Iberia peninsula
+      if (inEllipse(col, row, 9, 20, 3.6, 3.0)) {
+        isLand = true;
+      }
+      // British Isles
+      if (inEllipse(col, row, 9, 12, 2.3, 2.6)) {
+        isLand = true;
+      }
+      // Scandinavia
+      if (inEllipse(col, row, 21, 7, 4.8, 4.5)) {
+        isLand = true;
+      }
+      // Italy boot
+      if (col >= 18 && col <= 21 && row >= 19 && row <= 26) {
+        isLand = true;
+      }
+      // Balkans / Anatolia
+      if (col >= 24 && col <= 39 && row >= 18 && row <= 28) {
+        isLand = true;
+      }
+      // North Africa / Egypt / Levant
+      if (col >= 6 && col <= 31 && row >= 30 && row <= 43) {
+        isLand = true;
+      }
+      // Arabian Peninsula & Mesopotamia
+      if (col >= 32 && col <= 46 && row >= 26 && row <= 41) {
+        isLand = true;
+      }
+      // Persia & Central Asia
+      if (col >= 40 && col <= 65 && row >= 20 && row <= 32) {
+        isLand = true;
+      }
+      // Indian Subcontinent
+      if (inEllipse(col, row, 59, 36, 6.2, 8.2)) {
+        isLand = true;
+      }
+      // China & East Asia
+      if (col >= 64 && col <= 87 && row >= 15 && row <= 34) {
+        isLand = true;
+      }
+      // Indochina
+      if (col >= 69 && col <= 79 && row >= 33 && row <= 42) {
+        isLand = true;
+      }
+      // Korean Peninsula
+      if (col >= 86 && col <= 89 && row >= 17 && row <= 23) {
+        isLand = true;
+      }
+      // Japanese Archipelago
+      if (
+        (col >= 92 && col <= 94 && row >= 17 && row <= 24) ||
+        (col === 91 && row >= 22 && row <= 24)
+      ) {
+        isLand = true;
+      }
+
+      // --- 2. Carve Seas & Gulfs ---
+      // North Sea / Baltic gap
+      if (inEllipse(col, row, 15, 9, 3.2, 2.0)) {
+        isLand = false;
+      }
+      if (col >= 12 && col <= 13 && row >= 10 && row <= 13) {
+        isLand = false; // English Channel / North Sea margin
+      }
+      // Mediterranean Sea
+      if (inEllipse(col, row, 18, 27, 11.2, 3.1) && !(col >= 18 && col <= 20 && row <= 25)) {
+        isLand = false;
+      }
+      if (inEllipse(col, row, 29, 28, 4.8, 2.3)) {
+        isLand = false;
+      }
+      // Black Sea
+      if (inEllipse(col, row, 34, 21, 4.2, 2.3)) {
+        isLand = false;
+      }
+      // Caspian Sea
+      if (inEllipse(col, row, 44, 22, 2.2, 4.5)) {
+        isLand = false;
+      }
+      // Red Sea
+      if (col >= 31 && col <= 33 && row >= 33 && row <= 42 && row - col >= 1) {
+        isLand = false;
+      }
+      // Persian Gulf
+      if (inEllipse(col, row, 44, 34, 3.2, 2.1)) {
+        isLand = false;
+      }
+      // East China / Yellow Sea carve
+      if (col >= 84 && col <= 86 && row >= 19 && row <= 23) {
+        isLand = false;
+      }
+      if (col >= 88 && row >= 25) {
+        isLand = false;
+      }
+      // Southern ocean trim
+      if (row >= 45 || row <= 1) {
+        isLand = false;
+      }
+
+      if (!isLand) {
+        terrains[hexKey(col, row)] = 'ocean';
+        continue;
+      }
+
+      // --- 3. Assign Biomes ---
+      const n = hashNoise(col + 17, row + 31);
+
+      if (row <= 6 + (n > 0.6 ? 1 : 0)) {
+        terrain = 'tundra';
+      } else if (row <= 11 && col <= 85) {
+        terrain = n > 0.32 ? 'forest' : 'steppe';
+      } else if (col >= 26 && col <= 79 && row >= 10 && row <= 18) {
+        // Great Eurasian Steppe
+        if (col >= 40 && col <= 43 && row <= 15) {
+          terrain = n > 0.55 ? 'mountain' : 'hills'; // Urals with passes
+        } else {
+          terrain = n > 0.86 ? 'hills' : n > 0.72 ? 'plains' : 'steppe';
+        }
+      } else if (col <= 28 && row >= 12 && row <= 25) {
+        // Europe
+        terrain = n > 0.62 ? 'forest' : n > 0.25 ? 'plains' : 'hills';
+      } else if (row >= 30 && col <= 47) {
+        // Sahara & Arabian Desert
+        terrain = n > 0.85 ? 'hills' : 'desert';
+      } else if (col >= 46 && col <= 56 && row >= 21 && row <= 28) {
+        // Central Asian desert/steppe
+        terrain = n > 0.45 ? 'desert' : 'steppe';
+      } else if (col >= 57 && col <= 73 && row >= 17 && row <= 23) {
+        // Taklamakan & Gobi
+        terrain = n > 0.38 ? 'desert' : 'steppe';
+      } else if (col >= 53 && col <= 65 && row >= 30 && row <= 44) {
+        // India
+        terrain = n > 0.65 ? 'forest' : n > 0.2 ? 'plains' : 'hills';
+      } else if (col >= 69 && col <= 88 && row >= 17 && row <= 42) {
+        // China & Indochina
+        if (row >= 34) {
+          terrain = n > 0.4 ? 'forest' : 'plains';
+        } else {
+          terrain = n > 0.74 ? 'hills' : n > 0.55 ? 'forest' : 'plains';
+        }
+      } else {
+        terrain = n > 0.6 ? 'hills' : 'plains';
+      }
+
+      // --- 4. Strategic Mountain Ranges (with guaranteed passes) ---
+      // Alps
+      if (col >= 15 && col <= 22 && row >= 17 && row <= 18 && col !== 18) {
+        terrain = 'mountain';
+      }
+      // Caucasus
+      if (col >= 37 && col <= 41 && row >= 22 && row <= 23 && col !== 39) {
+        terrain = 'mountain';
+      }
+      // Pamir / Tianshan (leave Silk Road pass at row 20-21)
+      if (col >= 54 && col <= 60 && (row === 19 || row === 23 || (row === 22 && col % 2 === 0))) {
+        terrain = 'mountain';
+      }
+      // Himalayas & Tibetan Plateau
+      if (col >= 56 && col <= 70 && row >= 25 && row <= 30) {
+        if (row >= 26 && row <= 29 && !(col === 63 && row === 27)) {
+          terrain = 'mountain';
+        } else {
+          terrain = 'hills';
+        }
+      }
+      // Sichuan / Qinling hills
+      if (col >= 70 && col <= 76 && row >= 25 && row <= 26) {
+        terrain = 'hills';
+      }
+
+      // Fertile Nile & Mesopotamia corridors
+      if ((col === 29 || col === 30) && row >= 31 && row <= 37) {
+        terrain = 'plains';
+      }
+      if (col >= 38 && col <= 41 && row >= 28 && row <= 31) {
+        terrain = 'plains';
+      }
+      // Transoxiana & Hexi oases
+      if (col >= 48 && col <= 52 && row >= 21 && row <= 23) {
+        terrain = 'plains';
+      }
+      if (col >= 61 && col <= 64 && row >= 19 && row <= 21) {
+        terrain = 'steppe';
+      }
+
+      terrains[hexKey(col, row)] = terrain;
+    }
+  }
+
+  return terrains;
+}
 
 export interface FactionSeed {
   id: string;
@@ -85,8 +268,8 @@ export const FACTION_SEEDS: FactionSeed[] = [
     culture: 'mongol',
     color: '#c98a2c',
     accentColor: '#f3d18a',
-    gold: 950,
-    food: 1200,
+    gold: 1050,
+    food: 1300,
     description: '1206 年鐵木真於斡難河畔統一各部稱成吉思汗，雄踞草原，蓄勢席捲歐亞。',
   },
   {
@@ -96,8 +279,8 @@ export const FACTION_SEEDS: FactionSeed[] = [
     culture: 'chinese',
     color: '#8f4785',
     accentColor: '#e4b7de',
-    gold: 1150,
-    food: 1450,
+    gold: 1200,
+    food: 1500,
     description: '統治華北與中原的強大王朝，兼具女真騎兵底蘊與中原雄厚財賦。',
   },
   {
@@ -107,8 +290,8 @@ export const FACTION_SEEDS: FactionSeed[] = [
     culture: 'chinese',
     color: '#b83b2e',
     accentColor: '#f5b3aa',
-    gold: 1400,
-    food: 1700,
+    gold: 1450,
+    food: 1750,
     description: '坐擁江南富庶農商之地，人口稠密、商業與學術冠絕東方，但需強化邊防。',
   },
   {
@@ -118,8 +301,8 @@ export const FACTION_SEEDS: FactionSeed[] = [
     culture: 'chinese',
     color: '#5f7e43',
     accentColor: '#c4dea8',
-    gold: 850,
-    food: 950,
+    gold: 900,
+    food: 1050,
     description: '扼守河西走廊與絲路咽喉，東西商旅必經之地，戰略地位極為關鍵。',
   },
   {
@@ -129,8 +312,8 @@ export const FACTION_SEEDS: FactionSeed[] = [
     culture: 'islamic',
     color: '#1d7a63',
     accentColor: '#98e2cd',
-    gold: 1350,
-    food: 1300,
+    gold: 1400,
+    food: 1350,
     description: '掌控中亞與兩河流域的伊斯蘭大帝國，商貿繁盛、學府林立、都市富裕。',
   },
   {
@@ -140,8 +323,8 @@ export const FACTION_SEEDS: FactionSeed[] = [
     culture: 'european',
     color: '#345e8e',
     accentColor: '#a8ccf5',
-    gold: 1250,
-    food: 1350,
+    gold: 1350,
+    food: 1400,
     description: '以法蘭西王國與地中海要港為核心的西方勢力，城塞堅固、商路暢通。',
   },
 ];
@@ -160,39 +343,38 @@ interface CitySeed {
   commerce: number;
   defense: number;
   specialty: string;
-  initialImprovements?: Array<{ dCol: number; dRow: number; type: ImprovementType; road?: boolean }>;
 }
 
 export const CITY_SEEDS: CitySeed[] = [
-  // Mongol Empire (North-East Steppe)
+  // Mongol Empire (Mongolian Steppe)
   {
     id: 'karakorum',
     name: '哈拉和林',
-    col: 25,
-    row: 4,
+    col: 69,
+    row: 13,
     factionId: 'mongol',
     culture: 'mongol',
     scale: 3,
-    population: 18000,
+    population: 18500,
     agriculture: 28,
-    pastoral: 82,
-    commerce: 45,
+    pastoral: 84,
+    commerce: 46,
     defense: 55,
     specialty: '良駒戰馬',
   },
   {
     id: 'kerulen',
     name: '克魯倫',
-    col: 29,
-    row: 4,
+    col: 77,
+    row: 12,
     factionId: 'mongol',
     culture: 'mongol',
     scale: 2,
-    population: 12500,
-    agriculture: 22,
-    pastoral: 78,
-    commerce: 34,
-    defense: 46,
+    population: 13000,
+    agriculture: 24,
+    pastoral: 80,
+    commerce: 36,
+    defense: 48,
     specialty: '毛皮乳酪',
   },
 
@@ -200,12 +382,12 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'zhongdu',
     name: '中都',
-    col: 31,
-    row: 6,
+    col: 80,
+    row: 18,
     factionId: 'jin',
     culture: 'chinese',
     scale: 4,
-    population: 34000,
+    population: 35000,
     agriculture: 70,
     pastoral: 50,
     commerce: 68,
@@ -213,14 +395,29 @@ export const CITY_SEEDS: CitySeed[] = [
     specialty: '精鐵兵器',
   },
   {
+    id: 'taiyuan',
+    name: '太原',
+    col: 76,
+    row: 20,
+    factionId: 'jin',
+    culture: 'chinese',
+    scale: 3,
+    population: 24000,
+    agriculture: 64,
+    pastoral: 46,
+    commerce: 60,
+    defense: 78,
+    specialty: '汾酒鐵礦',
+  },
+  {
     id: 'bianjing',
     name: '汴京',
-    col: 31,
-    row: 9,
+    col: 80,
+    row: 23,
     factionId: 'jin',
     culture: 'chinese',
     scale: 4,
-    population: 36000,
+    population: 37000,
     agriculture: 78,
     pastoral: 36,
     commerce: 72,
@@ -232,12 +429,12 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'chengdu',
     name: '成都',
-    col: 28,
-    row: 11,
+    col: 71,
+    row: 29,
     factionId: 'song',
     culture: 'chinese',
     scale: 3,
-    population: 29000,
+    population: 29500,
     agriculture: 80,
     pastoral: 30,
     commerce: 66,
@@ -247,12 +444,12 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'xiangyang',
     name: '襄陽',
-    col: 31,
-    row: 11,
+    col: 78,
+    row: 28,
     factionId: 'song',
     culture: 'chinese',
     scale: 3,
-    population: 26000,
+    population: 26500,
     agriculture: 72,
     pastoral: 28,
     commerce: 62,
@@ -262,12 +459,12 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'linan',
     name: '臨安',
-    col: 34,
-    row: 11,
+    col: 86,
+    row: 29,
     factionId: 'song',
     culture: 'chinese',
     scale: 5,
-    population: 48000,
+    population: 49000,
     agriculture: 85,
     pastoral: 24,
     commerce: 88,
@@ -279,12 +476,12 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'xingqing',
     name: '興慶',
-    col: 27,
-    row: 7,
+    col: 71,
+    row: 20,
     factionId: 'xia',
     culture: 'chinese',
     scale: 3,
-    population: 19000,
+    population: 19500,
     agriculture: 55,
     pastoral: 64,
     commerce: 58,
@@ -294,15 +491,15 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'dunhuang',
     name: '敦煌',
-    col: 23,
-    row: 8,
+    col: 62,
+    row: 20,
     factionId: 'xia',
     culture: 'chinese',
     scale: 2,
-    population: 13500,
+    population: 14000,
     agriculture: 38,
     pastoral: 52,
-    commerce: 74,
+    commerce: 76,
     defense: 58,
     specialty: '玉石經卷',
   },
@@ -311,12 +508,12 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'samarkand',
     name: '撒馬爾罕',
-    col: 19,
-    row: 8,
+    col: 51,
+    row: 22,
     factionId: 'khwarazm',
     culture: 'islamic',
     scale: 4,
-    population: 33000,
+    population: 34000,
     agriculture: 58,
     pastoral: 56,
     commerce: 86,
@@ -324,14 +521,29 @@ export const CITY_SEEDS: CitySeed[] = [
     specialty: '撒馬爾罕紙',
   },
   {
+    id: 'bukhara',
+    name: '布哈拉',
+    col: 48,
+    row: 23,
+    factionId: 'khwarazm',
+    culture: 'islamic',
+    scale: 3,
+    population: 26000,
+    agriculture: 52,
+    pastoral: 50,
+    commerce: 80,
+    defense: 64,
+    specialty: '地毯藏書',
+  },
+  {
     id: 'baghdad',
     name: '巴格達',
-    col: 16,
-    row: 12,
+    col: 39,
+    row: 29,
     factionId: 'khwarazm',
     culture: 'islamic',
     scale: 4,
-    population: 38000,
+    population: 39000,
     agriculture: 64,
     pastoral: 46,
     commerce: 84,
@@ -341,12 +553,12 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'cairo',
     name: '開羅',
-    col: 11,
-    row: 12,
+    col: 29,
+    row: 32,
     factionId: 'khwarazm',
     culture: 'islamic',
     scale: 3,
-    population: 30000,
+    population: 31000,
     agriculture: 68,
     pastoral: 40,
     commerce: 78,
@@ -354,16 +566,16 @@ export const CITY_SEEDS: CitySeed[] = [
     specialty: '香料棉花',
   },
 
-  // Western Europe & Byzantium
+  // Europe & Eastern Europe
   {
     id: 'paris',
     name: '巴黎',
-    col: 4,
-    row: 4,
+    col: 13,
+    row: 15,
     factionId: 'europe',
     culture: 'european',
     scale: 4,
-    population: 32000,
+    population: 33000,
     agriculture: 72,
     pastoral: 48,
     commerce: 74,
@@ -373,12 +585,12 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'venice',
     name: '威尼斯',
-    col: 7,
-    row: 8,
+    col: 20,
+    row: 20,
     factionId: 'europe',
     culture: 'european',
     scale: 3,
-    population: 25000,
+    population: 25500,
     agriculture: 52,
     pastoral: 36,
     commerce: 86,
@@ -386,19 +598,49 @@ export const CITY_SEEDS: CitySeed[] = [
     specialty: '威尼斯玻璃',
   },
   {
+    id: 'rome',
+    name: '羅馬',
+    col: 19,
+    row: 24,
+    factionId: 'europe',
+    culture: 'european',
+    scale: 3,
+    population: 24000,
+    agriculture: 60,
+    pastoral: 42,
+    commerce: 70,
+    defense: 74,
+    specialty: '大理石聖器',
+  },
+  {
     id: 'constantinople',
     name: '君士坦丁堡',
-    col: 12,
-    row: 8,
+    col: 30,
+    row: 23,
     factionId: 'europe',
     culture: 'european',
     scale: 4,
-    population: 35000,
+    population: 36000,
     agriculture: 60,
     pastoral: 44,
     commerce: 82,
     defense: 86,
     specialty: '紫袍金器',
+  },
+  {
+    id: 'kiev',
+    name: '基輔',
+    col: 31,
+    row: 14,
+    factionId: 'europe',
+    culture: 'european',
+    scale: 3,
+    population: 22000,
+    agriculture: 64,
+    pastoral: 54,
+    commerce: 66,
+    defense: 68,
+    specialty: '琥珀蜂蜜',
   },
 ];
 
@@ -425,6 +667,7 @@ export const GENERAL_SEEDS: GeneralSeed[] = [
 
   // Jin
   { id: 'wanyanjing', name: '完顏璟', factionId: 'jin', cityId: 'zhongdu', leadership: 78, combat: 72, intellect: 82, politics: 84, loyalty: 100, isRuler: true, title: '金章宗' },
+  { id: 'wanyancs', name: '完顏陳和尚', factionId: 'jin', cityId: 'taiyuan', leadership: 91, combat: 92, intellect: 80, politics: 68, loyalty: 96, isRuler: false, title: '忠孝軍統帥' },
   { id: 'puxianwannu', name: '蒲鮮萬奴', factionId: 'jin', cityId: 'bianjing', leadership: 82, combat: 84, intellect: 75, politics: 74, loyalty: 82, isRuler: false, title: '宣撫使' },
 
   // Song
@@ -438,24 +681,69 @@ export const GENERAL_SEEDS: GeneralSeed[] = [
 
   // Khwarazm
   { id: 'muhammad', name: '摩訶末', factionId: 'khwarazm', cityId: 'samarkand', leadership: 84, combat: 80, intellect: 78, politics: 82, loyalty: 100, isRuler: true, title: '沙阿蘇丹' },
+  { id: 'khujandi', name: '法赫爾丁', factionId: 'khwarazm', cityId: 'bukhara', leadership: 78, combat: 74, intellect: 88, politics: 86, loyalty: 90, isRuler: false, title: '布哈拉長官' },
   { id: 'jalal', name: '札蘭丁', factionId: 'khwarazm', cityId: 'baghdad', leadership: 93, combat: 94, intellect: 84, politics: 76, loyalty: 95, isRuler: false, title: '皇儲名將' },
   { id: 'temurmalik', name: '帖木兒滅里', factionId: 'khwarazm', cityId: 'cairo', leadership: 87, combat: 89, intellect: 80, politics: 72, loyalty: 93, isRuler: false, title: '守備總督' },
 
   // Europe
   { id: 'philip2', name: '腓力二世', factionId: 'europe', cityId: 'paris', leadership: 87, combat: 79, intellect: 88, politics: 91, loyalty: 100, isRuler: true, title: '法蘭西國王' },
-  { id: 'baldwin', name: '鮑德溫', factionId: 'europe', cityId: 'constantinople', leadership: 84, combat: 86, intellect: 77, politics: 76, loyalty: 90, isRuler: false, title: '拉丁騎士團長' },
   { id: 'dandolo', name: '丹多洛', factionId: 'europe', cityId: 'venice', leadership: 80, combat: 68, intellect: 92, politics: 93, loyalty: 91, isRuler: false, title: '威尼斯總督' },
+  { id: 'innocent', name: '奧諾里烏斯', factionId: 'europe', cityId: 'rome', leadership: 72, combat: 58, intellect: 88, politics: 90, loyalty: 92, isRuler: false, title: '羅馬執政官' },
+  { id: 'baldwin', name: '鮑德溫', factionId: 'europe', cityId: 'constantinople', leadership: 84, combat: 86, intellect: 77, politics: 76, loyalty: 90, isRuler: false, title: '拉丁騎士團長' },
+  { id: 'mstislav', name: '姆斯季斯拉夫', factionId: 'europe', cityId: 'kiev', leadership: 86, combat: 85, intellect: 76, politics: 74, loyalty: 90, isRuler: false, title: '羅斯公爵' },
 ];
 
-// Starter road segments linking capitals & key Silk Road nodes
-const INITIAL_ROAD_COORDS: Array<[number, number]> = [
-  [25, 4], [26, 4], [27, 4], [28, 4], [29, 4], // Mongol steppe trail
-  [31, 6], [31, 7], [31, 8], [31, 9], // Zhongdu - Bianjing
-  [31, 11], [32, 11], [33, 11], [34, 11], // Xiangyang - Linan
-  [27, 7], [26, 7], [25, 8], [24, 8], [23, 8], // Xingqing - Dunhuang
-  [19, 8], [18, 9], [17, 10], [16, 11], [16, 12], // Samarkand - Baghdad
-  [4, 4], [5, 5], [6, 6], [6, 7], [7, 8], // Paris - Venice
+const STARTER_ROAD_LINKS: Array<[string, string]> = [
+  ['karakorum', 'kerulen'],
+  ['zhongdu', 'taiyuan'],
+  ['taiyuan', 'bianjing'],
+  ['linan', 'xiangyang'],
+  ['xiangyang', 'chengdu'],
+  ['xingqing', 'dunhuang'],
+  ['samarkand', 'bukhara'],
+  ['paris', 'venice'],
+  ['venice', 'rome'],
 ];
+
+function connectStarterRoad(
+  tiles: Record<string, HexTile>,
+  from: { col: number; row: number },
+  to: { col: number; row: number },
+  cols: number,
+  rows: number
+) {
+  const startKey = hexKey(from.col, from.row);
+  const endKey = hexKey(to.col, to.row);
+  const parent = new Map<string, string | null>([[startKey, null]]);
+  const queue: string[] = [startKey];
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    if (cur === endKey) break;
+    const { col, row } = parseHexKey(cur);
+    const neighbors = getNeighbors(col, row, cols, rows);
+    // Sort neighbors slightly closer to target first for natural direct roads
+    neighbors.sort(
+      (a, b) => hexDistance(a, to) - hexDistance(b, to)
+    );
+    for (const n of neighbors) {
+      const nk = hexKey(n.col, n.row);
+      if (parent.has(nk)) continue;
+      const nt = tiles[nk];
+      if (!nt || nt.terrain === 'ocean' || nt.terrain === 'mountain') continue;
+      parent.set(nk, cur);
+      queue.push(nk);
+    }
+  }
+
+  if (!parent.has(endKey)) return;
+  let cursor: string | null = endKey;
+  while (cursor) {
+    const tile = tiles[cursor];
+    if (tile) tile.hasRoad = true;
+    cursor = parent.get(cursor) ?? null;
+  }
+}
 
 export function buildEurasiaWorld(playerFactionId: string): {
   tiles: Record<string, HexTile>;
@@ -464,30 +752,21 @@ export function buildEurasiaWorld(playerFactionId: string): {
   generals: Record<string, General>;
   units: Record<string, Unit>;
 } {
+  const terrainMap = generateEurasiaTerrain(MAP_COLS, MAP_ROWS);
   const tiles: Record<string, HexTile> = {};
 
   for (let row = 0; row < MAP_ROWS; row++) {
-    const rowStr = MAP_TEMPLATE[row] ?? '';
     for (let col = 0; col < MAP_COLS; col++) {
-      const ch = rowStr[col] ?? '~';
-      const terrain = CHAR_TO_TERRAIN[ch] ?? 'ocean';
-      tiles[hexKey(col, row)] = {
+      const key = hexKey(col, row);
+      tiles[key] = {
         col,
         row,
-        terrain,
+        terrain: terrainMap[key] ?? 'ocean',
         hasRoad: false,
         improvement: 'none',
         ownerFactionId: null,
         cityId: null,
       };
-    }
-  }
-
-  // Ensure initial road coordinates are passable and marked
-  for (const [col, row] of INITIAL_ROAD_COORDS) {
-    const t = tiles[hexKey(col, row)];
-    if (t && t.terrain !== 'ocean' && t.terrain !== 'mountain') {
-      t.hasRoad = true;
     }
   }
 
@@ -537,22 +816,67 @@ export function buildEurasiaWorld(playerFactionId: string): {
       investedThisTurn: false,
     };
 
-    // Claim immediate neighbors and seed 1-2 natural initial improvements around capital/cities
+    // Ensure at least 2 passable neighbors around coastal/mountain-edge cities
     const neighbors = getNeighbors(seed.col, seed.row, MAP_COLS, MAP_ROWS);
+    let passableNeighbors = neighbors.filter((n) => {
+      const nt = tiles[hexKey(n.col, n.row)];
+      return nt && nt.terrain !== 'ocean' && nt.terrain !== 'mountain';
+    });
+    if (passableNeighbors.length < 2) {
+      for (const n of neighbors) {
+        const nt = tiles[hexKey(n.col, n.row)];
+        if (nt && (nt.terrain === 'ocean' || nt.terrain === 'mountain')) {
+          nt.terrain = 'plains';
+          passableNeighbors = neighbors.filter((nb) => {
+            const nbt = tiles[hexKey(nb.col, nb.row)];
+            return nbt && nbt.terrain !== 'ocean' && nbt.terrain !== 'mountain';
+          });
+          if (passableNeighbors.length >= 2) break;
+        }
+      }
+    }
+
+    // Claim territory around city (radius 2 for scale >= 4, radius 1 otherwise)
+    const claimRadius = seed.scale >= 4 ? 2 : 1;
+    for (
+      let r = Math.max(0, seed.row - claimRadius);
+      r <= Math.min(MAP_ROWS - 1, seed.row + claimRadius);
+      r++
+    ) {
+      for (
+        let c = Math.max(0, seed.col - claimRadius);
+        c <= Math.min(MAP_COLS - 1, seed.col + claimRadius);
+        c++
+      ) {
+        if (hexDistance({ col: seed.col, row: seed.row }, { col: c, row: r }) > claimRadius) {
+          continue;
+        }
+        const nt = tiles[hexKey(c, r)];
+        if (nt && nt.terrain !== 'ocean' && nt.terrain !== 'mountain' && !nt.ownerFactionId) {
+          nt.ownerFactionId = seed.factionId;
+        }
+      }
+    }
+
+    // Seed 1-2 initial improvements adjacent to city
     let seededPrimary = false;
     let seededSecondary = false;
     for (const n of neighbors) {
       const nt = tiles[hexKey(n.col, n.row)];
       if (!nt || nt.terrain === 'ocean' || nt.terrain === 'mountain') continue;
-      if (!nt.ownerFactionId) {
-        nt.ownerFactionId = seed.factionId;
-      }
       if (!nt.cityId && nt.improvement === 'none') {
         if (!seededPrimary) {
-          if (seed.culture === 'mongol' && (nt.terrain === 'steppe' || nt.terrain === 'plains' || nt.terrain === 'hills')) {
+          if (
+            seed.culture === 'mongol' &&
+            (nt.terrain === 'steppe' || nt.terrain === 'plains' || nt.terrain === 'hills')
+          ) {
             nt.improvement = 'pasture';
             seededPrimary = true;
-          } else if (nt.terrain === 'plains' || nt.terrain === 'steppe' || nt.terrain === 'forest') {
+          } else if (
+            nt.terrain === 'plains' ||
+            nt.terrain === 'steppe' ||
+            nt.terrain === 'forest'
+          ) {
             nt.improvement = 'farm';
             seededPrimary = true;
           } else if (nt.terrain === 'desert' || nt.terrain === 'hills') {
@@ -566,6 +890,15 @@ export function buildEurasiaWorld(playerFactionId: string): {
           }
         }
       }
+    }
+  }
+
+  // Connect intra-faction starter road networks
+  for (const [fromId, toId] of STARTER_ROAD_LINKS) {
+    const fromCity = cities[fromId];
+    const toCity = cities[toId];
+    if (fromCity && toCity) {
+      connectStarterRoad(tiles, fromCity, toCity, MAP_COLS, MAP_ROWS);
     }
   }
 
@@ -595,7 +928,6 @@ export function buildEurasiaWorld(playerFactionId: string): {
       strength: 30,
     };
 
-    // Place a scout cavalry on an adjacent passable hex (or second city)
     const secondCity = factionCities[1];
     const scoutTarget = secondCity
       ? { col: secondCity.col, row: secondCity.row }

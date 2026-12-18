@@ -330,8 +330,10 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
 
+  const minimapBaseRef = useRef<HTMLCanvasElement | null>(null);
+
   const [size, setSize] = useState({ width: 900, height: 600 });
-  const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 1 });
+  const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 0.85 });
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
 
   const dragRef = useRef<{
@@ -447,9 +449,21 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     ctx.translate(camera.x, camera.y);
     ctx.scale(camera.zoom, camera.zoom);
 
-    // 1. Draw hex fills, territory overlays, terrain decor
-    for (let row = 0; row < state.mapRows; row++) {
-      for (let col = 0; col < state.mapCols; col++) {
+    // Compute visible hex bounds (viewport culling for 100x50 performance)
+    const wx0 = -camera.x / camera.zoom;
+    const wy0 = -camera.y / camera.zoom;
+    const wx1 = (size.width - camera.x) / camera.zoom;
+    const wy1 = (size.height - camera.y) / camera.zoom;
+
+    const minRow = Math.max(0, Math.floor(wy0 / (HEX_SIZE * 1.5)) - 2);
+    const maxRow = Math.min(state.mapRows - 1, Math.ceil(wy1 / (HEX_SIZE * 1.5)) + 2);
+    const minCol = Math.max(0, Math.floor(wx0 / (HEX_SIZE * SQRT3)) - 2);
+    const maxCol = Math.min(state.mapCols - 1, Math.ceil(wx1 / (HEX_SIZE * SQRT3)) + 2);
+    const showMicroDecor = camera.zoom >= 0.52;
+
+    // 1. Draw hex fills, territory overlays, terrain decor (culled)
+    for (let row = minRow; row <= maxRow; row++) {
+      for (let col = minCol; col <= maxCol; col++) {
         const key = hexKey(col, row);
         const tile = state.tiles[key];
         if (!tile) continue;
@@ -484,13 +498,15 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
           ctx.stroke();
         }
 
-        drawTerrainDecor(ctx, tile.terrain, x, y, HEX_SIZE);
+        if (showMicroDecor) {
+          drawTerrainDecor(ctx, tile.terrain, x, y, HEX_SIZE);
+        }
       }
     }
 
-    // 2. Draw territory borders on edges bordering other owners or unowned
-    for (let row = 0; row < state.mapRows; row++) {
-      for (let col = 0; col < state.mapCols; col++) {
+    // 2. Draw territory borders on edges bordering other owners or unowned (culled)
+    for (let row = minRow; row <= maxRow; row++) {
+      for (let col = minCol; col <= maxCol; col++) {
         const tile = state.tiles[hexKey(col, row)];
         if (!tile?.ownerFactionId || tile.terrain === 'ocean') continue;
         const faction = state.factions[tile.ownerFactionId];
@@ -503,43 +519,46 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
       }
     }
 
-    // 3. Draw road network connecting adjacent road/city tiles
+    // 3. Draw road network connecting adjacent road/city tiles (culled)
     ctx.save();
     ctx.lineCap = 'round';
-    for (const tile of Object.values(state.tiles)) {
-      if (!tile.hasRoad && !tile.cityId) continue;
-      const a = hexToPixel(tile.col, tile.row, HEX_SIZE);
-      const neighbors = getNeighbors(tile.col, tile.row, state.mapCols, state.mapRows);
-      let hasAdjacentRoad = false;
-      for (const n of neighbors) {
-        const nt = state.tiles[hexKey(n.col, n.row)];
-        if (!nt || (!nt.hasRoad && !nt.cityId)) continue;
-        hasAdjacentRoad = true;
-        if (n.row > tile.row || (n.row === tile.row && n.col > tile.col)) {
-          const b = hexToPixel(n.col, n.row, HEX_SIZE);
-          ctx.strokeStyle = '#5c4228';
-          ctx.lineWidth = 5.5;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
+    for (let row = minRow; row <= maxRow; row++) {
+      for (let col = minCol; col <= maxCol; col++) {
+        const tile = state.tiles[hexKey(col, row)];
+        if (!tile || (!tile.hasRoad && !tile.cityId)) continue;
+        const a = hexToPixel(tile.col, tile.row, HEX_SIZE);
+        const neighbors = getNeighbors(tile.col, tile.row, state.mapCols, state.mapRows);
+        let hasAdjacentRoad = false;
+        for (const n of neighbors) {
+          const nt = state.tiles[hexKey(n.col, n.row)];
+          if (!nt || (!nt.hasRoad && !nt.cityId)) continue;
+          hasAdjacentRoad = true;
+          if (n.row > tile.row || (n.row === tile.row && n.col > tile.col)) {
+            const b = hexToPixel(n.col, n.row, HEX_SIZE);
+            ctx.strokeStyle = '#5c4228';
+            ctx.lineWidth = 5.5;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
 
-          ctx.strokeStyle = '#d9be8b';
-          ctx.lineWidth = 2.6;
+            ctx.strokeStyle = '#d9be8b';
+            ctx.lineWidth = 2.6;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+          }
+        }
+        if (!hasAdjacentRoad && tile.hasRoad && !tile.cityId) {
+          ctx.fillStyle = '#d9be8b';
+          ctx.strokeStyle = '#5c4228';
+          ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
+          ctx.arc(a.x, a.y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
           ctx.stroke();
         }
-      }
-      if (!hasAdjacentRoad && tile.hasRoad && !tile.cityId) {
-        ctx.fillStyle = '#d9be8b';
-        ctx.strokeStyle = '#5c4228';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
       }
     }
     ctx.restore();
@@ -560,11 +579,14 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
       ctx.restore();
     }
 
-    // 5. Draw improvements
-    for (const tile of Object.values(state.tiles)) {
-      if (tile.improvement === 'none' || tile.cityId) continue;
-      const { x, y } = hexToPixel(tile.col, tile.row, HEX_SIZE);
-      drawImprovementGlyph(ctx, tile, x, y);
+    // 5. Draw improvements (culled)
+    for (let row = minRow; row <= maxRow; row++) {
+      for (let col = minCol; col <= maxCol; col++) {
+        const tile = state.tiles[hexKey(col, row)];
+        if (!tile || tile.improvement === 'none' || tile.cityId) continue;
+        const { x, y } = hexToPixel(tile.col, tile.row, HEX_SIZE);
+        drawImprovementGlyph(ctx, tile, x, y);
+      }
     }
 
     // 6. Selected hex & hovered hex outlines
@@ -623,15 +645,19 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     ctx.restore();
   }, [state, size, camera, reachable, selectedUnit, hoveredKey, hoveredPath]);
 
-  // Minimap Render
+  // Offscreen Minimap Terrain + City Cache (rebuilt only when map/cities/factions change)
   useEffect(() => {
-    const mini = minimapRef.current;
-    if (!mini) return;
-    const ctx = mini.getContext('2d');
+    const w = 240;
+    const h = 120;
+    if (!minimapBaseRef.current) {
+      minimapBaseRef.current = document.createElement('canvas');
+    }
+    const base = minimapBaseRef.current;
+    base.width = w;
+    base.height = h;
+    const ctx = base.getContext('2d');
     if (!ctx) return;
 
-    const w = mini.width;
-    const h = mini.height;
     ctx.fillStyle = '#536d7a';
     ctx.fillRect(0, 0, w, h);
 
@@ -649,13 +675,29 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
       }
     }
 
-    // Cities on minimap
     for (const city of Object.values(state.cities)) {
       ctx.fillStyle = '#fff5cc';
-      ctx.fillRect(city.col * cellW, city.row * cellH, Math.max(3, cellW), Math.max(3, cellH));
+      ctx.fillRect(
+        city.col * cellW - 0.5,
+        city.row * cellH - 0.5,
+        Math.max(3, cellW + 1),
+        Math.max(3, cellH + 1)
+      );
     }
+  }, [state.tiles, state.cities, state.factions, state.mapCols, state.mapRows]);
 
-    // Viewport rectangle
+  // Visible Minimap Composite (blits cached base + viewport rectangle)
+  useEffect(() => {
+    const mini = minimapRef.current;
+    const base = minimapBaseRef.current;
+    if (!mini || !base) return;
+    const ctx = mini.getContext('2d');
+    if (!ctx) return;
+
+    const w = mini.width;
+    const h = mini.height;
+    ctx.drawImage(base, 0, 0, w, h);
+
     const worldWidth = state.mapCols * HEX_SIZE * SQRT3;
     const worldHeight = state.mapRows * HEX_SIZE * 1.5;
     const viewLeft = (-camera.x / camera.zoom / worldWidth) * w;
@@ -666,7 +708,7 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     ctx.strokeStyle = '#ffd778';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(viewLeft, viewTop, viewW, viewH);
-  }, [state, camera, size]);
+  }, [state.tiles, state.cities, state.factions, state.mapCols, state.mapRows, camera, size]);
 
   const screenToHex = (clientX: number, clientY: number) => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -762,7 +804,7 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
 
     const factor = e.deltaY < 0 ? 1.12 : 0.9;
     setCamera((prev) => {
-      const nextZoom = Math.min(2.2, Math.max(0.55, prev.zoom * factor));
+      const nextZoom = Math.min(2.2, Math.max(0.35, prev.zoom * factor));
       const wx = (mx - prev.x) / prev.zoom;
       const wy = (my - prev.y) / prev.zoom;
       return {
@@ -790,7 +832,7 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
 
   const jumpToCapital = () => {
     const cap = Object.values(state.cities).find((c) => c.factionId === state.playerFactionId);
-    if (cap) centerOnHex(cap.col, cap.row, 1.05);
+    if (cap) centerOnHex(cap.col, cap.row, 0.9);
   };
 
   return (
@@ -820,7 +862,7 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
         <button
           type="button"
           className="btn btn-sm"
-          onClick={() => setCamera((c) => ({ ...c, zoom: Math.max(0.55, c.zoom * 0.85) }))}
+          onClick={() => setCamera((c) => ({ ...c, zoom: Math.max(0.35, c.zoom * 0.85) }))}
           title="縮小"
         >
           <Minus size={14} />
@@ -852,8 +894,8 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
         </div>
         <canvas
           ref={minimapRef}
-          width={210}
-          height={102}
+          width={240}
+          height={120}
           className="minimap-canvas"
           onClick={handleMinimapClick}
         />

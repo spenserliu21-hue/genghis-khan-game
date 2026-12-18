@@ -20,6 +20,7 @@ export type ImprovementType =
 
 export type BuildActionType =
   | 'road'
+  | 'demolish_road'
   | 'farm'
   | 'pasture'
   | 'village'

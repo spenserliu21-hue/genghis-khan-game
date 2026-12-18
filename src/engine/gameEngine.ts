@@ -156,27 +156,35 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   let nearbyAcademies = 0;
 
   // Scan within 2-hex radius around the city for improvements belonging to same faction (or unowned)
-  for (const tile of Object.values(state.tiles)) {
-    if (tile.improvement === 'none') continue;
-    if (tile.ownerFactionId && tile.ownerFactionId !== city.factionId) continue;
-    const dist = hexDistance({ col: city.col, row: city.row }, { col: tile.col, row: tile.row });
-    if (dist <= 2) {
-      switch (tile.improvement) {
-        case 'farm':
-          nearbyFarms++;
-          break;
-        case 'pasture':
-          nearbyPastures++;
-          break;
-        case 'village':
-          nearbyVillages++;
-          break;
-        case 'market':
-          nearbyMarkets++;
-          break;
-        case 'academy':
-          nearbyAcademies++;
-          break;
+  const minRow = Math.max(0, city.row - 3);
+  const maxRow = Math.min(state.mapRows - 1, city.row + 3);
+  const minCol = Math.max(0, city.col - 3);
+  const maxCol = Math.min(state.mapCols - 1, city.col + 3);
+
+  for (let r = minRow; r <= maxRow; r++) {
+    for (let c = minCol; c <= maxCol; c++) {
+      const tile = state.tiles[hexKey(c, r)];
+      if (!tile || tile.improvement === 'none') continue;
+      if (tile.ownerFactionId && tile.ownerFactionId !== city.factionId) continue;
+      const dist = hexDistance({ col: city.col, row: city.row }, { col: tile.col, row: tile.row });
+      if (dist <= 2) {
+        switch (tile.improvement) {
+          case 'farm':
+            nearbyFarms++;
+            break;
+          case 'pasture':
+            nearbyPastures++;
+            break;
+          case 'village':
+            nearbyVillages++;
+            break;
+          case 'market':
+            nearbyMarkets++;
+            break;
+          case 'academy':
+            nearbyAcademies++;
+            break;
+        }
       }
     }
   }
@@ -355,6 +363,16 @@ export function canPerformBuildAction(
     return { allowed: true };
   }
 
+  if (action === 'demolish_road') {
+    if (tile.cityId) {
+      return { allowed: false, reason: '無法拆除都市核心街道' };
+    }
+    if (!tile.hasRoad) {
+      return { allowed: false, reason: '此格目前沒有街道可拆除' };
+    }
+    return { allowed: true };
+  }
+
   if (tile.cityId) {
     return { allowed: false, reason: '都市所在地塊無法重複建造設施' };
   }
@@ -422,6 +440,12 @@ export function buildImprovement(
       ownerFactionId: tile.ownerFactionId ?? unit.factionId,
     };
     logText = `${faction.name}於 (${unit.col}, ${unit.row}) 修築了街道，交通與貿易更加暢通。`;
+  } else if (action === 'demolish_road') {
+    newTiles[key] = {
+      ...tile,
+      hasRoad: false,
+    };
+    logText = `${faction.name}拆除了 (${unit.col}, ${unit.row}) 的街道。`;
   } else if (action === 'new_city') {
     const cityName = pickNewCityName(state, unit.factionId, customCityName);
     const newCityId = `city_${Date.now()}_${entitySeq++}`;

@@ -218,6 +218,15 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     allowedTerrains: ['plains', 'steppe', 'forest', 'desert', 'hills', 'tundra'],
     summary: '使該格移動消耗降為 0.5；串聯都市後可增加每季商業與貿易收入。',
   },
+  demolish_road: {
+    action: 'demolish_road',
+    label: '拆除街道',
+    goldCost: 20,
+    foodCost: 10,
+    apCost: 1,
+    allowedTerrains: ['plains', 'steppe', 'forest', 'desert', 'hills', 'tundra'],
+    summary: '拆除該格街道，恢復原始地形移動消耗；可用於重整路網或切斷敵軍通道。',
+  },
   farm: {
     action: 'farm',
     label: '開墾農田',
@@ -300,7 +309,7 @@ export const UNIT_COSTS = {
     food: 100,
     maxAp: 4,
     strength: 30,
-    description: '可於大地圖修築街道、開墾農田牧場、建村設市與築造新都市。',
+    description: '可於大地圖修築／拆除街道、開墾農田牧場、建村設市與築造新都市。',
   },
   scout: {
     label: '輕騎巡邏隊',
