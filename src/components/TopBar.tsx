@@ -1,0 +1,109 @@
+import React from 'react';
+import {
+  BookOpen,
+  Coins,
+  FastForward,
+  FolderOpen,
+  Home,
+  MapPin,
+  Save,
+  Users,
+  Wheat,
+} from 'lucide-react';
+import { CULTURES, SEASON_LABELS } from '../data/cultures';
+import { getFactionSummary } from '../engine/gameEngine';
+import type { GameState } from '../types/game';
+
+interface TopBarProps {
+  state: GameState;
+  onEndTurn: () => void;
+  onOpenSaveLoad: () => void;
+  onOpenHelp: () => void;
+  onReturnTitle: () => void;
+  onQuickSave: () => void;
+}
+
+export const TopBar: React.FC<TopBarProps> = ({
+  state,
+  onEndTurn,
+  onOpenSaveLoad,
+  onOpenHelp,
+  onReturnTitle,
+  onQuickSave,
+}) => {
+  const faction = state.factions[state.playerFactionId];
+  const summary = getFactionSummary(state, state.playerFactionId);
+  const culture = faction ? CULTURES[faction.culture] : null;
+
+  return (
+    <header className="top-bar">
+      <div className="top-left">
+        <div className="season-badge">
+          <span>
+            {state.year} 年 {SEASON_LABELS[state.season]}
+          </span>
+          <span style={{ fontSize: 11, color: '#bba98b', fontWeight: 400 }}>
+            第 {state.turn} 季
+          </span>
+        </div>
+
+        {faction && (
+          <div className="faction-banner">
+            <span
+              className="faction-dot"
+              style={{ backgroundColor: faction.color, width: 10, height: 10 }}
+            />
+            <strong>{faction.name}</strong>
+            <span style={{ color: '#bba98b', fontSize: 12 }}>
+              {faction.rulerName} · {culture?.shortName}
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div className="top-center">
+        <div className="stat-chip" title="國庫金錢（每季預估淨收入）">
+          <Coins size={15} color="#e5b95c" />
+          <strong>{faction?.gold.toLocaleString() ?? 0}</strong>
+          <span className="delta">+{summary.goldIncome}</span>
+        </div>
+
+        <div className="stat-chip" title="國庫糧草（每季預估收入）">
+          <Wheat size={15} color="#9cd177" />
+          <strong>{faction?.food.toLocaleString() ?? 0}</strong>
+          <span className="delta">+{summary.foodIncome}</span>
+        </div>
+
+        <div className="stat-chip" title="支配都市與領土總人口">
+          <MapPin size={14} color="#f0c067" />
+          <span>{summary.cityCount} 城</span>
+          <span style={{ color: '#755b39' }}>|</span>
+          <Users size={14} color="#a9c6e8" />
+          <span>{summary.totalPopulation.toLocaleString()}</span>
+        </div>
+      </div>
+
+      <div className="top-right">
+        <button type="button" className="btn btn-sm" onClick={onQuickSave} title="快速存檔至自動槽">
+          <Save size={14} />
+          快存
+        </button>
+        <button type="button" className="btn btn-sm" onClick={onOpenSaveLoad}>
+          <FolderOpen size={14} />
+          存讀檔
+        </button>
+        <button type="button" className="btn btn-sm" onClick={onOpenHelp}>
+          <BookOpen size={14} />
+          說明
+        </button>
+        <button type="button" className="btn btn-sm" onClick={onReturnTitle} title="回到主選單">
+          <Home size={14} />
+        </button>
+        <button type="button" className="btn btn-primary" onClick={onEndTurn}>
+          <FastForward size={15} />
+          進入下一季
+        </button>
+      </div>
+    </header>
+  );
+};
