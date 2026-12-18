@@ -748,6 +748,110 @@ function connectStarterRoad(
   }
 }
 
+export interface RiverDef {
+  id: string;
+  name: string;
+  points: Array<{ col: number; row: number }>;
+}
+
+export const EURASIA_RIVERS: RiverDef[] = [
+  {
+    id: 'yellow_river',
+    name: '黃河',
+    points: [
+      { col: 67, row: 20 },
+      { col: 71, row: 20 },
+      { col: 75, row: 20 },
+      { col: 79, row: 22 },
+      { col: 84, row: 21 },
+    ],
+  },
+  {
+    id: 'yangtze',
+    name: '長江',
+    points: [
+      { col: 69, row: 28 },
+      { col: 71, row: 29 },
+      { col: 75, row: 29 },
+      { col: 78, row: 28 },
+      { col: 83, row: 28 },
+      { col: 87, row: 28 },
+    ],
+  },
+  {
+    id: 'onon_kerulen',
+    name: '斡難－克魯倫河',
+    points: [
+      { col: 68, row: 12 },
+      { col: 72, row: 12 },
+      { col: 77, row: 12 },
+      { col: 82, row: 11 },
+    ],
+  },
+  {
+    id: 'tigris_euphrates',
+    name: '兩河流域',
+    points: [
+      { col: 36, row: 25 },
+      { col: 38, row: 27 },
+      { col: 39, row: 29 },
+      { col: 42, row: 32 },
+      { col: 43, row: 33 },
+    ],
+  },
+  {
+    id: 'nile',
+    name: '尼羅河',
+    points: [
+      { col: 29, row: 41 },
+      { col: 29, row: 37 },
+      { col: 29, row: 34 },
+      { col: 29, row: 32 },
+      { col: 29, row: 30 },
+    ],
+  },
+  {
+    id: 'danube',
+    name: '多瑙河',
+    points: [
+      { col: 19, row: 16 },
+      { col: 23, row: 17 },
+      { col: 26, row: 19 },
+      { col: 29, row: 20 },
+      { col: 31, row: 21 },
+    ],
+  },
+  {
+    id: 'dnieper',
+    name: '第聶伯河',
+    points: [
+      { col: 30, row: 10 },
+      { col: 31, row: 14 },
+      { col: 33, row: 18 },
+      { col: 34, row: 20 },
+    ],
+  },
+  {
+    id: 'volga',
+    name: '伏爾加河',
+    points: [
+      { col: 42, row: 11 },
+      { col: 43, row: 15 },
+      { col: 44, row: 18 },
+    ],
+  },
+  {
+    id: 'ganges',
+    name: '恆河',
+    points: [
+      { col: 56, row: 31 },
+      { col: 59, row: 33 },
+      { col: 62, row: 35 },
+      { col: 64, row: 37 },
+    ],
+  },
+];
+
 export function buildEurasiaWorld(playerFactionId: string): {
   tiles: Record<string, HexTile>;
   factions: Record<string, Faction>;
@@ -770,7 +874,26 @@ export function buildEurasiaWorld(playerFactionId: string): {
         improvement: 'none',
         ownerFactionId: null,
         cityId: null,
+        hasRiver: false,
       };
+    }
+  }
+
+  // Mark tiles along Eurasian major river courses
+  for (const river of EURASIA_RIVERS) {
+    for (let i = 0; i < river.points.length - 1; i++) {
+      const a = river.points[i];
+      const b = river.points[i + 1];
+      const steps = Math.max(Math.abs(b.col - a.col), Math.abs(b.row - a.row), 1) * 2;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const c = Math.round(a.col + (b.col - a.col) * t);
+        const r = Math.round(a.row + (b.row - a.row) * t);
+        const tile = tiles[hexKey(c, r)];
+        if (tile && tile.terrain !== 'ocean' && tile.terrain !== 'mountain') {
+          tile.hasRiver = true;
+        }
+      }
     }
   }
 

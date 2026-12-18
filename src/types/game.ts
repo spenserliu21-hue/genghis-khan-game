@@ -126,6 +126,16 @@ export interface HexTile {
   cityId: string | null;
   specialty?: string;
   resourceSpecialtyId?: SpecialtyId;
+  hasRiver?: boolean;
+}
+
+export interface MapFloatingEffect {
+  id: string;
+  col: number;
+  row: number;
+  text: string;
+  color: string;
+  createdAt: number;
 }
 
 export interface City {

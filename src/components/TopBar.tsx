@@ -9,14 +9,19 @@ import {
   Save,
   Sparkles,
   Users,
+  Volume2,
+  VolumeX,
   Wheat,
 } from 'lucide-react';
+import { RULER_PORTRAITS } from '../data/assets';
 import { CULTURES, SEASON_LABELS } from '../data/cultures';
 import { getFactionSummary } from '../engine/gameEngine';
 import type { GameState } from '../types/game';
 
 interface TopBarProps {
   state: GameState;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
   onEndTurn: () => void;
   onOpenCultureTrade: () => void;
   onOpenSaveLoad: () => void;
@@ -27,6 +32,8 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({
   state,
+  soundEnabled,
+  onToggleSound,
   onEndTurn,
   onOpenCultureTrade,
   onOpenSaveLoad,
@@ -37,6 +44,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const faction = state.factions[state.playerFactionId];
   const summary = getFactionSummary(state, state.playerFactionId);
   const culture = faction ? CULTURES[faction.culture] : null;
+  const portraitSrc = faction ? RULER_PORTRAITS[faction.id] : undefined;
 
   return (
     <header className="top-bar">
@@ -52,6 +60,16 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {faction && (
           <div className="faction-banner">
+            {portraitSrc && (
+              <img
+                className="ruler-avatar"
+                src={portraitSrc}
+                alt={faction.rulerName}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+              />
+            )}
             <span
               className="faction-dot"
               style={{ backgroundColor: faction.color, width: 10, height: 10 }}
@@ -90,6 +108,14 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button type="button" className="btn btn-sm" onClick={onOpenCultureTrade}>
           <Sparkles size={14} color="#f0c067" />
           文化與商隊 ({summary.caravanCount})
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={onToggleSound}
+          title={soundEnabled ? '關閉遊戲音效' : '開啟遊戲音效'}
+        >
+          {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
         </button>
         <button type="button" className="btn btn-sm" onClick={onQuickSave} title="快速存檔至自動槽">
           <Save size={14} />

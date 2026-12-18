@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { CITY_BANNERS, RULER_PORTRAITS } from '../../data/assets';
 import { TERRAINS } from '../../data/cultures';
-import { FACTION_SEEDS, MAP_COLS, MAP_ROWS } from '../../data/eurasiaMap';
+import { EURASIA_RIVERS, FACTION_SEEDS, MAP_COLS, MAP_ROWS } from '../../data/eurasiaMap';
 import { SPECIALTIES } from '../../data/trade';
 import {
   findBestPath,
@@ -522,5 +523,47 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     // Advancing turn updates seasonal market
     const nextTurnState = endTurn(dispAlt.state);
     expect(nextTurnState.market.trends).toHaveLength(2);
+  });
+
+  it('marks Eurasian rivers with irrigation food bonuses and provides art assets for all cultures & factions', () => {
+    const state = createInitialGameState('song');
+    expect(EURASIA_RIVERS.length).toBeGreaterThanOrEqual(8);
+
+    const riverTiles = Object.values(state.tiles).filter((t) => t.hasRiver);
+    expect(riverTiles.length).toBeGreaterThan(30);
+
+    // Compare farm food bonus on a river tile vs non-river tile near a city
+    const xiangyang = state.cities.xiangyang;
+    const neighborRiver = getNeighbors(xiangyang.col, xiangyang.row, MAP_COLS, MAP_ROWS).find((n) => {
+      const t = state.tiles[hexKey(n.col, n.row)];
+      return t && t.hasRiver && !t.cityId;
+    });
+    expect(neighborRiver).toBeDefined();
+
+    const riverKey = hexKey(neighborRiver!.col, neighborRiver!.row);
+    const withRiverFarm = {
+      ...state,
+      tiles: {
+        ...state.tiles,
+        [riverKey]: { ...state.tiles[riverKey], improvement: 'farm' as const, hasRiver: true },
+      },
+    };
+    const withoutRiverFarm = {
+      ...state,
+      tiles: {
+        ...state.tiles,
+        [riverKey]: { ...state.tiles[riverKey], improvement: 'farm' as const, hasRiver: false },
+      },
+    };
+
+    const previewRiver = calculateCityPreview(withRiverFarm, xiangyang.id);
+    const previewDry = calculateCityPreview(withoutRiverFarm, xiangyang.id);
+    expect(previewRiver.farmBonus).toBe(previewDry.farmBonus + 15);
+
+    // Artwork paths exist for all 4 cultures and all 6 factions
+    expect(Object.keys(CITY_BANNERS)).toHaveLength(4);
+    for (const f of FACTION_SEEDS) {
+      expect(RULER_PORTRAITS[f.id]).toBeTruthy();
+    }
   });
 });

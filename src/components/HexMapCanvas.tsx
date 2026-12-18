@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Compass, Gem, Minus, Plus, Route } from 'lucide-react';
+import { Compass, Gem, Grid3X3, Minus, Plus, Route } from 'lucide-react';
 import { CULTURES, IMPROVEMENT_LABELS, TERRAINS, UNIT_COSTS } from '../data/cultures';
+import { EURASIA_RIVERS } from '../data/eurasiaMap';
 import { SPECIALTIES } from '../data/trade';
 import type {
   Caravan,
@@ -8,6 +9,7 @@ import type {
   CultureId,
   GameState,
   HexTile,
+  MapFloatingEffect,
   Season,
   TerrainType,
   Unit,
@@ -23,9 +25,21 @@ import {
 
 interface HexMapCanvasProps {
   state: GameState;
+  effects: MapFloatingEffect[];
   focusTarget: { col: number; row: number; nonce: number } | null;
   onSelectHex: (col: number, row: number) => void;
   onMoveUnit: (unitId: string, col: number, row: number) => void;
+}
+
+interface TweenEntry {
+  col: number;
+  row: number;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  startTime: number;
+  duration: number;
 }
 
 const HEX_SIZE = 34;
@@ -35,6 +49,27 @@ function tileHash(col: number, row: number): number {
   let n = col * 374761393 + row * 668265263;
   n = (n ^ (n >> 13)) * 1274126177;
   return ((n ^ (n >> 16)) >>> 0) / 4294967295;
+}
+
+function createParchmentPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
+  const tile = document.createElement('canvas');
+  tile.width = 128;
+  tile.height = 128;
+  const tctx = tile.getContext('2d');
+  if (!tctx) return null;
+
+  const img = tctx.createImageData(128, 128);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const idx = i / 4;
+    const n = tileHash(idx % 128, Math.floor(idx / 128));
+    const v = 210 + Math.round((n - 0.5) * 44);
+    img.data[i] = v;
+    img.data[i + 1] = v - 14;
+    img.data[i + 2] = v - 36;
+    img.data[i + 3] = 255;
+  }
+  tctx.putImageData(img, 0, 0);
+  return ctx.createPattern(tile, 'repeat');
 }
 
 function getHexVertices(cx: number, cy: number, radius: number): Array<{ x: number; y: number }> {
@@ -115,7 +150,6 @@ function drawTerrainDecor(
       break;
     }
     case 'mountain': {
-      // Shaded twin peaks with ridgeline and snow caps
       ctx.fillStyle = '#655a4e';
       ctx.beginPath();
       ctx.moveTo(cx - r * 0.48, cy + r * 0.3);
@@ -172,8 +206,7 @@ function drawTerrainDecor(
     case 'forest': {
       const treeFill =
         season === 'autumn' ? '#8c6931' : season === 'winter' && row < 20 ? '#5c7566' : '#436534';
-      const highlightFill =
-        season === 'autumn' ? '#b8883b' : '#577c45';
+      const highlightFill = season === 'autumn' ? '#b8883b' : '#577c45';
       const trees = [
         [-9, 4],
         [7, 6],
@@ -247,9 +280,54 @@ function drawTerrainDecor(
   ctx.restore();
 }
 
+function drawEurasiaRivers(ctx: CanvasRenderingContext2D, now: number) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (const river of EURASIA_RIVERS) {
+    if (river.points.length < 2) continue;
+    const pts = river.points.map((p) => hexToPixel(p.col, p.row, HEX_SIZE));
+
+    const traceSmoothCurve = () => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const mx = (pts[i].x + pts[i + 1].x) / 2;
+        const my = (pts[i].y + pts[i + 1].y) / 2;
+        ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(last.x, last.y);
+    };
+
+    // Fertile riverbank glow
+    traceSmoothCurve();
+    ctx.strokeStyle = 'rgba(109, 152, 82, 0.38)';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+
+    // River water body
+    traceSmoothCurve();
+    ctx.strokeStyle = '#487d99';
+    ctx.lineWidth = 3.8;
+    ctx.stroke();
+
+    // Animated flowing current shimmer
+    traceSmoothCurve();
+    ctx.strokeStyle = 'rgba(198, 234, 248, 0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([8, 10]);
+    ctx.lineDashOffset = -(now * 0.018);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
 function drawCompassRose(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
   ctx.save();
-  ctx.globalAlpha = 0.5;
+  ctx.globalAlpha = 0.55;
   ctx.strokeStyle = '#efe0bb';
   ctx.fillStyle = '#efe0bb';
   ctx.lineWidth = 1.3;
@@ -299,7 +377,6 @@ function drawImprovementSprite(
   if (tile.improvement === 'none' || tile.cityId) return;
   ctx.save();
 
-  // Ground shadow base
   ctx.fillStyle = 'rgba(26, 19, 12, 0.35)';
   ctx.beginPath();
   ctx.ellipse(cx, cy + 7, 13, 6, 0, 0, Math.PI * 2);
@@ -307,7 +384,6 @@ function drawImprovementSprite(
 
   switch (tile.improvement) {
     case 'farm': {
-      // Golden terraced wheat strips + tiny barn
       ctx.fillStyle = '#d9b44a';
       ctx.fillRect(cx - 12, cy - 2, 16, 10);
       ctx.strokeStyle = '#8b6820';
@@ -330,7 +406,6 @@ function drawImprovementSprite(
       break;
     }
     case 'pasture': {
-      // Wooden fence corral + grazing horses
       ctx.strokeStyle = '#6f4b27';
       ctx.lineWidth = 1.6;
       ctx.strokeRect(cx - 12, cy - 5, 24, 13);
@@ -343,7 +418,6 @@ function drawImprovementSprite(
       break;
     }
     case 'village': {
-      // Cozy pitched-roof cottages
       const houses = [
         [-8, 1],
         [4, 2],
@@ -363,7 +437,6 @@ function drawImprovementSprite(
       break;
     }
     case 'market': {
-      // Merchant awnings
       ctx.fillStyle = '#f0e2c4';
       ctx.fillRect(cx - 11, cy - 2, 22, 9);
       ctx.fillStyle = '#c44233';
@@ -380,7 +453,6 @@ function drawImprovementSprite(
       break;
     }
     case 'academy': {
-      // Classical scholar pavilion / library
       ctx.fillStyle = '#e7ddc7';
       ctx.fillRect(cx - 10, cy - 3, 20, 10);
       ctx.fillStyle = '#5f4b82';
@@ -397,7 +469,6 @@ function drawImprovementSprite(
       break;
     }
     case 'caravanserai': {
-      // Golden arched silk-road inn
       ctx.fillStyle = '#d9b578';
       ctx.fillRect(cx - 12, cy - 4, 24, 11);
       ctx.fillStyle = '#e8b343';
@@ -414,7 +485,6 @@ function drawImprovementSprite(
       break;
     }
     case 'irrigation_canal': {
-      // Shimmering turquoise aqueduct & stone arch
       ctx.fillStyle = '#4cbbe0';
       ctx.beginPath();
       ctx.roundRect(cx - 13, cy - 4, 26, 9, 3);
@@ -430,7 +500,6 @@ function drawImprovementSprite(
       break;
     }
     case 'horse_breeding': {
-      // Grand royal paddock + scarlet pennant
       ctx.strokeStyle = '#f2c15a';
       ctx.lineWidth = 1.6;
       ctx.fillStyle = 'rgba(40, 82, 49, 0.78)';
@@ -445,7 +514,6 @@ function drawImprovementSprite(
       break;
     }
     case 'citadel': {
-      // Twin-towered stone fortress
       ctx.fillStyle = '#b4bcc2';
       ctx.strokeStyle = '#2d353b';
       ctx.lineWidth = 1.2;
@@ -528,13 +596,11 @@ function drawCitySprite(
   ctx.save();
 
   const radius = 14 + Math.min(3, city.scale - 1);
-  // Drop shadow
   ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
   ctx.beginPath();
   ctx.arc(cx + 1.5, cy, radius + 1.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // Outer stone/palisade ring
   ctx.fillStyle = '#241b13';
   ctx.strokeStyle = factionColor;
   ctx.lineWidth = 2.8;
@@ -589,7 +655,6 @@ function drawCitySprite(
   };
   drawCultureIcon(city.culture);
 
-  // City Nameplate
   const spec = SPECIALTIES[city.specialtyId];
   const label =
     zoom >= 1.05 && spec
@@ -626,21 +691,22 @@ function drawUnitToken(
   cx: number,
   cy: number,
   isSelected: boolean,
-  hasCityHere: boolean
+  hasCityHere: boolean,
+  now: number
 ) {
   ctx.save();
   const ux = hasCityHere ? cx + 16 : cx;
   const uy = hasCityHere ? cy - 14 : cy - 1;
 
   if (isSelected) {
+    const pulse = 1 + Math.sin(now * 0.006) * 1.8;
     ctx.strokeStyle = '#ffe17d';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(ux, uy, 14.5, 0, Math.PI * 2);
+    ctx.arc(ux, uy, 14 + pulse, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // Heraldic shield token
   ctx.fillStyle = factionColor;
   ctx.strokeStyle = '#1b140d';
   ctx.lineWidth = 2;
@@ -660,7 +726,6 @@ function drawUnitToken(
   ctx.textBaseline = 'middle';
   ctx.fillText(UNIT_COSTS[unit.type]?.shortGlyph ?? '兵', ux, uy - 1);
 
-  // AP bar underneath
   const ratio = Math.max(0, Math.min(1, unit.ap / Math.max(1, unit.maxAp)));
   ctx.fillStyle = 'rgba(0,0,0,0.75)';
   ctx.fillRect(ux - 9, uy + 13, 18, 3.2);
@@ -716,6 +781,7 @@ function drawCaravanToken(
 
 export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
   state,
+  effects,
   focusTarget,
   onSelectHex,
   onMoveUnit,
@@ -724,12 +790,14 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const minimapBaseRef = useRef<HTMLCanvasElement | null>(null);
+  const parchmentPatternRef = useRef<CanvasPattern | null>(null);
 
   const [size, setSize] = useState({ width: 900, height: 600 });
   const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 0.9 });
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [showTradeRoutes, setShowTradeRoutes] = useState(true);
   const [showResources, setShowResources] = useState(true);
+  const [showGrid, setShowGrid] = useState(true);
 
   const dragRef = useRef<{
     active: boolean;
@@ -739,6 +807,81 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     camX: number;
     camY: number;
   }>({ active: false, moved: false, startX: 0, startY: 0, camX: 0, camY: 0 });
+
+  // Tween registry for smooth unit/caravan movement
+  const tweenMapRef = useRef<Map<string, TweenEntry>>(new Map());
+
+  // Refs synced for 60fps requestAnimationFrame loop
+  const stateRef = useRef(state);
+  const effectsRef = useRef(effects);
+  const cameraRef = useRef(camera);
+  const sizeRef = useRef(size);
+  const hoveredKeyRef = useRef(hoveredKey);
+  const togglesRef = useRef({ showTradeRoutes, showResources, showGrid });
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+  useEffect(() => {
+    effectsRef.current = effects;
+  }, [effects]);
+  useEffect(() => {
+    cameraRef.current = camera;
+  }, [camera]);
+  useEffect(() => {
+    sizeRef.current = size;
+  }, [size]);
+  useEffect(() => {
+    hoveredKeyRef.current = hoveredKey;
+  }, [hoveredKey]);
+  useEffect(() => {
+    togglesRef.current = { showTradeRoutes, showResources, showGrid };
+  }, [showTradeRoutes, showResources, showGrid]);
+
+  // Detect unit & caravan coordinate changes for smooth tweening
+  useEffect(() => {
+    const now = performance.now();
+    const map = tweenMapRef.current;
+
+    const trackEntity = (id: string, col: number, row: number) => {
+      const targetPx = hexToPixel(col, row, HEX_SIZE);
+      const prev = map.get(id);
+      if (!prev) {
+        map.set(id, {
+          col,
+          row,
+          fromX: targetPx.x,
+          fromY: targetPx.y,
+          toX: targetPx.x,
+          toY: targetPx.y,
+          startTime: now,
+          duration: 0,
+        });
+      } else if (prev.col !== col || prev.row !== row) {
+        const elapsed = prev.duration > 0 ? Math.min(1, (now - prev.startTime) / prev.duration) : 1;
+        const ease = 1 - Math.pow(1 - elapsed, 3);
+        const curX = prev.fromX + (prev.toX - prev.fromX) * ease;
+        const curY = prev.fromY + (prev.toY - prev.fromY) * ease;
+        map.set(id, {
+          col,
+          row,
+          fromX: curX,
+          fromY: curY,
+          toX: targetPx.x,
+          toY: targetPx.y,
+          startTime: now,
+          duration: 340,
+        });
+      }
+    };
+
+    for (const u of Object.values(state.units)) {
+      trackEntity(`u_${u.id}`, u.col, u.row);
+    }
+    for (const c of Object.values(state.caravans)) {
+      trackEntity(`c_${c.id}`, c.col, c.row);
+    }
+  }, [state.units, state.caravans]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -817,350 +960,471 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     return reconstructPath(reachable, hoveredKey);
   }, [reachable, hoveredKey]);
 
-  // Main Canvas Render
+  const reachableRef = useRef(reachable);
+  const hoveredPathRef = useRef(hoveredPath);
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.max(1, Math.floor(size.width * dpr));
-    canvas.height = Math.max(1, Math.floor(size.height * dpr));
+    reachableRef.current = reachable;
+  }, [reachable]);
+  useEffect(() => {
+    hoveredPathRef.current = hoveredPath;
+  }, [hoveredPath]);
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  // 60fps Canvas Render Loop
+  useEffect(() => {
+    let rafId = 0;
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    // Antique sea background
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, size.height);
-    bgGrad.addColorStop(0, '#5f7d8d');
-    bgGrad.addColorStop(1, '#4c6775');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, size.width, size.height);
-
-    ctx.save();
-    ctx.translate(camera.x, camera.y);
-    ctx.scale(camera.zoom, camera.zoom);
-
-    const wx0 = -camera.x / camera.zoom;
-    const wy0 = -camera.y / camera.zoom;
-    const wx1 = (size.width - camera.x) / camera.zoom;
-    const wy1 = (size.height - camera.y) / camera.zoom;
-
-    const minRow = Math.max(0, Math.floor(wy0 / (HEX_SIZE * 1.5)) - 2);
-    const maxRow = Math.min(state.mapRows - 1, Math.ceil(wy1 / (HEX_SIZE * 1.5)) + 2);
-    const minCol = Math.max(0, Math.floor(wx0 / (HEX_SIZE * SQRT3)) - 2);
-    const maxCol = Math.min(state.mapCols - 1, Math.ceil(wx1 / (HEX_SIZE * SQRT3)) + 2);
-    const showMicroDecor = camera.zoom >= 0.5;
-
-    // 0. Vintage cartographic lat/long grid lines
-    ctx.save();
-    ctx.strokeStyle = 'rgba(235, 224, 195, 0.08)';
-    ctx.lineWidth = 1;
-    for (let r = 0; r < state.mapRows; r += 8) {
-      const y = r * HEX_SIZE * 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(state.mapCols * HEX_SIZE * SQRT3, y);
-      ctx.stroke();
-    }
-    for (let c = 0; c < state.mapCols; c += 10) {
-      const x = c * HEX_SIZE * SQRT3;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, state.mapRows * HEX_SIZE * 1.5);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // 1. Hex fills, territory tints, shoreline glow, terrain decor
-    for (let row = minRow; row <= maxRow; row++) {
-      for (let col = minCol; col <= maxCol; col++) {
-        const key = hexKey(col, row);
-        const tile = state.tiles[key];
-        if (!tile) continue;
-        const { x, y } = hexToPixel(col, row, HEX_SIZE);
-
-        drawHexPath(ctx, x, y, HEX_SIZE);
-        ctx.fillStyle = getSeasonalFill(tile.terrain, state.season, col, row);
-        ctx.fill();
-
-        // Shallow shoreline tint on ocean hexes adjacent to land
-        if (tile.terrain === 'ocean') {
-          const touchesLand = getNeighbors(col, row, state.mapCols, state.mapRows).some((n) => {
-            const nt = state.tiles[hexKey(n.col, n.row)];
-            return nt && nt.terrain !== 'ocean';
-          });
-          if (touchesLand) {
-            ctx.fillStyle = 'rgba(138, 191, 206, 0.28)';
-            ctx.fill();
-          }
-        }
-
-        // Faction territory subtle tint
-        if (tile.ownerFactionId && tile.terrain !== 'ocean') {
-          const faction = state.factions[tile.ownerFactionId];
-          if (faction) {
-            ctx.fillStyle = `${faction.color}36`;
-            ctx.fill();
-          }
-        }
-
-        // Subtle grid stroke
-        ctx.strokeStyle =
-          tile.terrain === 'ocean' ? 'rgba(65, 92, 107, 0.35)' : 'rgba(72, 58, 40, 0.28)';
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
-
-        // Reachable highlight
-        if (
-          reachable?.has(key) &&
-          !(selectedUnit && selectedUnit.col === col && selectedUnit.row === row)
-        ) {
-          drawHexPath(ctx, x, y, HEX_SIZE - 2);
-          ctx.fillStyle = 'rgba(247, 219, 120, 0.26)';
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(255, 226, 130, 0.85)';
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
-        }
-
-        if (showMicroDecor) {
-          drawTerrainDecor(ctx, tile.terrain, state.season, x, y, HEX_SIZE, col, row);
-        }
+    const getTweenedPixel = (key: string, col: number, row: number, now: number) => {
+      const entry = tweenMapRef.current.get(key);
+      if (!entry || entry.duration <= 0) {
+        return hexToPixel(col, row, HEX_SIZE);
       }
-    }
+      const t = Math.min(1, (now - entry.startTime) / entry.duration);
+      const ease = 1 - Math.pow(1 - t, 3);
+      return {
+        x: entry.fromX + (entry.toX - entry.fromX) * ease,
+        y: entry.fromY + (entry.toY - entry.fromY) * ease,
+      };
+    };
 
-    // 2. Outer-frontier territory borders (only stroke edges facing different owner)
-    // Edge i (0..5) of pointy-top odd-r hex corresponds to specific neighbor offset
-    const oddEdgeNeighbors: Array<[number, number]> = [
-      [1, 0],   // edge 0: -30°..30° (East)
-      [1, 1],   // edge 1: 30°..90° (SE)
-      [0, 1],   // edge 2: 90°..150° (SW)
-      [-1, 0],  // edge 3: 150°..210° (West)
-      [0, -1],  // edge 4: 210°..270° (NW)
-      [1, -1],  // edge 5: 270°..330° (NE)
-    ];
-    const evenEdgeNeighbors: Array<[number, number]> = [
-      [1, 0],   // East
-      [0, 1],   // SE
-      [-1, 1],  // SW
-      [-1, 0],  // West
-      [-1, -1], // NW
-      [0, -1],  // NE
-    ];
+    const renderFrame = (now: number) => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const curState = stateRef.current;
+        const curCam = cameraRef.current;
+        const curSize = sizeRef.current;
+        const curHover = hoveredKeyRef.current;
+        const curReach = reachableRef.current;
+        const curPath = hoveredPathRef.current;
+        const curEffects = effectsRef.current;
+        const toggles = togglesRef.current;
 
-    ctx.save();
-    ctx.lineCap = 'round';
-    for (let row = minRow; row <= maxRow; row++) {
-      const edgeOffsets = (row & 1) === 1 ? oddEdgeNeighbors : evenEdgeNeighbors;
-      for (let col = minCol; col <= maxCol; col++) {
-        const tile = state.tiles[hexKey(col, row)];
-        if (!tile?.ownerFactionId || tile.terrain === 'ocean') continue;
-        const faction = state.factions[tile.ownerFactionId];
-        if (!faction) continue;
+        const dpr = window.devicePixelRatio || 1;
+        const targetW = Math.max(1, Math.floor(curSize.width * dpr));
+        const targetH = Math.max(1, Math.floor(curSize.height * dpr));
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
 
-        const { x, y } = hexToPixel(col, row, HEX_SIZE);
-        const verts = getHexVertices(x, y, HEX_SIZE - 1);
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          if (!parchmentPatternRef.current) {
+            parchmentPatternRef.current = createParchmentPattern(ctx);
+          }
 
-        ctx.strokeStyle = faction.color;
-        ctx.lineWidth = 2.6;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        for (let e = 0; e < 6; e++) {
-          const [dc, dr] = edgeOffsets[e];
-          const nc = col + dc;
-          const nr = row + dr;
-          const nt =
-            nc >= 0 && nc < state.mapCols && nr >= 0 && nr < state.mapRows
-              ? state.tiles[hexKey(nc, nr)]
-              : null;
-          if (!nt || nt.ownerFactionId !== tile.ownerFactionId || nt.terrain === 'ocean') {
-            const v1 = verts[e];
-            const v2 = verts[(e + 1) % 6];
+          const bgGrad = ctx.createLinearGradient(0, 0, 0, curSize.height);
+          bgGrad.addColorStop(0, '#5f7d8d');
+          bgGrad.addColorStop(1, '#4c6775');
+          ctx.fillStyle = bgGrad;
+          ctx.fillRect(0, 0, curSize.width, curSize.height);
+
+          ctx.save();
+          ctx.translate(curCam.x, curCam.y);
+          ctx.scale(curCam.zoom, curCam.zoom);
+
+          const wx0 = -curCam.x / curCam.zoom;
+          const wy0 = -curCam.y / curCam.zoom;
+          const wx1 = (curSize.width - curCam.x) / curCam.zoom;
+          const wy1 = (curSize.height - curCam.y) / curCam.zoom;
+
+          const minRow = Math.max(0, Math.floor(wy0 / (HEX_SIZE * 1.5)) - 2);
+          const maxRow = Math.min(curState.mapRows - 1, Math.ceil(wy1 / (HEX_SIZE * 1.5)) + 2);
+          const minCol = Math.max(0, Math.floor(wx0 / (HEX_SIZE * SQRT3)) - 2);
+          const maxCol = Math.min(curState.mapCols - 1, Math.ceil(wx1 / (HEX_SIZE * SQRT3)) + 2);
+          const showMicroDecor = curCam.zoom >= 0.5;
+          const selUnit = curState.selectedUnitId ? curState.units[curState.selectedUnitId] : null;
+
+          // 0. Vintage cartographic lat/long grid lines
+          ctx.save();
+          ctx.strokeStyle = 'rgba(235, 224, 195, 0.08)';
+          ctx.lineWidth = 1;
+          for (let r = 0; r < curState.mapRows; r += 8) {
+            const y = r * HEX_SIZE * 1.5;
             ctx.beginPath();
-            ctx.moveTo(v1.x, v1.y);
-            ctx.lineTo(v2.x, v2.y);
+            ctx.moveTo(0, y);
+            ctx.lineTo(curState.mapCols * HEX_SIZE * SQRT3, y);
             ctx.stroke();
           }
-        }
-      }
-    }
-    ctx.restore();
-
-    // 2b. Decorative Compass Rose in the southwestern ocean
-    const compassPos = hexToPixel(14, 44, HEX_SIZE);
-    drawCompassRose(ctx, compassPos.x, compassPos.y);
-
-    // 3. Road network connecting adjacent road/city/caravanserai tiles
-    ctx.save();
-    ctx.lineCap = 'round';
-    const isRoadLike = (t?: HexTile) =>
-      Boolean(t && (t.hasRoad || t.cityId !== null || t.improvement === 'caravanserai'));
-
-    for (let row = minRow; row <= maxRow; row++) {
-      for (let col = minCol; col <= maxCol; col++) {
-        const tile = state.tiles[hexKey(col, row)];
-        if (!isRoadLike(tile)) continue;
-        const a = hexToPixel(tile.col, tile.row, HEX_SIZE);
-        const neighbors = getNeighbors(tile.col, tile.row, state.mapCols, state.mapRows);
-        let hasAdjacentRoad = false;
-        for (const n of neighbors) {
-          const nt = state.tiles[hexKey(n.col, n.row)];
-          if (!isRoadLike(nt)) continue;
-          hasAdjacentRoad = true;
-          if (n.row > tile.row || (n.row === tile.row && n.col > tile.col)) {
-            const b = hexToPixel(n.col, n.row, HEX_SIZE);
-            ctx.strokeStyle = '#583f25';
-            ctx.lineWidth = 5.4;
+          for (let c = 0; c < curState.mapCols; c += 10) {
+            const x = c * HEX_SIZE * SQRT3;
             ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
-            ctx.stroke();
-
-            ctx.strokeStyle = '#dec493';
-            ctx.lineWidth = 2.4;
-            ctx.beginPath();
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, curState.mapRows * HEX_SIZE * 1.5);
             ctx.stroke();
           }
-        }
-        if (!hasAdjacentRoad && tile.hasRoad && !tile.cityId) {
-          ctx.fillStyle = '#dec493';
-          ctx.strokeStyle = '#583f25';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(a.x, a.y, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          ctx.restore();
+
+          // 1. Hex fills, shoreline glow, territory tint, grid, terrain decor
+          for (let row = minRow; row <= maxRow; row++) {
+            for (let col = minCol; col <= maxCol; col++) {
+              const key = hexKey(col, row);
+              const tile = curState.tiles[key];
+              if (!tile) continue;
+              const { x, y } = hexToPixel(col, row, HEX_SIZE);
+
+              drawHexPath(ctx, x, y, HEX_SIZE);
+              ctx.fillStyle = getSeasonalFill(tile.terrain, curState.season, col, row);
+              ctx.fill();
+
+              if (tile.terrain === 'ocean') {
+                const touchesLand = getNeighbors(col, row, curState.mapCols, curState.mapRows).some(
+                  (n) => {
+                    const nt = curState.tiles[hexKey(n.col, n.row)];
+                    return nt && nt.terrain !== 'ocean';
+                  }
+                );
+                if (touchesLand) {
+                  ctx.fillStyle = 'rgba(146, 198, 212, 0.3)';
+                  ctx.fill();
+                }
+              }
+
+              if (tile.ownerFactionId && tile.terrain !== 'ocean') {
+                const faction = curState.factions[tile.ownerFactionId];
+                if (faction) {
+                  ctx.fillStyle = `${faction.color}34`;
+                  ctx.fill();
+                }
+              }
+
+              if (toggles.showGrid || tile.terrain === 'ocean') {
+                ctx.strokeStyle =
+                  tile.terrain === 'ocean'
+                    ? 'rgba(65, 92, 107, 0.28)'
+                    : 'rgba(72, 58, 40, 0.16)';
+                ctx.lineWidth = 0.75;
+                ctx.stroke();
+              }
+
+              if (
+                curReach?.has(key) &&
+                !(selUnit && selUnit.col === col && selUnit.row === row)
+              ) {
+                drawHexPath(ctx, x, y, HEX_SIZE - 2);
+                ctx.fillStyle = 'rgba(247, 219, 120, 0.25)';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(255, 226, 130, 0.85)';
+                ctx.lineWidth = 1.4;
+                ctx.stroke();
+              }
+
+              if (showMicroDecor) {
+                drawTerrainDecor(ctx, tile.terrain, curState.season, x, y, HEX_SIZE, col, row);
+              }
+            }
+          }
+
+          // 1b. Eurasian Major Rivers
+          drawEurasiaRivers(ctx, now);
+
+          // 2. Outer-frontier territory borders
+          const oddEdgeNeighbors: Array<[number, number]> = [
+            [1, 0],
+            [1, 1],
+            [0, 1],
+            [-1, 0],
+            [0, -1],
+            [1, -1],
+          ];
+          const evenEdgeNeighbors: Array<[number, number]> = [
+            [1, 0],
+            [0, 1],
+            [-1, 1],
+            [-1, 0],
+            [-1, -1],
+            [0, -1],
+          ];
+
+          ctx.save();
+          ctx.lineCap = 'round';
+          for (let row = minRow; row <= maxRow; row++) {
+            const edgeOffsets = (row & 1) === 1 ? oddEdgeNeighbors : evenEdgeNeighbors;
+            for (let col = minCol; col <= maxCol; col++) {
+              const tile = curState.tiles[hexKey(col, row)];
+              if (!tile?.ownerFactionId || tile.terrain === 'ocean') continue;
+              const faction = curState.factions[tile.ownerFactionId];
+              if (!faction) continue;
+
+              const { x, y } = hexToPixel(col, row, HEX_SIZE);
+              const verts = getHexVertices(x, y, HEX_SIZE - 1);
+              ctx.strokeStyle = faction.color;
+              ctx.lineWidth = 2.6;
+
+              for (let e = 0; e < 6; e++) {
+                const [dc, dr] = edgeOffsets[e];
+                const nc = col + dc;
+                const nr = row + dr;
+                const nt =
+                  nc >= 0 && nc < curState.mapCols && nr >= 0 && nr < curState.mapRows
+                    ? curState.tiles[hexKey(nc, nr)]
+                    : null;
+                if (!nt || nt.ownerFactionId !== tile.ownerFactionId || nt.terrain === 'ocean') {
+                  const v1 = verts[e];
+                  const v2 = verts[(e + 1) % 6];
+                  ctx.beginPath();
+                  ctx.moveTo(v1.x, v1.y);
+                  ctx.lineTo(v2.x, v2.y);
+                  ctx.stroke();
+                }
+              }
+            }
+          }
+          ctx.restore();
+
+          // 2b. Decorative Compass Rose
+          const compassPos = hexToPixel(14, 44, HEX_SIZE);
+          drawCompassRose(ctx, compassPos.x, compassPos.y);
+
+          // 3. Road network
+          ctx.save();
+          ctx.lineCap = 'round';
+          const isRoadLike = (t?: HexTile) =>
+            Boolean(t && (t.hasRoad || t.cityId !== null || t.improvement === 'caravanserai'));
+
+          for (let row = minRow; row <= maxRow; row++) {
+            for (let col = minCol; col <= maxCol; col++) {
+              const tile = curState.tiles[hexKey(col, row)];
+              if (!isRoadLike(tile)) continue;
+              const a = hexToPixel(tile.col, tile.row, HEX_SIZE);
+              const neighbors = getNeighbors(tile.col, tile.row, curState.mapCols, curState.mapRows);
+              let hasAdjacentRoad = false;
+              for (const n of neighbors) {
+                const nt = curState.tiles[hexKey(n.col, n.row)];
+                if (!isRoadLike(nt)) continue;
+                hasAdjacentRoad = true;
+                if (n.row > tile.row || (n.row === tile.row && n.col > tile.col)) {
+                  const b = hexToPixel(n.col, n.row, HEX_SIZE);
+                  ctx.strokeStyle = '#583f25';
+                  ctx.lineWidth = 5.4;
+                  ctx.beginPath();
+                  ctx.moveTo(a.x, a.y);
+                  ctx.lineTo(b.x, b.y);
+                  ctx.stroke();
+
+                  ctx.strokeStyle = '#dec493';
+                  ctx.lineWidth = 2.4;
+                  ctx.beginPath();
+                  ctx.moveTo(a.x, a.y);
+                  ctx.lineTo(b.x, b.y);
+                  ctx.stroke();
+                }
+              }
+              if (!hasAdjacentRoad && tile.hasRoad && !tile.cityId) {
+                ctx.fillStyle = '#dec493';
+                ctx.strokeStyle = '#583f25';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(a.x, a.y, 4.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+              }
+            }
+          }
+          ctx.restore();
+
+          // 4. Hovered movement path preview
+          if (curPath.length > 1) {
+            ctx.save();
+            ctx.strokeStyle = '#ffe985';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([6, 4]);
+            ctx.lineDashOffset = -(now * 0.025);
+            ctx.beginPath();
+            curPath.forEach((pt, idx) => {
+              const p = hexToPixel(pt.col, pt.row, HEX_SIZE);
+              if (idx === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            });
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // 4b. Player trade route lines
+          if (toggles.showTradeRoutes) {
+            ctx.save();
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([7, 5]);
+            ctx.lineDashOffset = -(now * 0.015);
+            for (const caravan of Object.values(curState.caravans)) {
+              if (caravan.factionId !== curState.playerFactionId || caravan.path.length < 2) {
+                continue;
+              }
+              ctx.strokeStyle =
+                caravan.direction === 'outbound'
+                  ? 'rgba(247, 206, 102, 0.82)'
+                  : 'rgba(116, 224, 179, 0.82)';
+              ctx.beginPath();
+              caravan.path.forEach((pt, idx) => {
+                const p = hexToPixel(pt.col, pt.row, HEX_SIZE);
+                if (idx === 0) ctx.moveTo(p.x, p.y);
+                else ctx.lineTo(p.x, p.y);
+              });
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // 5. Improvements & wild regional resource nodes (culled)
+          for (let row = minRow; row <= maxRow; row++) {
+            for (let col = minCol; col <= maxCol; col++) {
+              const tile = curState.tiles[hexKey(col, row)];
+              if (!tile || tile.cityId) continue;
+              const { x, y } = hexToPixel(tile.col, tile.row, HEX_SIZE);
+              if (tile.improvement !== 'none') {
+                drawImprovementSprite(ctx, tile, x, y, curCam.zoom);
+              }
+              if (toggles.showResources && tile.resourceSpecialtyId) {
+                drawResourceNode(ctx, tile, x, y, curCam.zoom);
+              }
+            }
+          }
+
+          // 6. Selected hex & hovered hex outlines
+          if (curState.selectedHexKey && curState.tiles[curState.selectedHexKey]) {
+            const sel = curState.tiles[curState.selectedHexKey];
+            const { x, y } = hexToPixel(sel.col, sel.row, HEX_SIZE);
+            drawHexPath(ctx, x, y, HEX_SIZE - 1);
+            ctx.strokeStyle = '#fff5bd';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+          }
+
+          if (curHover && curHover !== curState.selectedHexKey && curState.tiles[curHover]) {
+            const hov = curState.tiles[curHover];
+            const { x, y } = hexToPixel(hov.col, hov.row, HEX_SIZE);
+            drawHexPath(ctx, x, y, HEX_SIZE - 1);
+            ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
+
+          // 7. Cities
+          for (const city of Object.values(curState.cities)) {
+            const faction = curState.factions[city.factionId];
+            const { x, y } = hexToPixel(city.col, city.row, HEX_SIZE);
+            drawCitySprite(ctx, city, faction?.color ?? '#c98a2c', x, y, curCam.zoom);
+          }
+
+          // 8. Units (with smooth movement tweening)
+          const unitsByKey = new Map<string, Unit[]>();
+          for (const unit of Object.values(curState.units)) {
+            const k = hexKey(unit.col, unit.row);
+            const arr = unitsByKey.get(k) ?? [];
+            arr.push(unit);
+            unitsByKey.set(k, arr);
+          }
+
+          for (const [key, list] of unitsByKey.entries()) {
+            const tile = curState.tiles[key];
+            const hasCityHere = Boolean(tile?.cityId);
+            list.forEach((unit, idx) => {
+              const faction = curState.factions[unit.factionId];
+              const pos = getTweenedPixel(`u_${unit.id}`, unit.col, unit.row, now);
+              drawUnitToken(
+                ctx,
+                unit,
+                faction?.color ?? '#c98a2c',
+                pos.x - idx * 14,
+                pos.y + idx * 6,
+                unit.id === curState.selectedUnitId,
+                hasCityHere,
+                now
+              );
+            });
+          }
+
+          // 9. Active caravans (with smooth movement tweening)
+          const caravansByKey = new Map<string, Caravan[]>();
+          for (const caravan of Object.values(curState.caravans)) {
+            const k = hexKey(caravan.col, caravan.row);
+            const arr = caravansByKey.get(k) ?? [];
+            arr.push(caravan);
+            caravansByKey.set(k, arr);
+          }
+          for (const list of caravansByKey.values()) {
+            list.forEach((caravan, idx) => {
+              const faction = curState.factions[caravan.factionId];
+              const pos = getTweenedPixel(`c_${caravan.id}`, caravan.col, caravan.row, now);
+              drawCaravanToken(ctx, caravan, faction?.color ?? '#c98a2c', pos.x, pos.y, idx);
+            });
+          }
+
+          // 10. Floating world-space feedback popups
+          const wallNow = Date.now();
+          for (const eff of curEffects) {
+            const age = wallNow - eff.createdAt;
+            if (age < 0 || age > 2000) continue;
+            const prog = age / 2000;
+            const pos = hexToPixel(eff.col, eff.row, HEX_SIZE);
+            const fy = pos.y - 24 - prog * 30;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, 1 - Math.pow(prog, 1.5));
+            ctx.font = 'bold 13px "Microsoft JhengHei", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = 'rgba(15, 11, 8, 0.9)';
+            ctx.fillText(eff.text, pos.x + 1, fy + 1);
+            ctx.fillStyle = eff.color;
+            ctx.fillText(eff.text, pos.x, fy);
+            ctx.restore();
+          }
+
+          ctx.restore();
+
+          // 11. Subtle parchment paper texture overlay
+          if (parchmentPatternRef.current) {
+            ctx.save();
+            ctx.globalAlpha = 0.085;
+            ctx.globalCompositeOperation = 'multiply';
+            ctx.fillStyle = parchmentPatternRef.current;
+            ctx.fillRect(0, 0, curSize.width, curSize.height);
+            ctx.restore();
+          }
+
+          // 12. Winter gentle snowfall overlay
+          if (curState.season === 'winter') {
+            ctx.save();
+            ctx.fillStyle = 'rgba(246, 250, 255, 0.55)';
+            for (let i = 0; i < 36; i++) {
+              const sx =
+                ((i * 173 + now * 0.025 * (0.6 + (i % 3) * 0.3)) %
+                  (curSize.width + 20)) -
+                10;
+              const sy =
+                ((i * 97 + now * 0.045 * (0.7 + (i % 4) * 0.2)) %
+                  (curSize.height + 20)) -
+                10;
+              ctx.beginPath();
+              ctx.arc(sx, sy, 1.2 + (i % 3) * 0.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+
+          // 13. Antique edge vignette
+          const vig = ctx.createRadialGradient(
+            curSize.width / 2,
+            curSize.height / 2,
+            Math.min(curSize.width, curSize.height) * 0.35,
+            curSize.width / 2,
+            curSize.height / 2,
+            Math.max(curSize.width, curSize.height) * 0.72
+          );
+          vig.addColorStop(0, 'rgba(0,0,0,0)');
+          vig.addColorStop(1, 'rgba(18, 12, 7, 0.36)');
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, curSize.width, curSize.height);
         }
       }
-    }
-    ctx.restore();
 
-    // 4. Hovered movement path preview
-    if (hoveredPath.length > 1) {
-      ctx.save();
-      ctx.strokeStyle = '#ffe985';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      hoveredPath.forEach((pt, idx) => {
-        const p = hexToPixel(pt.col, pt.row, HEX_SIZE);
-        if (idx === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      });
-      ctx.stroke();
-      ctx.restore();
-    }
+      rafId = requestAnimationFrame(renderFrame);
+    };
 
-    // 4b. Player trade route lines
-    if (showTradeRoutes) {
-      ctx.save();
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([7, 5]);
-      for (const caravan of Object.values(state.caravans)) {
-        if (caravan.factionId !== state.playerFactionId || caravan.path.length < 2) continue;
-        ctx.strokeStyle =
-          caravan.direction === 'outbound'
-            ? 'rgba(247, 206, 102, 0.82)'
-            : 'rgba(116, 224, 179, 0.82)';
-        ctx.beginPath();
-        caravan.path.forEach((pt, idx) => {
-          const p = hexToPixel(pt.col, pt.row, HEX_SIZE);
-          if (idx === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        });
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // 5. Improvements & wild regional resource nodes (culled)
-    for (let row = minRow; row <= maxRow; row++) {
-      for (let col = minCol; col <= maxCol; col++) {
-        const tile = state.tiles[hexKey(col, row)];
-        if (!tile || tile.cityId) continue;
-        const { x, y } = hexToPixel(tile.col, tile.row, HEX_SIZE);
-        if (tile.improvement !== 'none') {
-          drawImprovementSprite(ctx, tile, x, y, camera.zoom);
-        }
-        if (showResources && tile.resourceSpecialtyId) {
-          drawResourceNode(ctx, tile, x, y, camera.zoom);
-        }
-      }
-    }
-
-    // 6. Selected hex & hovered hex outlines
-    if (state.selectedHexKey && state.tiles[state.selectedHexKey]) {
-      const sel = state.tiles[state.selectedHexKey];
-      const { x, y } = hexToPixel(sel.col, sel.row, HEX_SIZE);
-      drawHexPath(ctx, x, y, HEX_SIZE - 1);
-      ctx.strokeStyle = '#fff5bd';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-
-    if (hoveredKey && hoveredKey !== state.selectedHexKey && state.tiles[hoveredKey]) {
-      const hov = state.tiles[hoveredKey];
-      const { x, y } = hexToPixel(hov.col, hov.row, HEX_SIZE);
-      drawHexPath(ctx, x, y, HEX_SIZE - 1);
-      ctx.strokeStyle = 'rgba(255,255,255,0.52)';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-    }
-
-    // 7. Cities
-    for (const city of Object.values(state.cities)) {
-      const faction = state.factions[city.factionId];
-      const { x, y } = hexToPixel(city.col, city.row, HEX_SIZE);
-      drawCitySprite(ctx, city, faction?.color ?? '#c98a2c', x, y, camera.zoom);
-    }
-
-    // 8. Units
-    const unitsByKey = new Map<string, Unit[]>();
-    for (const unit of Object.values(state.units)) {
-      const k = hexKey(unit.col, unit.row);
-      const arr = unitsByKey.get(k) ?? [];
-      arr.push(unit);
-      unitsByKey.set(k, arr);
-    }
-
-    for (const [key, list] of unitsByKey.entries()) {
-      const tile = state.tiles[key];
-      const hasCityHere = Boolean(tile?.cityId);
-      list.forEach((unit, idx) => {
-        const faction = state.factions[unit.factionId];
-        const { x, y } = hexToPixel(unit.col, unit.row, HEX_SIZE);
-        drawUnitToken(
-          ctx,
-          unit,
-          faction?.color ?? '#c98a2c',
-          x - idx * 14,
-          y + idx * 6,
-          unit.id === state.selectedUnitId,
-          hasCityHere
-        );
-      });
-    }
-
-    // 9. Active caravans
-    const caravansByKey = new Map<string, Caravan[]>();
-    for (const caravan of Object.values(state.caravans)) {
-      const k = hexKey(caravan.col, caravan.row);
-      const arr = caravansByKey.get(k) ?? [];
-      arr.push(caravan);
-      caravansByKey.set(k, arr);
-    }
-    for (const list of caravansByKey.values()) {
-      list.forEach((caravan, idx) => {
-        const faction = state.factions[caravan.factionId];
-        const { x, y } = hexToPixel(caravan.col, caravan.row, HEX_SIZE);
-        drawCaravanToken(ctx, caravan, faction?.color ?? '#c98a2c', x, y, idx);
-      });
-    }
-
-    ctx.restore();
-  }, [state, size, camera, reachable, selectedUnit, hoveredKey, hoveredPath, showTradeRoutes, showResources]);
+    rafId = requestAnimationFrame(renderFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
 
   // Offscreen Minimap Terrain + City Cache
   useEffect(() => {
@@ -1187,7 +1451,9 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
         if (!tile) continue;
         ctx.fillStyle = tile.ownerFactionId
           ? state.factions[tile.ownerFactionId]?.color ?? TERRAINS[tile.terrain].fillColor
-          : TERRAINS[tile.terrain].fillColor;
+          : tile.hasRiver
+            ? '#4d829c'
+            : TERRAINS[tile.terrain].fillColor;
         ctx.fillRect(c * cellW, r * cellH, Math.ceil(cellW), Math.ceil(cellH));
       }
     }
@@ -1409,11 +1675,21 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
           <Gem size={14} />
           特產顯示
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${showGrid ? 'btn-primary' : ''}`}
+          onClick={() => setShowGrid((v) => !v)}
+          title="切換六角格網線（關閉可欣賞純古地圖風貌）"
+        >
+          <Grid3X3 size={14} />
+          網格
+        </button>
       </div>
 
       {hoveredTile && (
         <div className="map-hint-bar">
           ({hoveredTile.col}, {hoveredTile.row}) {TERRAINS[hoveredTile.terrain].name}
+          {hoveredTile.hasRiver && '（河流）'}
           {hoveredCity && ` ｜ ${hoveredCity.name} (${CULTURES[hoveredCity.culture].shortName})`}
           {hoveredResSpec &&
             ` ｜ 物產：${hoveredResSpec.name} (${hoveredResMult.toFixed(2)}x)`}

@@ -218,6 +218,7 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   let nearbyHorseBreedings = 0;
   let nearbyCitadels = 0;
   let nearbyHarvestedResources = 0;
+  let nearbyRiverFarms = 0;
 
   // Scan within 2-hex radius around the city for improvements belonging to same faction (or unowned)
   const minRow = Math.max(0, city.row - 3);
@@ -234,6 +235,9 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
       if (dist <= 2) {
         if (tile.resourceSpecialtyId) {
           nearbyHarvestedResources++;
+        }
+        if (tile.hasRiver && (tile.improvement === 'farm' || tile.improvement === 'irrigation_canal')) {
+          nearbyRiverFarms++;
         }
         switch (tile.improvement) {
           case 'farm':
@@ -296,7 +300,7 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   const baseFood = Math.round(
     (65 + city.agriculture * 1.4 + city.pastoral * 0.9 + city.scale * 22) * autumnMult
   );
-  const farmBonus = Math.round(nearbyFarms * 55 * autumnMult);
+  const farmBonus = Math.round((nearbyFarms * 55 + nearbyRiverFarms * 15) * autumnMult);
   const pastureBonus = Math.round(nearbyPastures * 38 * (state.season === 'winter' ? 0.9 : 1));
   const villageFood = nearbyVillages * 28;
   const specialBonusFood = Math.round(

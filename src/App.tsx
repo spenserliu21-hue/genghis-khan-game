@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Scroll } from 'lucide-react';
 import { ChronicleLog } from './components/ChronicleLog';
 import { CultureTradeModal } from './components/CultureTradeModal';
 import { HelpModal } from './components/HelpModal';
@@ -7,6 +8,8 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { SaveLoadModal } from './components/SaveLoadModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBar } from './components/TopBar';
+import { BUILD_ACTIONS } from './data/cultures';
+import { SPECIALTIES } from './data/trade';
 import {
   buildImprovement,
   cancelCaravan,
@@ -23,11 +26,13 @@ import type {
   BuildActionType,
   GameState,
   InvestFocus,
+  MapFloatingEffect,
   SpecialtyId,
   TaxRate,
   UnitType,
 } from './types/game';
 import { hexKey } from './utils/hex';
+import { playSfx } from './utils/sound';
 import { AUTO_SAVE_SLOT, listSaveSlots, saveGameToSlot } from './utils/storage';
 
 export const App: React.FC = () => {
@@ -40,10 +45,17 @@ export const App: React.FC = () => {
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showCultureTradeModal, setShowCultureTradeModal] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [effects, setEffects] = useState<MapFloatingEffect[]>([]);
+  const [toast, setToast] = useState<{ text: string; kind: 'info' | 'error' } | null>(null);
 
-  const notify = useCallback((message: string) => {
-    setToast(message);
+  const notify = useCallback((text: string, kind: 'info' | 'error' = 'info') => {
+    setToast({ text, kind });
+  }, []);
+
+  const pushMapEffect = useCallback((col: number, row: number, text: string, color = '#ffe58f') => {
+    const id = `eff_${Date.now()}_${Math.random()}`;
+    setEffects((prev) => [...prev.slice(-24), { id, col, row, text, color, createdAt: Date.now() }]);
   }, []);
 
   useEffect(() => {
@@ -52,6 +64,16 @@ export const App: React.FC = () => {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Periodically prune expired map floating popups
+  useEffect(() => {
+    if (effects.length === 0) return;
+    const t = setInterval(() => {
+      const now = Date.now();
+      setEffects((prev) => prev.filter((e) => now - e.createdAt < 2200));
+    }, 500);
+    return () => clearInterval(t);
+  }, [effects.length]);
+
   const hasSavedGames = listSaveSlots().some((s) => s.meta !== null);
 
   const focusHex = useCallback((col: number, row: number) => {
@@ -59,6 +81,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleStartNewGame = (factionId: string) => {
+    playSfx('milestone', soundEnabled);
     const initial = createInitialGameState(factionId);
     setGameState(initial);
     const capital = Object.values(initial.cities).find((c) => c.factionId === factionId);
@@ -68,12 +91,13 @@ export const App: React.FC = () => {
   };
 
   const handleLoadState = (loaded: GameState) => {
+    playSfx('click', soundEnabled);
     setGameState(loaded);
     const cap = Object.values(loaded.cities).find((c) => c.factionId === loaded.playerFactionId);
     if (cap) {
       focusHex(cap.col, cap.row);
     }
-    notify(`已讀取 ${loaded.year} 年存檔！`);
+    notify(`已讀取 ${loaded.year} 年存檔！`, 'info');
   };
 
   const handleSelectHex = (col: number, row: number) => {
@@ -95,7 +119,8 @@ export const App: React.FC = () => {
     setGameState((prev) => {
       if (!prev) return prev;
       const res = moveUnit(prev, unitId, col, row);
-      if (!res.ok && res.error) notify(res.error);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else playSfx('click', soundEnabled);
       return res.state;
     });
   };
@@ -107,8 +132,23 @@ export const App: React.FC = () => {
   ) => {
     setGameState((prev) => {
       if (!prev) return prev;
+      const unit = prev.units[unitId];
       const res = buildImprovement(prev, unitId, action, customCityName);
-      if (!res.ok && res.error) notify(res.error);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else if (unit) {
+        if (action === 'demolish_road') {
+          playSfx('demolish', soundEnabled);
+          pushMapEffect(unit.col, unit.row, '拆除街道', '#f0a695');
+        } else if (action === 'new_city') {
+          playSfx('milestone', soundEnabled);
+          pushMapEffect(unit.col, unit.row, '新都落成！', '#ffe282');
+          notify('新都市落成，勢力版圖隨之擴張！', 'info');
+        } else {
+          playSfx('build', soundEnabled);
+          pushMapEffect(unit.col, unit.row, BUILD_ACTIONS[action].label, '#9be8bd');
+        }
+      }
       return res.state;
     });
   };
@@ -117,7 +157,13 @@ export const App: React.FC = () => {
     setGameState((prev) => {
       if (!prev) return prev;
       const res = recruitUnit(prev, cityId, unitType);
-      if (!res.ok && res.error) notify(res.error);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else {
+        playSfx('build', soundEnabled);
+        const city = prev.cities[cityId];
+        if (city) pushMapEffect(city.col, city.row, '編組新軍', '#a8d5ff');
+      }
       return res.state;
     });
   };
@@ -126,12 +172,19 @@ export const App: React.FC = () => {
     setGameState((prev) => {
       if (!prev) return prev;
       const res = investCity(prev, cityId, focus);
-      if (!res.ok && res.error) notify(res.error);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else {
+        playSfx('coin', soundEnabled);
+        const city = prev.cities[cityId];
+        if (city) pushMapEffect(city.col, city.row, '內政投資 +6', '#ffe58f');
+      }
       return res.state;
     });
   };
 
   const handleSetTaxRate = (cityId: string, taxRate: TaxRate) => {
+    playSfx('click', soundEnabled);
     setGameState((prev) => {
       if (!prev) return prev;
       return setCityTaxRate(prev, cityId, taxRate).state;
@@ -142,7 +195,14 @@ export const App: React.FC = () => {
     setGameState((prev) => {
       if (!prev) return prev;
       const res = upgradeCityScale(prev, cityId);
-      if (!res.ok && res.error) notify(res.error);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else {
+        playSfx('milestone', soundEnabled);
+        const city = prev.cities[cityId];
+        if (city) pushMapEffect(city.col, city.row, `都市擴建 Lv.${city.scale + 1}！`, '#ffe282');
+        notify(`「${city?.name}」擴建完成！`, 'info');
+      }
       return res.state;
     });
   };
@@ -155,8 +215,15 @@ export const App: React.FC = () => {
     setGameState((prev) => {
       if (!prev) return prev;
       const res = dispatchCaravan(prev, homeCityId, targetCityId, cargoSpecialtyId);
-      if (!res.ok && res.error) notify(res.error);
-      else notify('商隊已整裝出發！');
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else {
+        playSfx('coin', soundEnabled);
+        const home = prev.cities[homeCityId];
+        const cargoName = SPECIALTIES[cargoSpecialtyId ?? home?.specialtyId ?? 'frontier_goods']?.name;
+        if (home) pushMapEffect(home.col, home.row, `商隊出發：${cargoName}`, '#ffd670');
+        notify(`商隊已載運【${cargoName}】出發！`, 'info');
+      }
       return res.state;
     });
   };
@@ -165,7 +232,8 @@ export const App: React.FC = () => {
     setGameState((prev) => {
       if (!prev) return prev;
       const res = cancelCaravan(prev, caravanId);
-      if (!res.ok && res.error) notify(res.error);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else playSfx('demolish', soundEnabled);
       return res.state;
     });
   };
@@ -173,7 +241,19 @@ export const App: React.FC = () => {
   const handleEndTurn = () => {
     setGameState((prev) => {
       if (!prev) return prev;
+      const prevGold = prev.factions[prev.playerFactionId]?.gold ?? 0;
       const next = endTurn(prev);
+      const nextGold = next.factions[next.playerFactionId]?.gold ?? 0;
+      const goldDelta = nextGold - prevGold;
+
+      playSfx('turn', soundEnabled);
+      const cap = Object.values(next.cities).find((c) => c.factionId === next.playerFactionId);
+      if (cap && goldDelta > 0) {
+        pushMapEffect(cap.col, cap.row, `+${goldDelta} 金`, '#ffe278');
+      }
+      if (next.market.trends[0]) {
+        notify(`換季商情：${next.market.trends[0].title}`, 'info');
+      }
       saveGameToSlot(AUTO_SAVE_SLOT, '自動存檔（每季更新）', next);
       return next;
     });
@@ -182,7 +262,8 @@ export const App: React.FC = () => {
   const handleQuickSave = () => {
     if (!gameState) return;
     const ok = saveGameToSlot(AUTO_SAVE_SLOT, '自動存檔（每季更新）', gameState);
-    notify(ok ? '已快速存檔至自動存檔槽！' : '存檔失敗。');
+    playSfx('click', soundEnabled);
+    notify(ok ? '已快速存檔至自動存檔槽！' : '存檔失敗。', ok ? 'info' : 'error');
   };
 
   return (
@@ -197,6 +278,8 @@ export const App: React.FC = () => {
         <div className="game-shell">
           <TopBar
             state={gameState}
+            soundEnabled={soundEnabled}
+            onToggleSound={() => setSoundEnabled((v) => !v)}
             onEndTurn={handleEndTurn}
             onOpenCultureTrade={() => setShowCultureTradeModal(true)}
             onOpenSaveLoad={() => setShowSaveModal(true)}
@@ -208,6 +291,7 @@ export const App: React.FC = () => {
           <div className="main-workspace">
             <HexMapCanvas
               state={gameState}
+              effects={effects}
               focusTarget={focusTarget}
               onSelectHex={handleSelectHex}
               onMoveUnit={handleMoveUnit}
@@ -233,7 +317,12 @@ export const App: React.FC = () => {
               onCancelCaravan={handleCancelCaravan}
             />
 
-            {toast && <div className="toast-banner">{toast}</div>}
+            {toast && (
+              <div className={`event-scroll-banner ${toast.kind === 'error' ? 'is-error' : ''}`}>
+                <Scroll size={15} />
+                <span>{toast.text}</span>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -243,7 +332,7 @@ export const App: React.FC = () => {
           currentState={gameState}
           onClose={() => setShowSaveModal(false)}
           onLoadState={handleLoadState}
-          onNotify={notify}
+          onNotify={(m) => notify(m, 'info')}
         />
       )}
 

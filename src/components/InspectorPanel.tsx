@@ -1,26 +1,28 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowUpCircle,
-  Building2,
   Compass,
   Hammer,
   MapPin,
-  Package,
   Pickaxe,
   Shield,
   Sparkles,
   Trash2,
   Truck,
   Users,
+  Waves,
 } from 'lucide-react';
+import { CITY_BANNERS, RULER_PORTRAITS } from '../data/assets';
 import {
   BUILD_ACTIONS,
   CULTURAL_UNIT_ORDER,
   CULTURES,
   IMPROVEMENT_LABELS,
+  SEASON_LABELS,
   TERRAINS,
   UNIT_COSTS,
 } from '../data/cultures';
+import { CommodityIcon } from './CommodityIcon';
 import {
   CARAVAN_COST,
   CULTURE_AXIS_LABELS,
@@ -228,12 +230,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           </div>
 
+          {selectedTile.hasRiver && (
+            <div style={{ fontSize: 12, color: '#8ad4ef', display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Waves size={13} />
+              歐亞大河沿岸：此格興建農田或大運河可享額外 +15 糧食豐收加成！
+            </div>
+          )}
+
           {tileResSpec && (
             <div className="specialty-banner" style={{ marginTop: 2 }}>
-              <Package size={13} color={tileResSpec.color} />
+              <CommodityIcon specialtyId={tileResSpec.id} size={22} />
               <span>
                 野外特產：<strong>{tileResSpec.name}</strong>（基準 {tileResSpec.baseValue} · 行情{' '}
-                {tileResMult.toFixed(2)}x）
+                {tileResMult.toFixed(2)}x
+                {tileResSpec.peakSeason ? ` · 旺季 ${SEASON_LABELS[tileResSpec.peakSeason]}` : ''}）
               </span>
               <span style={{ color: '#bba98b', fontSize: 11 }}>
                 在此築城將繼承此特產；於鄰近都市範圍內開發可獲金 +30 與商隊貨源
@@ -393,20 +403,36 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* City Card */}
         {tileCity && cityPreview && citySpec && (
-          <div className="panel-card">
-            <div className="panel-card-title">
-              <span>
-                <Building2 size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                {tileCity.name}（Lv.{tileCity.scale}）
-              </span>
-              <span className="culture-pill">{CULTURES[tileCity.culture].shortName}文化</span>
+          <div className="panel-card" style={{ paddingTop: 0, overflow: 'hidden' }}>
+            <div className="city-banner-box">
+              <img
+                src={CITY_BANNERS[tileCity.culture]}
+                alt={tileCity.name}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+              />
+              <div className="city-banner-overlay">
+                <div>
+                  <div style={{ fontSize: 11, color: '#f0d8a8' }}>
+                    {CULTURES[tileCity.culture].shortName}文化 · {CULTURES[tileCity.culture].architectureStyle}
+                  </div>
+                  <strong style={{ fontFamily: 'var(--font-serif)', fontSize: 17, color: '#fff8e8' }}>
+                    {tileCity.name}（Lv.{tileCity.scale}）
+                  </strong>
+                </div>
+                <span className="culture-pill" style={{ background: 'rgba(18,14,10,0.82)' }}>
+                  {state.factions[tileCity.factionId]?.name}
+                </span>
+              </div>
             </div>
 
             <div className="specialty-banner">
-              <Package size={13} color={citySpec.color} />
+              <CommodityIcon specialtyId={citySpec.id} size={22} />
               <span>
                 特產品：<strong>{citySpec.name}</strong>（價 {citySpec.baseValue} · 行情{' '}
-                {(state.market?.priceMultipliers[citySpec.id] ?? 1).toFixed(2)}x）
+                {(state.market?.priceMultipliers[citySpec.id] ?? 1).toFixed(2)}x
+                {citySpec.peakSeason ? ` · 旺季 ${SEASON_LABELS[citySpec.peakSeason]}` : ''}）
               </span>
               <span style={{ color: '#bba98b', fontSize: 11 }}>
                 傳播 {citySpec.cultureBoosts.map((b) => CULTURE_AXIS_LABELS[b]).join('·')}
@@ -474,8 +500,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
 
             {cityGenerals.length > 0 && (
-              <div style={{ fontSize: 12, color: '#d7c3a0' }}>
-                駐城將領：{cityGenerals.map((g) => `${g.name}(${g.title})`).join('、')}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#d7c3a0' }}>
+                {cityGenerals.some((g) => g.isRuler) && RULER_PORTRAITS[tileCity.factionId] && (
+                  <img
+                    className="ruler-avatar"
+                    src={RULER_PORTRAITS[tileCity.factionId]}
+                    alt="君主"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                )}
+                <span>駐城將領：{cityGenerals.map((g) => `${g.name}(${g.title})`).join('、')}</span>
               </div>
             )}
 

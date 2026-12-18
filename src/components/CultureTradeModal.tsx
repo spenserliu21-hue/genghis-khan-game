@@ -9,9 +9,8 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { CULTURAL_UNIT_ORDER, CULTURES, UNIT_COSTS } from '../data/cultures';
+import { CULTURAL_UNIT_ORDER, CULTURES, SEASON_LABELS, UNIT_COSTS } from '../data/cultures';
 import {
-  COMMODITY_CATEGORY_COLORS,
   COMMODITY_CATEGORY_LABELS,
   COMMODITY_CATEGORY_ORDER,
   CULTURE_AXIS_LABELS,
@@ -23,6 +22,7 @@ import {
 } from '../data/trade';
 import { getFactionCultureLevels, meetsCultureRequirement } from '../engine/gameEngine';
 import type { CommodityCategory, GameState } from '../types/game';
+import { CommodityIcon } from './CommodityIcon';
 
 interface CultureTradeModalProps {
   state: GameState;
@@ -273,19 +273,16 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
                   <div key={specId} className="save-slot-row">
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 7 }}>
-                        <span
-                          className="commodity-chip"
-                          style={{
-                            borderColor: COMMODITY_CATEGORY_COLORS[spec.category],
-                            color: spec.color,
-                          }}
-                        >
-                          {spec.shortSymbol}
-                        </span>
+                        <CommodityIcon specialtyId={specId} size={24} />
                         <strong style={{ color: '#f5e5c3' }}>{spec.name}</strong>
                         <span className="culture-pill">
                           {COMMODITY_CATEGORY_LABELS[spec.category]}
                         </span>
+                        {spec.peakSeason && (
+                          <span className="culture-pill" style={{ color: '#f7de9c' }}>
+                            旺季：{SEASON_LABELS[spec.peakSeason]}
+                          </span>
+                        )}
                         {renderPriceBadge(mult)}
                       </div>
                       <div style={{ fontSize: 12, color: '#f0c067', marginTop: 3 }}>
