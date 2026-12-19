@@ -5,11 +5,14 @@ import type {
   Faction,
   General,
   HexTile,
+  RegionTag,
   SpecialtyId,
   TerrainType,
+  Treasure,
   Unit,
 } from '../types/game';
 import { getNeighbors, hexDistance, hexKey, parseHexKey } from '../utils/hex';
+import { RULER_PORTRAITS } from './assets';
 import { CULTURES } from './cultures';
 import {
   BAKED_COLS,
@@ -17,7 +20,9 @@ import {
   BAKED_TERRAIN_ROWS,
   decodeBakedElevation,
 } from './eurasiaBakedData';
+import { HISTORICAL_GENERALS_400 } from './generals400';
 import { resolveRegionalSpecialty, SPECIALTIES } from './trade';
+import { TREASURE_SEEDS } from './treasures';
 
 export const MAP_COLS = BAKED_COLS;
 export const MAP_ROWS = BAKED_ROWS;
@@ -98,6 +103,8 @@ function generateEurasiaTerrain(cols: number, rows: number): Record<string, Terr
   carvePass(171, 47, 184, 49, 'hills');
   // Sichuan / Qinling corridor (Chengdu <-> Xiangyang)
   carvePass(176, 61, 186, 60, 'hills');
+  // Khyber Pass (Samarkand <-> Lahore)
+  carvePass(120, 52, 129, 69, 'hills');
 
   return terrains;
 }
@@ -107,6 +114,7 @@ export interface FactionSeed {
   name: string;
   rulerName: string;
   culture: CultureId;
+  regionTag: RegionTag;
   color: string;
   accentColor: string;
   gold: number;
@@ -120,6 +128,7 @@ export const FACTION_SEEDS: FactionSeed[] = [
     name: '蒙古帝國',
     rulerName: '鐵木真',
     culture: 'mongol',
+    regionTag: 'mongol',
     color: '#c98a2c',
     accentColor: '#f3d18a',
     gold: 1050,
@@ -131,6 +140,7 @@ export const FACTION_SEEDS: FactionSeed[] = [
     name: '大金帝國',
     rulerName: '完顏璟',
     culture: 'chinese',
+    regionTag: 'chinese',
     color: '#8f4785',
     accentColor: '#e4b7de',
     gold: 1200,
@@ -142,6 +152,7 @@ export const FACTION_SEEDS: FactionSeed[] = [
     name: '南宋',
     rulerName: '趙擴',
     culture: 'chinese',
+    regionTag: 'chinese',
     color: '#b83b2e',
     accentColor: '#f5b3aa',
     gold: 1450,
@@ -153,6 +164,7 @@ export const FACTION_SEEDS: FactionSeed[] = [
     name: '西夏',
     rulerName: '李安全',
     culture: 'chinese',
+    regionTag: 'chinese',
     color: '#5f7e43',
     accentColor: '#c4dea8',
     gold: 900,
@@ -160,10 +172,47 @@ export const FACTION_SEEDS: FactionSeed[] = [
     description: '扼守河西走廊與絲路咽喉，東西商旅必經之地，戰略地位極為關鍵。',
   },
   {
+    id: 'kamakura',
+    name: '鎌倉幕府',
+    rulerName: '源實朝',
+    culture: 'chinese',
+    regionTag: 'japanese',
+    color: '#c74b68',
+    accentColor: '#f7b6c6',
+    gold: 1100,
+    food: 1300,
+    description: '雄踞東瀛群島的武家政權，坐擁精銳鎌倉武士與太刀漆器名產，可經海路經略朝鮮與大陸。',
+  },
+  {
+    id: 'goryeo',
+    name: '高麗王朝',
+    rulerName: '高麗高宗',
+    culture: 'chinese',
+    regionTag: 'korean',
+    color: '#2d8c9e',
+    accentColor: '#a6e5f0',
+    gold: 950,
+    food: 1150,
+    description: '扼守東北亞海陸要衝的半島王國，以高麗青瓷與百年野山蔘聞名於世。',
+  },
+  {
+    id: 'delhi',
+    name: '德里蘇丹國',
+    rulerName: '庫特布·丁·艾巴克',
+    culture: 'islamic',
+    regionTag: 'indian',
+    color: '#d97324',
+    accentColor: '#ffd29e',
+    gold: 1350,
+    food: 1550,
+    description: '統一北印恆河與印度河流域的強權，坐擁重裝戰象、香料寶石與光之山鑽石。',
+  },
+  {
     id: 'khwarazm',
     name: '花剌子模',
     rulerName: '摩訶末',
     culture: 'islamic',
+    regionTag: 'islamic',
     color: '#1d7a63',
     accentColor: '#98e2cd',
     gold: 1400,
@@ -175,11 +224,24 @@ export const FACTION_SEEDS: FactionSeed[] = [
     name: '西歐聯邦',
     rulerName: '腓力二世',
     culture: 'european',
+    regionTag: 'west_europe',
     color: '#345e8e',
     accentColor: '#a8ccf5',
     gold: 1350,
     food: 1400,
-    description: '以法蘭西王國與地中海要港為核心的西方勢力，城塞堅固、商路暢通。',
+    description: '以巴黎、威尼斯與羅馬為核心的西方王國與城邦聯盟，重裝騎士與地中海航貿冠絕西方。',
+  },
+  {
+    id: 'east_europe',
+    name: '東歐勢力',
+    rulerName: '姆斯季斯拉夫',
+    culture: 'european',
+    regionTag: 'east_europe',
+    color: '#596db5',
+    accentColor: '#c3cef7',
+    gold: 1150,
+    food: 1300,
+    description: '橫跨基輔羅斯與君士坦丁堡的東歐強權，坐擁千年紫都城牆與北方寒地雄師。',
   },
 ];
 
@@ -466,12 +528,13 @@ export const CITY_SEEDS: CitySeed[] = [
     defense: 74,
     specialtyId: 'marble_relics',
   },
+  // Eastern Europe (Split from Western Europe in Phase 3A)
   {
     id: 'constantinople',
     name: '君士坦丁堡',
     col: 65,
     row: 54,
-    factionId: 'europe',
+    factionId: 'east_europe',
     culture: 'european',
     scale: 4,
     population: 36000,
@@ -486,7 +549,7 @@ export const CITY_SEEDS: CitySeed[] = [
     name: '基輔',
     col: 68,
     row: 39,
-    factionId: 'europe',
+    factionId: 'east_europe',
     culture: 'european',
     scale: 3,
     population: 22000,
@@ -496,56 +559,90 @@ export const CITY_SEEDS: CitySeed[] = [
     defense: 68,
     specialtyId: 'amber_honey',
   },
+
+  // Kamakura Shogunate (Japan)
+  {
+    id: 'kamakura',
+    name: '鎌倉',
+    col: 221,
+    row: 61,
+    factionId: 'kamakura',
+    culture: 'chinese',
+    scale: 3,
+    population: 24000,
+    agriculture: 62,
+    pastoral: 34,
+    commerce: 68,
+    defense: 76,
+    specialtyId: 'japanese_lacquer',
+  },
+  {
+    id: 'kyoto',
+    name: '京都',
+    col: 215,
+    row: 62,
+    factionId: 'kamakura',
+    culture: 'chinese',
+    scale: 4,
+    population: 33000,
+    agriculture: 68,
+    pastoral: 28,
+    commerce: 78,
+    defense: 70,
+    specialtyId: 'japanese_lacquer',
+  },
+
+  // Goryeo Dynasty (Korea)
+  {
+    id: 'kaesong',
+    name: '開城',
+    col: 204,
+    row: 58,
+    factionId: 'goryeo',
+    culture: 'chinese',
+    scale: 3,
+    population: 25000,
+    agriculture: 70,
+    pastoral: 38,
+    commerce: 72,
+    defense: 74,
+    specialtyId: 'korean_ginseng',
+  },
+
+  // Delhi Sultanate (India)
+  {
+    id: 'delhi',
+    name: '德里',
+    col: 138,
+    row: 71,
+    factionId: 'delhi',
+    culture: 'islamic',
+    scale: 4,
+    population: 36000,
+    agriculture: 76,
+    pastoral: 48,
+    commerce: 80,
+    defense: 78,
+    specialtyId: 'indian_spices_gems',
+  },
+  {
+    id: 'lahore',
+    name: '拉合爾',
+    col: 129,
+    row: 69,
+    factionId: 'delhi',
+    culture: 'islamic',
+    scale: 3,
+    population: 26000,
+    agriculture: 68,
+    pastoral: 54,
+    commerce: 74,
+    defense: 70,
+    specialtyId: 'indian_spices_gems',
+  },
 ];
 
-interface GeneralSeed {
-  id: string;
-  name: string;
-  factionId: string;
-  cityId: string;
-  leadership: number;
-  combat: number;
-  intellect: number;
-  politics: number;
-  loyalty: number;
-  isRuler: boolean;
-  title: string;
-}
-
-export const GENERAL_SEEDS: GeneralSeed[] = [
-  // Mongol
-  { id: 'genghis', name: '鐵木真', factionId: 'mongol', cityId: 'karakorum', leadership: 99, combat: 92, intellect: 90, politics: 88, loyalty: 100, isRuler: true, title: '成吉思汗' },
-  { id: 'subutai', name: '速不台', factionId: 'mongol', cityId: 'karakorum', leadership: 97, combat: 90, intellect: 91, politics: 70, loyalty: 98, isRuler: false, title: '大那顏' },
-  { id: 'jebe', name: '哲別', factionId: 'mongol', cityId: 'kerulen', leadership: 93, combat: 94, intellect: 82, politics: 62, loyalty: 96, isRuler: false, title: '神射手' },
-  { id: 'muqali', name: '木華黎', factionId: 'mongol', cityId: 'kerulen', leadership: 92, combat: 86, intellect: 84, politics: 80, loyalty: 97, isRuler: false, title: '太師國王' },
-
-  // Jin
-  { id: 'wanyanjing', name: '完顏璟', factionId: 'jin', cityId: 'zhongdu', leadership: 78, combat: 72, intellect: 82, politics: 84, loyalty: 100, isRuler: true, title: '金章宗' },
-  { id: 'wanyancs', name: '完顏陳和尚', factionId: 'jin', cityId: 'taiyuan', leadership: 91, combat: 92, intellect: 80, politics: 68, loyalty: 96, isRuler: false, title: '忠孝軍統帥' },
-  { id: 'puxianwannu', name: '蒲鮮萬奴', factionId: 'jin', cityId: 'bianjing', leadership: 82, combat: 84, intellect: 75, politics: 74, loyalty: 82, isRuler: false, title: '宣撫使' },
-
-  // Song
-  { id: 'zhaokuo', name: '趙擴', factionId: 'song', cityId: 'linan', leadership: 62, combat: 54, intellect: 68, politics: 72, loyalty: 100, isRuler: true, title: '宋寧宗' },
-  { id: 'xinqiji', name: '辛棄疾', factionId: 'song', cityId: 'xiangyang', leadership: 88, combat: 85, intellect: 90, politics: 86, loyalty: 96, isRuler: false, title: '龍圖閣待制' },
-  { id: 'yuelin', name: '孟宗政', factionId: 'song', cityId: 'chengdu', leadership: 86, combat: 84, intellect: 80, politics: 76, loyalty: 94, isRuler: false, title: '荊鄂統制' },
-
-  // Xia
-  { id: 'lianquan', name: '李安全', factionId: 'xia', cityId: 'xingqing', leadership: 76, combat: 74, intellect: 77, politics: 78, loyalty: 100, isRuler: true, title: '夏襄宗' },
-  { id: 'weimingleg', name: '嵬名令公', factionId: 'xia', cityId: 'dunhuang', leadership: 84, combat: 82, intellect: 79, politics: 75, loyalty: 92, isRuler: false, title: '河西守將' },
-
-  // Khwarazm
-  { id: 'muhammad', name: '摩訶末', factionId: 'khwarazm', cityId: 'samarkand', leadership: 84, combat: 80, intellect: 78, politics: 82, loyalty: 100, isRuler: true, title: '沙阿蘇丹' },
-  { id: 'khujandi', name: '法赫爾丁', factionId: 'khwarazm', cityId: 'bukhara', leadership: 78, combat: 74, intellect: 88, politics: 86, loyalty: 90, isRuler: false, title: '布哈拉長官' },
-  { id: 'jalal', name: '札蘭丁', factionId: 'khwarazm', cityId: 'baghdad', leadership: 93, combat: 94, intellect: 84, politics: 76, loyalty: 95, isRuler: false, title: '皇儲名將' },
-  { id: 'temurmalik', name: '帖木兒滅里', factionId: 'khwarazm', cityId: 'cairo', leadership: 87, combat: 89, intellect: 80, politics: 72, loyalty: 93, isRuler: false, title: '守備總督' },
-
-  // Europe
-  { id: 'philip2', name: '腓力二世', factionId: 'europe', cityId: 'paris', leadership: 87, combat: 79, intellect: 88, politics: 91, loyalty: 100, isRuler: true, title: '法蘭西國王' },
-  { id: 'dandolo', name: '丹多洛', factionId: 'europe', cityId: 'venice', leadership: 80, combat: 68, intellect: 92, politics: 93, loyalty: 91, isRuler: false, title: '威尼斯總督' },
-  { id: 'innocent', name: '奧諾里烏斯', factionId: 'europe', cityId: 'rome', leadership: 72, combat: 58, intellect: 88, politics: 90, loyalty: 92, isRuler: false, title: '羅馬執政官' },
-  { id: 'baldwin', name: '鮑德溫', factionId: 'europe', cityId: 'constantinople', leadership: 84, combat: 86, intellect: 77, politics: 76, loyalty: 90, isRuler: false, title: '拉丁騎士團長' },
-  { id: 'mstislav', name: '姆斯季斯拉夫', factionId: 'europe', cityId: 'kiev', leadership: 86, combat: 85, intellect: 76, politics: 74, loyalty: 90, isRuler: false, title: '羅斯公爵' },
-];
+export const GENERAL_SEEDS: General[] = HISTORICAL_GENERALS_400;
 
 const STARTER_ROAD_LINKS: Array<[string, string]> = [
   ['karakorum', 'kerulen'],
@@ -557,6 +654,9 @@ const STARTER_ROAD_LINKS: Array<[string, string]> = [
   ['samarkand', 'bukhara'],
   ['paris', 'venice'],
   ['venice', 'rome'],
+  ['kiev', 'constantinople'],
+  ['kamakura', 'kyoto'],
+  ['lahore', 'delhi'],
 ];
 
 function connectStarterRoad(
@@ -721,6 +821,7 @@ export function buildEurasiaWorld(playerFactionId: string): {
   factions: Record<string, Faction>;
   cities: Record<string, City>;
   generals: Record<string, General>;
+  treasures: Record<string, Treasure>;
   units: Record<string, Unit>;
   caravans: Record<string, Caravan>;
 } {
@@ -765,6 +866,7 @@ export function buildEurasiaWorld(playerFactionId: string): {
   for (const seed of FACTION_SEEDS) {
     factions[seed.id] = {
       ...seed,
+      rulerPortraitUrl: RULER_PORTRAITS[seed.id],
       isPlayer: seed.id === playerFactionId,
     };
   }
@@ -950,7 +1052,23 @@ export function buildEurasiaWorld(playerFactionId: string): {
 
   const generals: Record<string, General> = {};
   for (const g of GENERAL_SEEDS) {
-    generals[g.id] = { ...g };
+    generals[g.id] = {
+      ...g,
+      aptitudes: { ...g.aptitudes },
+      traits: [...g.traits],
+      treasureIds: [...g.treasureIds],
+    };
+  }
+
+  const treasures: Record<string, Treasure> = {};
+  for (const tr of TREASURE_SEEDS) {
+    treasures[tr.id] = {
+      ...tr,
+      statBonus: { ...tr.statBonus },
+    };
+    if (tr.ownerGeneralId && generals[tr.ownerGeneralId]) {
+      generals[tr.ownerGeneralId].treasureIds.push(tr.id);
+    }
   }
 
   // Create starting Work Corps & Scout unit at each faction's capital (first city)
@@ -996,5 +1114,22 @@ export function buildEurasiaWorld(playerFactionId: string): {
     };
   }
 
-  return { tiles, factions, cities, generals, units, caravans: {} };
+  return { tiles, factions, cities, generals, treasures, units, caravans: {} };
 }
+
+export const CUSTOM_START_SPOTS: Array<{
+  id: string;
+  name: string;
+  col: number;
+  row: number;
+  regionTag: RegionTag;
+  culture: CultureId;
+  description: string;
+}> = [
+  { id: 'hanoi', name: '昇龍（河內）', col: 180, row: 77, regionTag: 'southeast_asia', culture: 'chinese', description: '紅河三角洲要衝，連接中華南疆與東南亞。' },
+  { id: 'vienna', name: '維也納', col: 48, row: 43, regionTag: 'west_europe', culture: 'european', description: '多瑙河中歐樞紐，東西歐貿易交匯之地。' },
+  { id: 'bishbalik', name: '別失八里', col: 139, row: 44, regionTag: 'mongol', culture: 'mongol', description: '天山北麓絲路名城，可西窺中亞東連河西。' },
+  { id: 'damascus', name: '大馬士革', col: 78, row: 63, regionTag: 'islamic', culture: 'islamic', description: '黎凡特古城，連通兩河、尼羅河與地中海。' },
+  { id: 'toledo', name: '托萊多', col: 19, row: 55, regionTag: 'west_europe', culture: 'european', description: '伊比利半島名城，盛產銀礦、橄欖與精良鋼刃。' },
+  { id: 'sapporo', name: '蝦夷（札幌）', col: 223, row: 52, regionTag: 'japanese', culture: 'chinese', description: '北方海島據點，遠離戰火適合穩步興起。' },
+];

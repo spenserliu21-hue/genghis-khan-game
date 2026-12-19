@@ -1,5 +1,43 @@
 export type CultureId = 'mongol' | 'chinese' | 'islamic' | 'european';
 
+export type RegionTag =
+  | 'mongol'
+  | 'chinese'
+  | 'japanese'
+  | 'korean'
+  | 'indian'
+  | 'islamic'
+  | 'west_europe'
+  | 'east_europe'
+  | 'southeast_asia'
+  | 'frontier';
+
+export type LifespanMode = 'historical' | 'immortal';
+
+export type AptitudeGrade = 'S' | 'A' | 'B' | 'C';
+
+export interface UnitAptitudes {
+  cavalry: AptitudeGrade;
+  archery: AptitudeGrade;
+  infantry: AptitudeGrade;
+  siege: AptitudeGrade;
+  naval: AptitudeGrade;
+}
+
+export type GeneralGender = 'male' | 'female';
+
+export type GeneralRole =
+  | 'ruler'
+  | 'royal'
+  | 'minister'
+  | 'general'
+  | 'scholar'
+  | 'wandering';
+
+export type GeneralStatus = 'active' | 'wandering' | 'unborn' | 'deceased';
+
+export type TalentFocus = 'domestic' | 'military' | 'balanced';
+
 export type MapStyleId = 'style_a' | 'style_b' | 'style_c' | 'style_d';
 
 export type TerrainType =
@@ -43,11 +81,22 @@ export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 export type UnitType =
   | 'worker'
   | 'scout'
+  | 'mongol_light_cav'
   | 'mongol_horse_archer'
+  | 'kheshig_guard'
+  | 'chinese_heavy_inf'
   | 'chinese_crossbow'
-  | 'siege_trebuchet'
+  | 'fire_bomb_squad'
+  | 'kamakura_samurai'
+  | 'indian_war_elephant'
+  | 'desert_camel'
   | 'islamic_mamluk'
-  | 'european_knight';
+  | 'assassin_corps'
+  | 'european_pikeman'
+  | 'genoese_crossbow'
+  | 'european_knight'
+  | 'siege_trebuchet'
+  | 'warship';
 
 export type TaxRate = 'low' | 'normal' | 'high';
 
@@ -166,8 +215,16 @@ export interface City {
 export interface General {
   id: string;
   name: string;
-  factionId: string;
+  factionId: string | null;
   cityId: string;
+  homeCityId: string;
+  regionTag: RegionTag;
+  gender: GeneralGender;
+  birthYear: number;
+  deathYear: number;
+  fatherId?: string;
+  role: GeneralRole;
+  status: GeneralStatus;
   leadership: number;
   combat: number;
   intellect: number;
@@ -175,6 +232,64 @@ export interface General {
   loyalty: number;
   isRuler: boolean;
   title: string;
+  aptitudes: UnitAptitudes;
+  traits: string[];
+  traitNote?: string;
+  portraitUrl: string;
+  treasureIds: string[];
+  isCustom?: boolean;
+}
+
+export interface Treasure {
+  id: string;
+  name: string;
+  category: string;
+  grade: 'S' | 'A' | 'B';
+  statBonus: Partial<Record<'leadership' | 'combat' | 'intellect' | 'politics', number>>;
+  effectSummary: string;
+  loyaltyBonus: number;
+  lifespanBonus?: number;
+  ownerGeneralId?: string | null;
+  cityId?: string | null;
+}
+
+export interface CustomGeneralDraft {
+  id: string;
+  name: string;
+  gender: GeneralGender;
+  title: string;
+  regionTag: RegionTag;
+  portraitUrl: string;
+  birthYear: number;
+  deathYear: number;
+  fatherId?: string;
+  leadership: number;
+  combat: number;
+  intellect: number;
+  politics: number;
+  aptitudes: UnitAptitudes;
+  traits: string[];
+}
+
+export interface CustomFactionDraft {
+  name: string;
+  culture: CultureId;
+  regionTag: RegionTag;
+  color: string;
+  accentColor: string;
+  rulerId: string;
+  retainerIds: string[];
+  startMode: 'new_city' | 'replace_city';
+  startCol?: number;
+  startRow?: number;
+  capitalName?: string;
+  replaceCityId?: string;
+}
+
+export interface NewGameOptions {
+  lifespanMode?: LifespanMode;
+  customGenerals?: CustomGeneralDraft[];
+  customFaction?: CustomFactionDraft;
 }
 
 export interface Unit {
@@ -213,6 +328,9 @@ export interface Faction {
   name: string;
   rulerName: string;
   culture: CultureId;
+  regionTag?: RegionTag;
+  rulerPortraitUrl?: string;
+  isCustom?: boolean;
   color: string;
   accentColor: string;
   isPlayer: boolean;
@@ -233,6 +351,8 @@ export interface GameState {
   version: number;
   started: boolean;
   mapStyle: MapStyleId;
+  lifespanMode: LifespanMode;
+  lastTalentDiscoveryYear: number;
   year: number;
   season: Season;
   turn: number;
@@ -242,6 +362,7 @@ export interface GameState {
   factions: Record<string, Faction>;
   cities: Record<string, City>;
   generals: Record<string, General>;
+  treasures: Record<string, Treasure>;
   units: Record<string, Unit>;
   caravans: Record<string, Caravan>;
   market: MarketState;

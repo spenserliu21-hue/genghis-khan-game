@@ -37,6 +37,7 @@ import {
   estimateCaravanTrade,
   getCityAvailableCargos,
   getCityUpgradeRequirement,
+  WANDERING_RECRUIT_COST,
 } from '../engine/gameEngine';
 import type {
   BuildActionType,
@@ -67,6 +68,8 @@ interface InspectorPanelProps {
     cargoSpecialtyId?: SpecialtyId
   ) => void;
   onCancelCaravan: (caravanId: string) => void;
+  onRecruitWandering?: (generalId: string) => void;
+  onOpenTalentDiscovery?: (cityId: string) => void;
 }
 
 const BASE_BUILD_ACTIONS: BuildActionType[] = [
@@ -101,6 +104,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onUpgradeCity,
   onDispatchCaravan,
   onCancelCaravan,
+  onRecruitWandering,
+  onOpenTalentDiscovery,
 }) => {
   const [cityTab, setCityTab] = useState<'domestic' | 'recruit' | 'trade'>('domestic');
   const [buildTab, setBuildTab] = useState<'base' | 'special'>('base');
@@ -332,7 +337,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const isPlayerCity = tileCity.factionId === state.playerFactionId;
     const cityPreview = calculateCityPreview(state, tileCity.id);
     const upgradeReq = getCityUpgradeRequirement(tileCity);
-    const cityGenerals = Object.values(state.generals).filter((g) => g.cityId === tileCity.id);
+    const cityGenerals = Object.values(state.generals).filter(
+      (g) => g.cityId === tileCity.id && g.status === 'active'
+    );
+    const wanderingHere = Object.values(state.generals).filter(
+      (g) => g.cityId === tileCity.id && g.status === 'wandering'
+    );
     const citySpec = SPECIALTIES[tileCity.specialtyId] ?? SPECIALTIES.frontier_goods;
 
     return (
@@ -458,19 +468,89 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
 
             {cityGenerals.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#d7c3a0' }}>
-                {cityGenerals.some((g) => g.isRuler) && RULER_PORTRAITS[tileCity.factionId] && (
-                  <img
-                    className="ruler-avatar"
-                    src={RULER_PORTRAITS[tileCity.factionId]}
-                    alt="君主"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                    }}
-                  />
+              <div className="inspector-generals-box">
+                <div style={{ fontSize: 11, color: '#bba98b', marginBottom: 4 }}>
+                  駐城武將（{cityGenerals.length} 位）
+                </div>
+                <div className="inspector-general-list">
+                  {cityGenerals.slice(0, 6).map((g) => (
+                    <div key={g.id} className="inspector-gen-chip" title={`${g.title} · 統${g.leadership}/武${g.combat}/智${g.intellect}/政${g.politics}`}>
+                      <img
+                        src={g.portraitUrl || RULER_PORTRAITS[tileCity.factionId]}
+                        alt={g.name}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
+                        }}
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {g.isRuler ? '👑' : ''}{g.name}
+                        </div>
+                        <div style={{ fontSize: 10, color: '#bba98b' }}>
+                          {state.year - g.birthYear}歲 · 統{g.leadership} 武{g.combat}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {cityGenerals.length > 6 && (
+                  <div style={{ fontSize: 10.5, color: '#9c8a6e', marginTop: 3 }}>
+                    ...另有 {cityGenerals.length - 6} 位（可於上方「武將名鑑」查看全部）
+                  </div>
                 )}
-                <span>駐城：{cityGenerals.map((g) => g.name).join('、')}</span>
               </div>
+            )}
+
+            {isPlayerCity && wanderingHere.length > 0 && (
+              <div className="inspector-generals-box" style={{ borderColor: 'rgba(240,192,103,0.45)' }}>
+                <div style={{ fontSize: 11, color: '#f0c067', marginBottom: 4 }}>
+                  境內在野名將（{wanderingHere.length} 位 · 可登庸）
+                </div>
+                <div className="inspector-general-list">
+                  {wanderingHere.slice(0, 4).map((g) => (
+                    <div key={g.id} className="inspector-gen-chip" style={{ justifyContent: 'space-between' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                        <img
+                          src={g.portraitUrl}
+                          alt={g.name}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
+                          }}
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 11.5, fontWeight: 700 }}>{g.name}</div>
+                          <div style={{ fontSize: 10, color: '#bba98b' }}>統{g.leadership} 武{g.combat} 智{g.intellect}</div>
+                        </div>
+                      </div>
+                      {onRecruitWandering && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          style={{ padding: '2px 6px', fontSize: 10 }}
+                          onClick={() => onRecruitWandering(g.id)}
+                        >
+                          登庸{WANDERING_RECRUIT_COST}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isPlayerCity && onOpenTalentDiscovery && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ width: '100%' }}
+                disabled={state.lastTalentDiscoveryYear >= state.year}
+                onClick={() => onOpenTalentDiscovery(tileCity.id)}
+              >
+                <Sparkles size={13} color="#f0c067" />
+                {state.lastTalentDiscoveryYear < state.year
+                  ? '年度舉賢・發掘新武將（金 150）'
+                  : '本年度已舉賢（明年春季重置）'}
+              </button>
             )}
 
             {isPlayerCity && (
@@ -552,7 +632,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     金{spec.gold} · 糧{spec.food} · AP{spec.maxAp}
                   </span>
                   <span style={{ fontSize: 10.5, color: '#a8d5ff' }}>
-                    戰力 {spec.strength} · {spec.cultureTag}
+                    攻{spec.attack} 防{spec.defense} 射{spec.range} · {spec.cultureTag}
+                    {spec.canCrossOcean ? ' · 渡海' : ''}
                   </span>
                   {!recCheck.allowed && recCheck.reason && (
                     <span className="build-btn-reason">{recCheck.reason}</span>

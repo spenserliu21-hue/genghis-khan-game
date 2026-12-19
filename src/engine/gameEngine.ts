@@ -1,3 +1,4 @@
+import { CUSTOM_PORTRAITS } from '../data/assets';
 import {
   BUILD_ACTIONS,
   CULTURES,
@@ -7,6 +8,7 @@ import {
   UNIT_COSTS,
 } from '../data/cultures';
 import { buildEurasiaWorld, MAP_COLS, MAP_ROWS } from '../data/eurasiaMap';
+import { NAME_POOLS } from '../data/generals400';
 import {
   CARAVAN_COST,
   createMarketState,
@@ -18,19 +20,27 @@ import {
   type SpecialImprovementType,
 } from '../data/trade';
 import type {
+  AptitudeGrade,
   BuildActionType,
   Caravan,
   CaravanTradeEstimate,
   City,
   CityIncomePreview,
   CultureLevels,
+  CustomGeneralDraft,
   GameState,
+  General,
+  GeneralGender,
   InvestFocus,
   LogEntry,
   MapStyleId,
+  NewGameOptions,
+  RegionTag,
   Season,
   SpecialtyId,
+  TalentFocus,
   TaxRate,
+  UnitAptitudes,
   UnitType,
 } from '../types/game';
 import {
@@ -75,27 +85,264 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+function customDraftToGeneral(
+  draft: CustomGeneralDraft,
+  homeCityId: string,
+  factionId: string | null,
+  status: General['status'],
+  isRuler = false
+): General {
+  return {
+    id: draft.id,
+    name: draft.name.trim() || '無名豪傑',
+    factionId,
+    cityId: homeCityId,
+    homeCityId,
+    regionTag: draft.regionTag,
+    gender: draft.gender,
+    birthYear: draft.birthYear,
+    deathYear: Math.max(draft.birthYear + 20, draft.deathYear),
+    fatherId: draft.fatherId || undefined,
+    role: isRuler ? 'ruler' : status === 'wandering' ? 'wandering' : 'general',
+    status,
+    leadership: clamp(Math.round(draft.leadership), 1, 100),
+    combat: clamp(Math.round(draft.combat), 1, 100),
+    intellect: clamp(Math.round(draft.intellect), 1, 100),
+    politics: clamp(Math.round(draft.politics), 1, 100),
+    loyalty: isRuler ? 100 : factionId ? 95 : 80,
+    isRuler,
+    title: draft.title.trim() || (isRuler ? '開國之主' : '自創名將'),
+    aptitudes: { ...draft.aptitudes },
+    traits: draft.traits.slice(0, 2),
+    traitNote: draft.traits.length > 0 ? `自製特技：${draft.traits.join('・')}` : undefined,
+    portraitUrl: draft.portraitUrl || CUSTOM_PORTRAITS[0].url,
+    treasureIds: [],
+    isCustom: true,
+  };
+}
+
 export function createInitialGameState(
   playerFactionId = 'mongol',
-  mapStyle: MapStyleId = 'style_a'
+  mapStyle: MapStyleId = 'style_a',
+  options?: NewGameOptions
 ): GameState {
-  const world = buildEurasiaWorld(playerFactionId);
-  const playerFaction = world.factions[playerFactionId] ?? Object.values(world.factions)[0];
+  const lifespanMode = options?.lifespanMode ?? 'historical';
+  const customFaction = options?.customFaction;
+  const effectivePlayerId = customFaction ? 'custom_player' : playerFactionId;
+
+  const world = buildEurasiaWorld(effectivePlayerId);
+  const tiles = { ...world.tiles };
+  const factions = { ...world.factions };
+  const cities = { ...world.cities };
+  const generals = { ...world.generals };
+  const units = { ...world.units };
+
+  // Inject custom generals saved in creator (unless already wired as custom faction members below)
+  const customDrafts = options?.customGenerals ?? [];
+  const defaultCapital =
+    Object.values(cities).find((c) => c.factionId === playerFactionId)?.id ?? 'karakorum';
+
+  for (const draft of customDrafts) {
+    if (generals[draft.id]) continue;
+    const isUnderage = 1206 - draft.birthYear < 15;
+    const homeId = defaultCapital;
+    generals[draft.id] = customDraftToGeneral(
+      draft,
+      homeId,
+      null,
+      isUnderage ? 'unborn' : 'wandering',
+      false
+    );
+  }
+
+  // Handle Custom Faction startup
+  if (customFaction) {
+    const cfId = 'custom_player';
+    const cultureInfo = CULTURES[customFaction.culture] ?? CULTURES.mongol;
+    const rulerDraft =
+      customDrafts.find((d) => d.id === customFaction.rulerId) ?? customDrafts[0];
+    const rulerName = rulerDraft?.name?.trim() || '無名霸主';
+    const rulerPortraitUrl = rulerDraft?.portraitUrl || CUSTOM_PORTRAITS[0].url;
+
+    let capitalCity: City;
+    if (customFaction.startMode === 'replace_city' && customFaction.replaceCityId && cities[customFaction.replaceCityId]) {
+      const target = cities[customFaction.replaceCityId];
+      capitalCity = {
+        ...target,
+        factionId: cfId,
+        culture: customFaction.culture,
+        loyalty: 90,
+      };
+      cities[capitalCity.id] = capitalCity;
+      const capTile = tiles[hexKey(capitalCity.col, capitalCity.row)];
+      if (capTile) {
+        tiles[hexKey(capitalCity.col, capitalCity.row)] = { ...capTile, ownerFactionId: cfId };
+      }
+      // Claim radius-2 unowned/former-city border tiles
+      for (let r = Math.max(0, capitalCity.row - 2); r <= Math.min(MAP_ROWS - 1, capitalCity.row + 2); r++) {
+        for (let c = Math.max(0, capitalCity.col - 2); c <= Math.min(MAP_COLS - 1, capitalCity.col + 2); c++) {
+          if (hexDistance({ col: capitalCity.col, row: capitalCity.row }, { col: c, row: r }) <= 2) {
+            const nt = tiles[hexKey(c, r)];
+            if (nt && TERRAINS[nt.terrain].passable && (nt.ownerFactionId === target.factionId || !nt.ownerFactionId)) {
+              tiles[hexKey(c, r)] = { ...nt, ownerFactionId: cfId };
+            }
+          }
+        }
+      }
+    } else {
+      const sc = clamp(Math.round(customFaction.startCol ?? 180), 2, MAP_COLS - 3);
+      const sr = clamp(Math.round(customFaction.startRow ?? 77), 2, MAP_ROWS - 3);
+      const key = hexKey(sc, sr);
+      const existingTile = tiles[key];
+      const safeTerrain =
+        existingTile && TERRAINS[existingTile.terrain].passable ? existingTile.terrain : 'plains';
+      const specId = resolveRegionalSpecialty(sc, sr, safeTerrain, MAP_COLS, MAP_ROWS);
+      const specDef = SPECIALTIES[specId] ?? SPECIALTIES.frontier_goods;
+      const newCityId = 'custom_capital';
+      capitalCity = {
+        id: newCityId,
+        name: customFaction.capitalName?.trim() || `${customFaction.name}都城`,
+        col: sc,
+        row: sr,
+        factionId: cfId,
+        culture: customFaction.culture,
+        scale: 3,
+        population: 22000,
+        gold: 500,
+        food: 700,
+        loyalty: 92,
+        agriculture: Math.max(45, cultureInfo.baseCultureLevels.agriculture),
+        pastoral: Math.max(45, cultureInfo.baseCultureLevels.pasture),
+        commerce: Math.max(50, cultureInfo.baseCultureLevels.commerce),
+        defense: 65,
+        taxRate: 'normal',
+        specialtyId: specId,
+        specialty: specDef.name,
+        cultureLevels: { ...cultureInfo.baseCultureLevels },
+        investedThisTurn: false,
+      };
+      cities[newCityId] = capitalCity;
+      tiles[key] = {
+        col: sc,
+        row: sr,
+        terrain: safeTerrain,
+        hasRoad: true,
+        improvement: 'none',
+        ownerFactionId: cfId,
+        cityId: newCityId,
+        specialty: specDef.name,
+        hasRiver: existingTile?.hasRiver ?? false,
+      };
+      for (let r = Math.max(0, sr - 2); r <= Math.min(MAP_ROWS - 1, sr + 2); r++) {
+        for (let c = Math.max(0, sc - 2); c <= Math.min(MAP_COLS - 1, sc + 2); c++) {
+          if (hexDistance({ col: sc, row: sr }, { col: c, row: r }) <= 2) {
+            const nk = hexKey(c, r);
+            const nt = tiles[nk];
+            if (nt && TERRAINS[nt.terrain].passable && !nt.ownerFactionId) {
+              tiles[nk] = { ...nt, ownerFactionId: cfId };
+            }
+          }
+        }
+      }
+    }
+
+    // Mark any prior factions as non-player
+    for (const fid of Object.keys(factions)) {
+      factions[fid] = { ...factions[fid], isPlayer: false };
+    }
+    factions[cfId] = {
+      id: cfId,
+      name: customFaction.name.trim() || '新興霸國',
+      rulerName,
+      culture: customFaction.culture,
+      regionTag: customFaction.regionTag,
+      rulerPortraitUrl,
+      isCustom: true,
+      color: customFaction.color || '#d4a13d',
+      accentColor: customFaction.accentColor || '#fae19e',
+      isPlayer: true,
+      gold: 1200,
+      food: 1400,
+      description: `由${rulerName}於 1206 年創立的新興勢力，自「${capitalCity.name}」崛起逐鹿歐亞！`,
+    };
+
+    // Assign custom ruler
+    if (rulerDraft) {
+      generals[rulerDraft.id] = customDraftToGeneral(
+        rulerDraft,
+        capitalCity.id,
+        cfId,
+        'active',
+        true
+      );
+    }
+
+    // Assign up to 3 custom retainers
+    for (const retId of (customFaction.retainerIds ?? []).slice(0, 3)) {
+      if (rulerDraft && retId === rulerDraft.id) continue;
+      const retDraft = customDrafts.find((d) => d.id === retId);
+      if (retDraft) {
+        generals[retDraft.id] = customDraftToGeneral(
+          retDraft,
+          capitalCity.id,
+          cfId,
+          'active',
+          false
+        );
+      }
+    }
+
+    // Spawn starting Worker & Scout units for custom faction
+    const workerId = `unit_custom_worker_${entitySeq++}`;
+    units[workerId] = {
+      id: workerId,
+      name: `${factions[cfId].name.slice(0, 2)}第一工作隊`,
+      type: 'worker',
+      factionId: cfId,
+      col: capitalCity.col,
+      row: capitalCity.row,
+      ap: 6,
+      maxAp: 6,
+      strength: 30,
+    };
+    const neighbor =
+      getNeighbors(capitalCity.col, capitalCity.row, MAP_COLS, MAP_ROWS).find((n) => {
+        const nt = tiles[hexKey(n.col, n.row)];
+        return nt && TERRAINS[nt.terrain].passable;
+      }) ?? { col: capitalCity.col, row: capitalCity.row };
+    const scoutId = `unit_custom_scout_${entitySeq++}`;
+    units[scoutId] = {
+      id: scoutId,
+      name: `${factions[cfId].name.slice(0, 2)}巡邏騎兵`,
+      type: 'scout',
+      factionId: cfId,
+      col: neighbor.col,
+      row: neighbor.row,
+      ap: 9,
+      maxAp: 9,
+      strength: 100,
+    };
+  }
+
+  const playerFaction = factions[effectivePlayerId] ?? Object.values(factions)[0];
 
   return {
-    version: 3,
+    version: 4,
     started: true,
     mapStyle,
+    lifespanMode,
+    lastTalentDiscoveryYear: 0,
     year: 1206,
     season: 'spring',
     turn: 1,
     mapCols: MAP_COLS,
     mapRows: MAP_ROWS,
-    tiles: world.tiles,
-    factions: world.factions,
-    cities: world.cities,
-    generals: world.generals,
-    units: world.units,
+    tiles,
+    factions,
+    cities,
+    generals,
+    treasures: world.treasures,
+    units,
     caravans: world.caravans,
     market: createMarketState('spring', 1),
     playerFactionId: playerFaction.id,
@@ -105,7 +352,7 @@ export function createInitialGameState(
       createLog(
         1206,
         'spring',
-        `1206年春，${playerFaction.rulerName}統率「${playerFaction.name}」於歐亞大陸啟程。派遣工作隊與跨城商隊，吸納四方文化、解鎖各國精銳與奇觀建設！`,
+        `1206年春，${playerFaction.rulerName}統率「${playerFaction.name}」於歐亞大陸啟程（${lifespanMode === 'historical' ? '史實壽命' : '架空長壽'}）。已載入 ${Object.keys(generals).length} 位名將、${Object.keys(factions).length} 大勢力與 ${Object.keys(cities).length} 座歷史名城！`,
         'milestone'
       ),
     ],
@@ -1555,6 +1802,415 @@ function moveUnitInternal(
   };
 }
 
+// --- Phase 3A: Lifespan, Father-Son Coming-of-Age, Talent Discovery & Recruitment ---
+
+export const TALENT_DISCOVERY_COST = 150;
+export const WANDERING_RECRUIT_COST = 80;
+
+const TALENT_TRAIT_POOLS: Record<TalentFocus, string[]> = {
+  domestic: ['名相', '善賈', '學者', '築城', '開拓', '外交', '博聞'],
+  military: ['突擊', '奔襲', '神射', '鐵壁', '攻城', '無雙', '武士道', '水戰', '沙行', '寒戰'],
+  balanced: ['名相', '善賈', '學者', '外交', '突擊', '奔襲', '鐵壁', '攻城'],
+};
+
+function seededRandom(seed: number): () => number {
+  let s = Math.abs(Math.floor(seed)) || 123456789;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function randRange(rng: () => number, min: number, max: number): number {
+  return min + Math.floor(rng() * (max - min + 1));
+}
+
+export function generateTalentPreview(
+  regionTag: RegionTag,
+  gender: GeneralGender,
+  seed = Date.now()
+): { suggestedName: string; suggestedPortraitUrl: string } {
+  const rng = seededRandom(seed);
+  const pool = NAME_POOLS[regionTag]?.[gender] ?? NAME_POOLS.chinese[gender];
+  const suggestedName = pool[Math.floor(rng() * pool.length)] ?? '新秀';
+
+  const matchingPortraits = CUSTOM_PORTRAITS.filter(
+    (p) => p.region === regionTag && p.gender === gender
+  );
+  const genderFallback = CUSTOM_PORTRAITS.filter((p) => p.gender === gender);
+  const portraitPool = matchingPortraits.length > 0 ? matchingPortraits : genderFallback;
+  const suggestedPortraitUrl =
+    portraitPool[Math.floor(rng() * portraitPool.length)]?.url ?? CUSTOM_PORTRAITS[0].url;
+
+  return { suggestedName, suggestedPortraitUrl };
+}
+
+function gradeFromStat(stat: number): AptitudeGrade {
+  if (stat >= 88) return 'S';
+  if (stat >= 74) return 'A';
+  if (stat >= 58) return 'B';
+  return 'C';
+}
+
+export interface DiscoverGeneralParams {
+  cityId: string;
+  focus: TalentFocus;
+  gender: GeneralGender;
+  name?: string;
+  portraitUrl?: string;
+  seed?: number;
+}
+
+export function discoverNewGeneral(
+  state: GameState,
+  params: DiscoverGeneralParams
+): ActionResult & { general?: General } {
+  if (state.lastTalentDiscoveryYear >= state.year) {
+    return { state, ok: false, error: '本年度已執行過舉賢，請待明年春季重置。' };
+  }
+  const city = state.cities[params.cityId];
+  if (!city || city.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '請選擇我方所屬都市進行舉賢。' };
+  }
+  const faction = state.factions[state.playerFactionId];
+  if (!faction) return { state, ok: false, error: '找不到玩家勢力。' };
+  if (faction.gold < TALENT_DISCOVERY_COST) {
+    return { state, ok: false, error: `資金不足（需 金${TALENT_DISCOVERY_COST}）。` };
+  }
+
+  const rng = seededRandom(params.seed ?? Date.now() + state.turn * 997);
+  const regionTag: RegionTag = faction.regionTag ?? 'chinese';
+  const preview = generateTalentPreview(regionTag, params.gender, params.seed ?? Date.now());
+  const finalName = params.name?.trim() || preview.suggestedName;
+  const finalPortrait = params.portraitUrl || preview.suggestedPortraitUrl;
+
+  let leadership = 65;
+  let combat = 65;
+  let intellect = 65;
+  let politics = 65;
+  const traits: string[] = [];
+
+  if (params.focus === 'domestic') {
+    leadership = randRange(rng, 42, 68);
+    combat = randRange(rng, 35, 62);
+    intellect = randRange(rng, 70, 92);
+    politics = randRange(rng, 74, 94);
+    const pool = TALENT_TRAIT_POOLS.domestic;
+    traits.push(pool[Math.floor(rng() * pool.length)]);
+  } else if (params.focus === 'military') {
+    leadership = randRange(rng, 74, 94);
+    combat = randRange(rng, 76, 95);
+    intellect = randRange(rng, 42, 70);
+    politics = randRange(rng, 35, 62);
+    const pool = TALENT_TRAIT_POOLS.military;
+    traits.push(pool[Math.floor(rng() * pool.length)]);
+  } else {
+    const isProdigy = rng() < 0.1;
+    const min = isProdigy ? 82 : 65;
+    const max = isProdigy ? 92 : 86;
+    leadership = randRange(rng, min, max);
+    combat = randRange(rng, min, max);
+    intellect = randRange(rng, min, max);
+    politics = randRange(rng, min, max);
+    const milPick = TALENT_TRAIT_POOLS.military[Math.floor(rng() * TALENT_TRAIT_POOLS.military.length)];
+    const domPick = TALENT_TRAIT_POOLS.domestic[Math.floor(rng() * TALENT_TRAIT_POOLS.domestic.length)];
+    traits.push(milPick, domPick);
+  }
+
+  const aptitudes: UnitAptitudes = {
+    cavalry: gradeFromStat(Math.round((leadership + combat) / 2)),
+    archery: gradeFromStat(Math.round((combat + intellect) / 2)),
+    infantry: gradeFromStat(leadership),
+    siege: gradeFromStat(intellect),
+    naval: gradeFromStat(Math.round((leadership + politics) / 2) - 8),
+  };
+
+  const newGeneral: General = {
+    id: `talent_${state.year}_${entitySeq++}`,
+    name: finalName,
+    factionId: faction.id,
+    cityId: city.id,
+    homeCityId: city.id,
+    regionTag,
+    gender: params.gender,
+    birthYear: state.year - 18,
+    deathYear: state.year + 42,
+    role: params.focus === 'domestic' ? 'minister' : 'general',
+    status: 'active',
+    leadership,
+    combat,
+    intellect,
+    politics,
+    loyalty: 95,
+    isRuler: false,
+    title:
+      params.focus === 'domestic'
+        ? '舉賢能臣'
+        : params.focus === 'military'
+          ? '新銳猛將'
+          : '全才奇才',
+    aptitudes,
+    traits,
+    traitNote: `年度舉賢發掘（${traits.join('・')}）`,
+    portraitUrl: finalPortrait,
+    treasureIds: [],
+  };
+
+  const focusLabel =
+    params.focus === 'domestic' ? '內政專長' : params.focus === 'military' ? '武力打仗' : '能力平衡';
+
+  return {
+    ok: true,
+    general: newGeneral,
+    state: {
+      ...state,
+      lastTalentDiscoveryYear: state.year,
+      factions: {
+        ...state.factions,
+        [faction.id]: {
+          ...faction,
+          gold: faction.gold - TALENT_DISCOVERY_COST,
+        },
+      },
+      generals: {
+        ...state.generals,
+        [newGeneral.id]: newGeneral,
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `年度舉賢！${faction.name}於「${city.name}」發掘並培養「${newGeneral.name}」（${focusLabel}：統${leadership}/武${combat}/智${intellect}/政${politics}）。`,
+          'milestone'
+        )
+      ),
+    },
+  };
+}
+
+export function recruitWanderingGeneral(state: GameState, generalId: string): ActionResult {
+  const gen = state.generals[generalId];
+  if (!gen) return { state, ok: false, error: '找不到指定武將。' };
+  if (gen.status !== 'wandering') {
+    return { state, ok: false, error: '此武將目前並非在野狀態。' };
+  }
+  const city = state.cities[gen.cityId];
+  if (!city || city.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '此在野武將不在我方領地都市。' };
+  }
+  const faction = state.factions[state.playerFactionId];
+  if (!faction || faction.gold < WANDERING_RECRUIT_COST) {
+    return { state, ok: false, error: `登庸資金不足（需 金${WANDERING_RECRUIT_COST}）。` };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: {
+          ...faction,
+          gold: faction.gold - WANDERING_RECRUIT_COST,
+        },
+      },
+      generals: {
+        ...state.generals,
+        [gen.id]: {
+          ...gen,
+          status: 'active',
+          factionId: faction.id,
+          loyalty: 82,
+          role: gen.role === 'wandering' ? 'general' : gen.role,
+        },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `${faction.name}成功於「${city.name}」登庸在野名將「${gen.name}」！`,
+          'milestone'
+        )
+      ),
+    },
+  };
+}
+
+/**
+ * Runs every Spring:
+ * 1) Father–Son Age-15 Auto-Service Rule
+ * 2) Historical Lifespan Aging, Death & Automatic Ruler Succession
+ */
+function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
+  const newGenerals: Record<string, General> = { ...state.generals };
+  const newFactions = { ...state.factions };
+  let logs = state.logs;
+
+  // 1. Coming-of-age at 15 years old
+  for (const g of Object.values(newGenerals)) {
+    if (g.status !== 'unborn') continue;
+    if (nextYear - g.birthYear < 15) continue;
+
+    if (g.fatherId && newGenerals[g.fatherId]) {
+      const father = newGenerals[g.fatherId];
+      if (father.status === 'active' && father.factionId && newFactions[father.factionId]) {
+        const targetFaction = newFactions[father.factionId];
+        const targetCityId =
+          father.cityId && state.cities[father.cityId] ? father.cityId : g.homeCityId;
+        newGenerals[g.id] = {
+          ...g,
+          status: 'active',
+          factionId: father.factionId,
+          cityId: targetCityId,
+          loyalty: g.role === 'royal' ? 100 : 95,
+        };
+        logs = appendLog(
+          logs,
+          createLog(
+            nextYear,
+            'spring',
+            `${father.name}之子「${g.name}」年滿 15 歲，隨父出仕於${targetFaction.name}！`,
+            'milestone'
+          )
+        );
+      } else {
+        const targetCityId =
+          father.cityId && state.cities[father.cityId] ? father.cityId : g.homeCityId;
+        const cityName = state.cities[targetCityId]?.name ?? '各地';
+        newGenerals[g.id] = {
+          ...g,
+          status: 'wandering',
+          factionId: null,
+          cityId: targetCityId,
+        };
+        logs = appendLog(
+          logs,
+          createLog(
+            nextYear,
+            'spring',
+            `${father.name}之子「${g.name}」年滿 15 歲，因父不在任，於「${cityName}」在野登場！`,
+            'info'
+          )
+        );
+      }
+    } else if (g.factionId && newFactions[g.factionId]) {
+      const factionCities = Object.values(state.cities).filter((c) => c.factionId === g.factionId);
+      const cityId = state.cities[g.homeCityId]?.factionId === g.factionId
+        ? g.homeCityId
+        : factionCities[0]?.id ?? g.homeCityId;
+      newGenerals[g.id] = {
+        ...g,
+        status: 'active',
+        cityId,
+      };
+      if (g.factionId === state.playerFactionId) {
+        logs = appendLog(
+          logs,
+          createLog(
+            nextYear,
+            'spring',
+            `青年英才「${g.name}」成年出仕，駐紮於「${state.cities[cityId]?.name ?? '都城'}」。`,
+            'milestone'
+          )
+        );
+      }
+    } else {
+      const cityName = state.cities[g.homeCityId]?.name ?? '各地';
+      newGenerals[g.id] = {
+        ...g,
+        status: 'wandering',
+        factionId: null,
+        cityId: g.homeCityId,
+      };
+      if (state.cities[g.homeCityId]?.factionId === state.playerFactionId) {
+        logs = appendLog(
+          logs,
+          createLog(nextYear, 'spring', `在野人士「${g.name}」於「${cityName}」現身，可前往登庸。`, 'info')
+        );
+      }
+    }
+  }
+
+  // 2. Historical lifespan aging & succession
+  if (state.lifespanMode === 'historical') {
+    const deceasedRulerFactions: string[] = [];
+
+    for (const g of Object.values(newGenerals)) {
+      if (g.status !== 'active' && g.status !== 'wandering') continue;
+      const lifespanBonus = g.treasureIds.reduce(
+        (sum, tid) => sum + (state.treasures[tid]?.lifespanBonus ?? 0),
+        0
+      );
+      if (nextYear < g.deathYear + lifespanBonus) continue;
+
+      const wasRuler = g.isRuler && g.factionId;
+      newGenerals[g.id] = {
+        ...g,
+        status: 'deceased',
+        isRuler: false,
+      };
+
+      if (wasRuler && g.factionId) {
+        deceasedRulerFactions.push(g.factionId);
+      }
+      if (g.factionId === state.playerFactionId || wasRuler) {
+        logs = appendLog(
+          logs,
+          createLog(
+            nextYear,
+            'spring',
+            `${g.name}壽終辭世（享年 ${nextYear - g.birthYear} 歲）。`,
+            'milestone'
+          )
+        );
+      }
+    }
+
+    for (const fid of deceasedRulerFactions) {
+      const faction = newFactions[fid];
+      if (!faction) continue;
+      const candidates = Object.values(newGenerals).filter(
+        (g) => g.factionId === fid && g.status === 'active'
+      );
+      const royals = candidates.filter((g) => g.role === 'royal');
+      const pool = royals.length > 0 ? royals : candidates;
+      pool.sort((a, b) => b.leadership - a.leadership);
+      const heir = pool[0];
+      if (heir) {
+        newGenerals[heir.id] = {
+          ...heir,
+          isRuler: true,
+          role: 'ruler',
+          loyalty: 100,
+        };
+        newFactions[fid] = {
+          ...faction,
+          rulerName: heir.name,
+          rulerPortraitUrl: heir.portraitUrl,
+        };
+        logs = appendLog(
+          logs,
+          createLog(
+            nextYear,
+            'spring',
+            `「${faction.name}」由「${heir.name}」繼承大位，執掌江山！`,
+            'milestone'
+          )
+        );
+      }
+    }
+  }
+
+  return {
+    ...state,
+    factions: newFactions,
+    generals: newGenerals,
+    logs,
+  };
+}
+
 export function endTurn(state: GameState): GameState {
   // 1. Run AI turns for non-player factions
   let working = runAiTurn(state);
@@ -1650,7 +2306,7 @@ export function endTurn(state: GameState): GameState {
     'economy'
   );
 
-  return {
+  const nextState: GameState = {
     ...working,
     year: nextYear,
     season: nextSeason,
@@ -1661,4 +2317,9 @@ export function endTurn(state: GameState): GameState {
     market: nextMarket,
     logs: appendLog(working.logs, logEntry),
   };
+
+  if (nextSeason === 'spring') {
+    return processYearlyLifecycle(nextState, nextYear);
+  }
+  return nextState;
 }

@@ -125,8 +125,11 @@ export function hexDistance(a: HexCoord, b: HexCoord): number {
   return (Math.abs(ac.q - bc.q) + Math.abs(ac.r - bc.r) + Math.abs(ac.s - bc.s)) / 2;
 }
 
-export function getMoveCost(tile: HexTile, season: Season): number {
-  if (tile.terrain === 'ocean' || tile.terrain === 'mountain') {
+export function getMoveCost(tile: HexTile, season: Season, canCrossOcean = false): number {
+  if (tile.terrain === 'ocean') {
+    return canCrossOcean ? 1.0 : Infinity;
+  }
+  if (tile.terrain === 'mountain') {
     return Infinity;
   }
 
@@ -194,6 +197,8 @@ export function getReachableHexes(
     }
   }
 
+  const canCrossOcean = unit.type === 'warship';
+
   while (queue.length > 0) {
     queue.sort((a, b) => a.cost - b.cost);
     const current = queue.shift()!;
@@ -210,7 +215,7 @@ export function getReachableHexes(
       const tile = state.tiles[nKey];
       if (!tile) continue;
 
-      const stepCost = getMoveCost(tile, state.season);
+      const stepCost = getMoveCost(tile, state.season, canCrossOcean);
       if (!Number.isFinite(stepCost)) continue;
 
       const nextCost = Math.round((current.cost + stepCost) * 100) / 100;
@@ -242,8 +247,38 @@ export function reconstructPath(
 }
 
 /**
- * Weighted A* over passable land tiles, preferring paved roads & caravanserais.
- * Used by long-distance Eurasian trade caravans.
+ * Virtual maritime ferry sea-lanes allowing caravans to cross narrow historic straits
+ * (e.g. Tsushima Strait between Korea and Japan) without turning ocean tiles into land.
+ */
+export const MARITIME_FERRY_LINKS: Array<{
+  a: HexCoord;
+  b: HexCoord;
+  cost: number;
+  name: string;
+}> = [
+  {
+    a: { col: 205, row: 62 },
+    b: { col: 212, row: 62 },
+    cost: 3.0,
+    name: '對馬海峽航線',
+  },
+];
+
+function getFerryNeighbors(col: number, row: number): Array<{ coord: HexCoord; cost: number }> {
+  const out: Array<{ coord: HexCoord; cost: number }> = [];
+  for (const link of MARITIME_FERRY_LINKS) {
+    if (link.a.col === col && link.a.row === row) {
+      out.push({ coord: link.b, cost: link.cost });
+    } else if (link.b.col === col && link.b.row === row) {
+      out.push({ coord: link.a, cost: link.cost });
+    }
+  }
+  return out;
+}
+
+/**
+ * Weighted A* over passable land tiles (plus virtual maritime ferry sea-lanes),
+ * preferring paved roads & caravanserais. Used by long-distance Eurasian trade caravans.
  */
 export function findBestPath(
   state: GameState,
@@ -342,6 +377,20 @@ export function findBestPath(
         cameFrom.set(nKey, current.key);
         gScore.set(nKey, tentativeG);
         pushHeap({ key: nKey, f: tentativeG + hexDistance(n, to) * 0.505 });
+      }
+    }
+
+    for (const ferry of getFerryNeighbors(col, row)) {
+      const nKey = hexKey(ferry.coord.col, ferry.coord.row);
+      if (closed.has(nKey)) continue;
+      const nt = state.tiles[nKey];
+      if (!nt || !Number.isFinite(getMoveCost(nt, 'spring'))) continue;
+
+      const tentativeG = curG + ferry.cost;
+      if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
+        cameFrom.set(nKey, current.key);
+        gScore.set(nKey, tentativeG);
+        pushHeap({ key: nKey, f: tentativeG + hexDistance(ferry.coord, to) * 0.505 });
       }
     }
   }

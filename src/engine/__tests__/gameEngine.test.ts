@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CITY_BANNERS, RULER_PORTRAITS } from '../../data/assets';
-import { TERRAINS } from '../../data/cultures';
+import { CITY_BANNERS, CUSTOM_PORTRAITS, RULER_PORTRAITS } from '../../data/assets';
+import { TERRAINS, UNIT_COSTS } from '../../data/cultures';
 import { EURASIA_RIVERS, FACTION_SEEDS, MAP_COLS, MAP_ROWS } from '../../data/eurasiaMap';
 import { SPECIALTIES } from '../../data/trade';
+import { TRAIT_LIST, TREASURE_SEEDS } from '../../data/treasures';
+import type { CustomGeneralDraft } from '../../types/game';
 import {
   findBestPath,
   getNeighbors,
@@ -20,6 +22,7 @@ import {
   canRecruitUnit,
   cancelCaravan,
   createInitialGameState,
+  discoverNewGeneral,
   dispatchCaravan,
   endTurn,
   estimateCaravanTrade,
@@ -28,6 +31,7 @@ import {
   investCity,
   moveUnit,
   recruitUnit,
+  recruitWanderingGeneral,
 } from '../gameEngine';
 
 describe('Hex Grid Math', () => {
@@ -54,16 +58,19 @@ describe('Hex Grid Math', () => {
 });
 
 describe('Initial Eurasian World', () => {
-  it('initializes 240x100 map (24,000 tiles), 6 factions, 19 cities on passable land, and starting units', () => {
+  it('initializes 240x100 map (24,000 tiles), 10 factions, 24 cities on passable land, 400 generals, and starting units', () => {
     expect(MAP_COLS).toBe(240);
     expect(MAP_ROWS).toBe(100);
 
     const state = createInitialGameState('mongol');
     expect(Object.keys(state.tiles)).toHaveLength(24000);
+    expect(Object.keys(state.factions)).toHaveLength(10);
     expect(Object.keys(state.factions)).toHaveLength(FACTION_SEEDS.length);
-    expect(Object.keys(state.cities)).toHaveLength(19);
+    expect(Object.keys(state.cities)).toHaveLength(24);
+    expect(Object.keys(state.generals)).toHaveLength(400);
     expect(state.selectedHexKey).toBeNull();
     expect(state.selectedUnitId).toBeNull();
+    expect(state.lifespanMode).toBe('historical');
 
     for (const city of Object.values(state.cities)) {
       const tile = state.tiles[hexKey(city.col, city.row)];
@@ -150,7 +157,7 @@ describe('Unit Movement & Work Corps Construction', () => {
 
     const cityRes = buildImprovement(pastureRes.state, worker.id, 'new_city', '烏蘭巴托');
     expect(cityRes.ok).toBe(true);
-    expect(Object.keys(cityRes.state.cities)).toHaveLength(20);
+    expect(Object.keys(cityRes.state.cities)).toHaveLength(25);
     expect(cityRes.state.units[worker.id]).toBeUndefined();
     const founded = Object.values(cityRes.state.cities).find((c) => c.name === '烏蘭巴托');
     expect(founded).toBeDefined();
@@ -296,7 +303,7 @@ describe('Domestic Governance, Turns & Save/Load', () => {
     expect(imported).not.toBeNull();
     expect(imported?.playerFactionId).toBe('europe');
     expect(imported?.season).toBe('summer');
-    expect(Object.keys(imported?.cities ?? {})).toHaveLength(19);
+    expect(Object.keys(imported?.cities ?? {})).toHaveLength(24);
   });
 });
 
@@ -442,7 +449,7 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     expect(imported).not.toBeNull();
     expect(imported?.caravans).toEqual({});
     expect(imported?.market?.trends).toHaveLength(2);
-    expect(imported?.version).toBe(3);
+    expect(imported?.version).toBe(4);
   });
 
   it('seeds diverse regional wild resources, inherits regional specialties on new_city, and supports multi-cargo & dynamic market pricing', () => {
@@ -486,11 +493,11 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
       },
     };
 
-    const founded = buildImprovement(state, worker.id, 'new_city', '德里');
+    const founded = buildImprovement(state, worker.id, 'new_city', '果阿');
     expect(founded.ok).toBe(true);
-    const delhi = Object.values(founded.state.cities).find((c) => c.name === '德里')!;
-    expect(delhi).toBeDefined();
-    expect(delhi.specialtyId).toBe('indian_spices_gems');
+    const goa = Object.values(founded.state.cities).find((c) => c.name === '果阿')!;
+    expect(goa).toBeDefined();
+    expect(goa.specialtyId).toBe('indian_spices_gems');
 
     // Multi-cargo & custom cargo dispatch (e.g. near Karakorum or Linan)
     const linanCargos = getCityAvailableCargos(founded.state, 'linan');
@@ -562,10 +569,303 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     const previewDry = calculateCityPreview(withoutRiverFarm, xiangyang.id);
     expect(previewRiver.farmBonus).toBe(previewDry.farmBonus + 15);
 
-    // Artwork paths exist for all 4 cultures and all 6 factions
+    // Artwork paths exist for all 4 cultures, all 10 factions, and 35 custom portraits
     expect(Object.keys(CITY_BANNERS)).toHaveLength(4);
+    expect(CUSTOM_PORTRAITS).toHaveLength(35);
     for (const f of FACTION_SEEDS) {
       expect(RULER_PORTRAITS[f.id]).toBeTruthy();
     }
+    for (const g of Object.values(state.generals)) {
+      expect(g.portraitUrl).toBeTruthy();
+    }
+  });
+});
+
+describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factions', () => {
+  it('supports 18 unit types, 26 traits, 28 historical treasures, Tsushima maritime ferry & warship ocean crossing', () => {
+    expect(Object.keys(UNIT_COSTS)).toHaveLength(18);
+    expect(TRAIT_LIST).toHaveLength(26);
+    expect(TREASURE_SEEDS).toHaveLength(28);
+
+    const state = createInitialGameState('kamakura');
+    // Maritime ferry lets Japan trade with Korea & Eurasia
+    const estToKorea = estimateCaravanTrade(state, 'kamakura', 'kaesong');
+    expect(estToKorea.reachable).toBe(true);
+    expect(estToKorea.pathLength).toBeGreaterThan(3);
+
+    // Warship can move across ocean hexes
+    const oceanTile = Object.values(state.tiles).find(
+      (t) => t.terrain === 'ocean' && getNeighbors(t.col, t.row, MAP_COLS, MAP_ROWS).some((n) => state.tiles[hexKey(n.col, n.row)]?.terrain === 'ocean')
+    )!;
+    const warship = {
+      id: 'test_ship',
+      name: '測試艦隊',
+      type: 'warship' as const,
+      factionId: 'kamakura',
+      col: oceanTile.col,
+      row: oceanTile.row,
+      ap: 8,
+      maxAp: 8,
+      strength: 175,
+    };
+    const shipReach = getReachableHexes(state, warship);
+    expect(shipReach.size).toBeGreaterThan(1);
+  });
+
+  it('applies the Father–Son Age-15 auto-service rule for active vs wandering fathers', () => {
+    let state = createInitialGameState('mongol');
+    // Add a synthetic father (active) and son turning 15 in 1207
+    // plus a synthetic father (wandering) and son turning 15 in 1207
+    state = {
+      ...state,
+      generals: {
+        ...state.generals,
+        active_father: {
+          id: 'active_father',
+          name: '在任將軍',
+          factionId: 'mongol',
+          cityId: 'karakorum',
+          homeCityId: 'karakorum',
+          regionTag: 'mongol',
+          gender: 'male',
+          birthYear: 1170,
+          deathYear: 1240,
+          role: 'general',
+          status: 'active',
+          leadership: 80,
+          combat: 80,
+          intellect: 70,
+          politics: 70,
+          loyalty: 95,
+          isRuler: false,
+          title: '將軍',
+          aptitudes: { cavalry: 'A', archery: 'A', infantry: 'B', siege: 'B', naval: 'C' },
+          traits: [],
+          portraitUrl: CUSTOM_PORTRAITS[0].url,
+          treasureIds: [],
+        },
+        son_of_active: {
+          id: 'son_of_active',
+          name: '隨父少將',
+          factionId: null,
+          cityId: 'karakorum',
+          homeCityId: 'karakorum',
+          regionTag: 'mongol',
+          gender: 'male',
+          birthYear: 1192, // turns 15 in 1207
+          deathYear: 1255,
+          fatherId: 'active_father',
+          role: 'general',
+          status: 'unborn',
+          leadership: 78,
+          combat: 76,
+          intellect: 70,
+          politics: 68,
+          loyalty: 85,
+          isRuler: false,
+          title: '將門虎子',
+          aptitudes: { cavalry: 'A', archery: 'A', infantry: 'B', siege: 'C', naval: 'C' },
+          traits: [],
+          portraitUrl: CUSTOM_PORTRAITS[1].url,
+          treasureIds: [],
+        },
+        wandering_father: {
+          id: 'wandering_father',
+          name: '在野隱士',
+          factionId: null,
+          cityId: 'zhongdu',
+          homeCityId: 'zhongdu',
+          regionTag: 'chinese',
+          gender: 'male',
+          birthYear: 1168,
+          deathYear: 1240,
+          role: 'wandering',
+          status: 'wandering',
+          leadership: 65,
+          combat: 60,
+          intellect: 85,
+          politics: 85,
+          loyalty: 80,
+          isRuler: false,
+          title: '隱士',
+          aptitudes: { cavalry: 'C', archery: 'C', infantry: 'B', siege: 'B', naval: 'C' },
+          traits: [],
+          portraitUrl: CUSTOM_PORTRAITS[5].url,
+          treasureIds: [],
+        },
+        son_of_wandering: {
+          id: 'son_of_wandering',
+          name: '在野之子',
+          factionId: null,
+          cityId: 'zhongdu',
+          homeCityId: 'zhongdu',
+          regionTag: 'chinese',
+          gender: 'male',
+          birthYear: 1192, // turns 15 in 1207
+          deathYear: 1255,
+          fatherId: 'wandering_father',
+          role: 'general',
+          status: 'unborn',
+          leadership: 72,
+          combat: 68,
+          intellect: 82,
+          politics: 80,
+          loyalty: 80,
+          isRuler: false,
+          title: '書香子弟',
+          aptitudes: { cavalry: 'C', archery: 'B', infantry: 'B', siege: 'C', naval: 'C' },
+          traits: [],
+          portraitUrl: CUSTOM_PORTRAITS[6].url,
+          treasureIds: [],
+        },
+      },
+    };
+
+    // Advance 4 seasons: summer, autumn, winter, spring 1207
+    for (let i = 0; i < 4; i++) {
+      state = endTurn(state);
+    }
+    expect(state.year).toBe(1207);
+    expect(state.season).toBe('spring');
+    expect(state.generals.son_of_active.status).toBe('active');
+    expect(state.generals.son_of_active.factionId).toBe('mongol');
+    expect(state.generals.son_of_active.cityId).toBe('karakorum');
+
+    expect(state.generals.son_of_wandering.status).toBe('wandering');
+    expect(state.generals.son_of_wandering.factionId).toBeNull();
+  });
+
+  it('handles historical lifespan death & succession vs immortal mode', () => {
+    const histState = createInitialGameState('mongol', 'style_a', { lifespanMode: 'historical' });
+    const immState = createInitialGameState('mongol', 'style_a', { lifespanMode: 'immortal' });
+
+    const setExpiringRuler = (s: typeof histState): typeof histState => ({
+      ...s,
+      generals: {
+        ...s.generals,
+        genghis: { ...s.generals.genghis, deathYear: 1207 },
+      },
+    });
+
+    let h = setExpiringRuler(histState);
+    let m = setExpiringRuler(immState);
+    for (let i = 0; i < 4; i++) {
+      h = endTurn(h);
+      m = endTurn(m);
+    }
+    expect(h.generals.genghis.status).toBe('deceased');
+    expect(h.factions.mongol.rulerName).not.toBe('鐵木真');
+
+    expect(m.generals.genghis.status).toBe('active');
+    expect(m.factions.mongol.rulerName).toBe('鐵木真');
+  });
+
+  it('enforces annual talent discovery (1x/year, 150 gold) and wandering general recruitment', () => {
+    let state = createInitialGameState('mongol');
+    const goldBefore = state.factions.mongol.gold;
+
+    const first = discoverNewGeneral(state, {
+      cityId: 'karakorum',
+      focus: 'military',
+      gender: 'male',
+      name: '阿勒坦新將',
+      seed: 42,
+    });
+    expect(first.ok).toBe(true);
+    expect(first.general?.name).toBe('阿勒坦新將');
+    expect(first.state.factions.mongol.gold).toBe(goldBefore - 150);
+    expect(first.state.lastTalentDiscoveryYear).toBe(1206);
+
+    // Second attempt in same year fails
+    const second = discoverNewGeneral(first.state, {
+      cityId: 'karakorum',
+      focus: 'domestic',
+      gender: 'female',
+      seed: 99,
+    });
+    expect(second.ok).toBe(false);
+
+    // Advance to 1207 Spring -> quota resets
+    let nextYear = first.state;
+    for (let i = 0; i < 4; i++) nextYear = endTurn(nextYear);
+    expect(nextYear.year).toBe(1207);
+    const third = discoverNewGeneral(nextYear, {
+      cityId: 'karakorum',
+      focus: 'domestic',
+      gender: 'female',
+      seed: 123,
+    });
+    expect(third.ok).toBe(true);
+
+    // Recruit a wandering general stationed in player's city
+    const wanderingInPlayer = Object.values(third.state.generals).find(
+      (g) => g.status === 'wandering' && third.state.cities[g.cityId]?.factionId === 'mongol'
+    );
+    expect(wanderingInPlayer).toBeDefined();
+    const recRes = recruitWanderingGeneral(third.state, wanderingInPlayer!.id);
+    expect(recRes.ok).toBe(true);
+    expect(recRes.state.generals[wanderingInPlayer!.id].status).toBe('active');
+    expect(recRes.state.generals[wanderingInPlayer!.id].factionId).toBe('mongol');
+  });
+
+  it('starts a game with custom generals and a custom new faction', () => {
+    const rulerDraft: CustomGeneralDraft = {
+      id: 'cust_ruler_1',
+      name: '龍翔天',
+      gender: 'male',
+      title: '開國神武帝',
+      regionTag: 'chinese',
+      portraitUrl: CUSTOM_PORTRAITS[6].url,
+      birthYear: 1180,
+      deathYear: 1245,
+      leadership: 90,
+      combat: 88,
+      intellect: 82,
+      politics: 85,
+      aptitudes: { cavalry: 'S', archery: 'A', infantry: 'A', siege: 'A', naval: 'B' },
+      traits: ['帝王', '奔襲'],
+    };
+    const retainerDraft: CustomGeneralDraft = {
+      id: 'cust_ret_1',
+      name: '林素衣',
+      gender: 'female',
+      title: '軍師女相',
+      regionTag: 'chinese',
+      portraitUrl: CUSTOM_PORTRAITS[7].url,
+      birthYear: 1186,
+      deathYear: 1250,
+      leadership: 70,
+      combat: 60,
+      intellect: 94,
+      politics: 92,
+      aptitudes: { cavalry: 'B', archery: 'B', infantry: 'A', siege: 'A', naval: 'B' },
+      traits: ['名相', '奇謀'],
+    };
+
+    const state = createInitialGameState('custom_player', 'style_a', {
+      lifespanMode: 'historical',
+      customGenerals: [rulerDraft, retainerDraft],
+      customFaction: {
+        name: '天策新朝',
+        culture: 'chinese',
+        regionTag: 'chinese',
+        color: '#d4a13d',
+        accentColor: '#fae19e',
+        rulerId: rulerDraft.id,
+        retainerIds: [retainerDraft.id],
+        startMode: 'new_city',
+        startCol: 180,
+        startRow: 77,
+        capitalName: '昇龍城',
+      },
+    });
+
+    expect(state.playerFactionId).toBe('custom_player');
+    expect(state.factions.custom_player.name).toBe('天策新朝');
+    expect(state.factions.custom_player.rulerName).toBe('龍翔天');
+    expect(state.cities.custom_capital.name).toBe('昇龍城');
+    expect(state.generals.cust_ruler_1.isRuler).toBe(true);
+    expect(state.generals.cust_ret_1.factionId).toBe('custom_player');
+    expect(state.generals.cust_ret_1.status).toBe('active');
   });
 });

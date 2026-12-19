@@ -1359,3 +1359,377 @@ select {
   background: linear-gradient(180deg, #b87e2b 0%, #8b5b1a 100%);
   color: #fff8ea;
 }
+
+/* === Phase 3A: 10 Factions, Portraits, Custom Creator, Talent Discovery & Roster === */
+.title-config-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(1160px, 100%);
+  padding: 10px 16px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: rgba(34, 27, 20, 0.85);
+  border: 1px solid rgba(199, 154, 75, 0.35);
+}
+
+.lifespan-toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.faction-grid-10 {
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important;
+}
+
+.btn-talent-ready {
+  border-color: #f0c067 !important;
+  box-shadow: 0 0 8px rgba(240, 192, 103, 0.35);
+}
+
+.modal-xl {
+  width: min(1040px, 95vw) !important;
+  max-width: 1040px !important;
+}
+
+.modal-lg {
+  width: min(780px, 94vw) !important;
+  max-width: 780px !important;
+}
+
+.creator-layout {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 16px;
+}
+
+@media (max-width: 760px) {
+  .creator-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.creator-sidebar {
+  border-right: 1px solid rgba(199, 154, 75, 0.22);
+  padding-right: 12px;
+}
+
+.saved-gen-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.saved-gen-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 8px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(199, 154, 75, 0.2);
+}
+
+.saved-gen-item.active {
+  border-color: #f0c067;
+  background: rgba(217, 167, 78, 0.14);
+}
+
+.saved-gen-item img {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(199, 154, 75, 0.4);
+}
+
+.form-row-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #d7c3a0;
+}
+
+.stat-slider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+}
+
+.stat-slider-row {
+  display: grid;
+  grid-template-columns: 38px 1fr 32px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.apt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(199, 154, 75, 0.25);
+  font-size: 12px;
+}
+
+.apt-chip select {
+  background: #1d1610;
+  color: #f3ead7;
+  border: 1px solid rgba(199, 154, 75, 0.35);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.trait-picker-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.trait-pill-btn {
+  padding: 3px 8px;
+  font-size: 11.5px;
+  border-radius: 999px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(199, 154, 75, 0.28);
+  color: #d7c3a0;
+}
+
+.trait-pill-btn.active {
+  background: rgba(217, 167, 78, 0.25);
+  border-color: #f0c067;
+  color: #fff6de;
+  font-weight: 700;
+}
+
+.portrait-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgba(12, 9, 6, 0.55);
+  border: 1px solid rgba(199, 154, 75, 0.2);
+}
+
+.portrait-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 6px;
+  background: transparent;
+  border: 2px solid transparent;
+  cursor: pointer;
+  color: #bba98b;
+  font-size: 9.5px;
+}
+
+.portrait-tile img {
+  width: 50px;
+  height: 50px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.portrait-tile.selected {
+  border-color: #f0c067;
+  background: rgba(240, 192, 103, 0.16);
+  color: #fff4d6;
+}
+
+.color-swatch-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 2px solid transparent;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.color-swatch-btn.selected {
+  border-color: #fff6d6;
+  box-shadow: 0 0 8px rgba(255, 246, 214, 0.6);
+}
+
+.saved-gen-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.saved-gen-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  text-align: left;
+  border-radius: 8px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(199, 154, 75, 0.25);
+  color: #f3ead7;
+}
+
+.saved-gen-card.selected {
+  border-color: #f0c067;
+  background: rgba(217, 167, 78, 0.18);
+}
+
+.saved-gen-card img {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.saved-gen-card strong {
+  display: block;
+  font-size: 12.5px;
+}
+
+.saved-gen-card span {
+  font-size: 10.5px;
+  color: #bba98b;
+}
+
+.start-spot-grid,
+.focus-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.spot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  text-align: left;
+  border-radius: 8px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(199, 154, 75, 0.25);
+  color: #f3ead7;
+}
+
+.spot-card.selected {
+  border-color: #f0c067;
+  background: rgba(217, 167, 78, 0.16);
+}
+
+.spot-card strong {
+  font-size: 13px;
+}
+
+.spot-card span {
+  font-size: 11px;
+  color: #bba98b;
+}
+
+.talent-result-card {
+  display: flex;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 10px;
+  background: rgba(217, 167, 78, 0.1);
+  border: 1px solid rgba(240, 192, 103, 0.5);
+  align-items: center;
+}
+
+.talent-result-portrait {
+  width: 112px;
+  height: 112px;
+  border-radius: 10px;
+  border: 2px solid #f0c067;
+  object-fit: cover;
+}
+
+.general-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+  gap: 10px;
+}
+
+.general-roster-card {
+  display: flex;
+  gap: 10px;
+  padding: 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(199, 154, 75, 0.22);
+}
+
+.general-roster-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 8px;
+  border: 1px solid rgba(199, 154, 75, 0.45);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.general-roster-avatar.is-deceased {
+  filter: grayscale(1) opacity(0.65);
+}
+
+.roster-stat-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #d7c3a0;
+}
+
+.roster-stat-row b {
+  color: #f7db8e;
+}
+
+.inspector-generals-box {
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(199, 154, 75, 0.2);
+}
+
+.inspector-general-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inspector-gen-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inspector-gen-chip img {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  object-fit: cover;
+  border: 1px solid rgba(199, 154, 75, 0.4);
+  flex-shrink: 0;
+}

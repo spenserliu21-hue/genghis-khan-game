@@ -1,6 +1,7 @@
+import { CUSTOM_PORTRAITS } from '../data/assets';
 import { CULTURES, SEASON_LABELS } from '../data/cultures';
 import { createMarketState, SPECIALTIES } from '../data/trade';
-import type { City, GameState } from '../types/game';
+import type { City, CustomGeneralDraft, GameState, General } from '../types/game';
 
 export interface SaveSlotMeta {
   slotId: string;
@@ -13,6 +14,7 @@ export interface SaveSlotMeta {
 }
 
 const STORAGE_PREFIX = 'eurasia_conquest_save_v1_';
+const CUSTOM_GENERALS_KEY = 'eurasia_conquest_custom_generals_v1';
 export const AUTO_SAVE_SLOT = 'auto';
 export const MANUAL_SLOTS = ['slot1', 'slot2', 'slot3'] as const;
 
@@ -55,15 +57,45 @@ export function migrateGameState(raw: GameState): GameState {
       },
     };
   }
+
+  const generals: Record<string, General> = {};
+  for (const [id, g] of Object.entries(raw.generals ?? {})) {
+    generals[id] = {
+      ...g,
+      homeCityId: g.homeCityId ?? g.cityId,
+      regionTag: g.regionTag ?? 'chinese',
+      gender: g.gender ?? 'male',
+      birthYear: g.birthYear ?? 1180,
+      deathYear: g.deathYear ?? 1245,
+      role: g.role ?? (g.isRuler ? 'ruler' : 'general'),
+      status: g.status ?? 'active',
+      aptitudes: g.aptitudes ?? {
+        cavalry: 'B',
+        archery: 'B',
+        infantry: 'B',
+        siege: 'C',
+        naval: 'C',
+      },
+      traits: g.traits ?? [],
+      portraitUrl: g.portraitUrl ?? CUSTOM_PORTRAITS[0].url,
+      treasureIds: g.treasureIds ?? [],
+    };
+  }
+
   return {
     ...raw,
-    version: Math.max(3, raw.version ?? 1),
+    version: Math.max(4, raw.version ?? 1),
     mapStyle: raw.mapStyle ?? 'style_a',
+    lifespanMode: raw.lifespanMode ?? 'historical',
+    lastTalentDiscoveryYear: raw.lastTalentDiscoveryYear ?? 0,
     cities,
+    generals,
+    treasures: raw.treasures ?? {},
     caravans: raw.caravans ?? {},
     market: raw.market ?? createMarketState(raw.season, raw.turn),
   };
 }
+
 export function saveGameToSlot(slotId: string, label: string, state: GameState): boolean {
   try {
     const payload: StoredPayload = {
@@ -158,4 +190,40 @@ export function isValidGameState(candidate: unknown): candidate is GameState {
     !!s.units &&
     typeof s.playerFactionId === 'string'
   );
+}
+
+// --- Custom Generals Persistence ---
+
+export function loadCustomGenerals(): CustomGeneralDraft[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_GENERALS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CustomGeneralDraft[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomGenerals(list: CustomGeneralDraft[]): boolean {
+  try {
+    localStorage.setItem(CUSTOM_GENERALS_KEY, JSON.stringify(list));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function upsertCustomGeneral(draft: CustomGeneralDraft): CustomGeneralDraft[] {
+  const existing = loadCustomGenerals();
+  const idx = existing.findIndex((d) => d.id === draft.id);
+  const next = idx >= 0 ? existing.map((d, i) => (i === idx ? draft : d)) : [...existing, draft];
+  saveCustomGenerals(next);
+  return next;
+}
+
+export function deleteCustomGeneral(id: string): CustomGeneralDraft[] {
+  const next = loadCustomGenerals().filter((d) => d.id !== id);
+  saveCustomGenerals(next);
+  return next;
 }

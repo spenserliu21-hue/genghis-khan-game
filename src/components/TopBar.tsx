@@ -27,6 +27,8 @@ interface TopBarProps {
   onToggleSound: () => void;
   onEndTurn: () => void;
   onOpenCultureTrade: () => void;
+  onOpenGeneralRoster: () => void;
+  onOpenTalentDiscovery: () => void;
   onOpenRoster: (mode: 'cities' | 'units' | 'caravans') => void;
   onOpenSaveLoad: () => void;
   onOpenHelp: () => void;
@@ -40,6 +42,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSound,
   onEndTurn,
   onOpenCultureTrade,
+  onOpenGeneralRoster,
+  onOpenTalentDiscovery,
   onOpenRoster,
   onOpenSaveLoad,
   onOpenHelp,
@@ -49,7 +53,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   const faction = state.factions[state.playerFactionId];
   const summary = getFactionSummary(state, state.playerFactionId);
   const culture = faction ? CULTURES[faction.culture] : null;
-  const portraitSrc = faction ? RULER_PORTRAITS[faction.id] : undefined;
+  const portraitSrc = faction
+    ? faction.rulerPortraitUrl || RULER_PORTRAITS[faction.id]
+    : undefined;
+  const canDiscoverTalent = state.lastTalentDiscoveryYear < state.year;
 
   return (
     <header className="top-bar">
@@ -59,7 +66,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             {state.year} 年 {SEASON_LABELS[state.season]}
           </span>
           <span style={{ fontSize: 11, color: '#bba98b', fontWeight: 400 }}>
-            第 {state.turn} 季
+            第 {state.turn} 季 · {state.lifespanMode === 'historical' ? '史實壽命' : '架空長壽'}
           </span>
         </div>
 
@@ -125,9 +132,22 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="top-right">
+        <button type="button" className="btn btn-sm" onClick={onOpenGeneralRoster} title="開啟 400 位歐亞武將名鑑與血緣">
+          <Users size={14} color="#a8ccf5" />
+          武將名鑑
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${canDiscoverTalent ? 'btn-talent-ready' : ''}`}
+          onClick={onOpenTalentDiscovery}
+          title={canDiscoverTalent ? '本年度尚可舉賢發掘 1 位新武將！' : '本年度已舉賢，明年春季重置'}
+        >
+          <Sparkles size={14} color={canDiscoverTalent ? '#ffe078' : '#9c8a6e'} />
+          舉賢{canDiscoverTalent ? ' (1)' : ''}
+        </button>
         <button type="button" className="btn btn-sm" onClick={onOpenCultureTrade}>
           <Sparkles size={14} color="#f0c067" />
-          文化與商隊 ({summary.caravanCount})
+          文化商隊 ({summary.caravanCount})
         </button>
         <button
           type="button"

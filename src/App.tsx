@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Scroll } from 'lucide-react';
 import { ChronicleLog } from './components/ChronicleLog';
 import { CultureTradeModal } from './components/CultureTradeModal';
+import { GeneralRosterModal } from './components/GeneralRosterModal';
 import { HelpModal } from './components/HelpModal';
 import { InspectorPanel, type DrawerMode } from './components/InspectorPanel';
 import { SaveLoadModal } from './components/SaveLoadModal';
+import { TalentDiscoveryModal } from './components/TalentDiscoveryModal';
 import { ThreeMapCanvas } from './components/ThreeMapCanvas';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBar } from './components/TopBar';
@@ -14,21 +16,27 @@ import {
   buildImprovement,
   cancelCaravan,
   createInitialGameState,
+  discoverNewGeneral,
   dispatchCaravan,
   endTurn,
   investCity,
   moveUnit,
   recruitUnit,
+  recruitWanderingGeneral,
   setCityTaxRate,
   upgradeCityScale,
 } from './engine/gameEngine';
 import type {
   BuildActionType,
   GameState,
+  General,
+  GeneralGender,
   InvestFocus,
   MapFloatingEffect,
   MapStyleId,
+  NewGameOptions,
   SpecialtyId,
+  TalentFocus,
   TaxRate,
   UnitType,
 } from './types/game';
@@ -46,6 +54,8 @@ export const App: React.FC = () => {
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showCultureTradeModal, setShowCultureTradeModal] = useState(false);
+  const [showGeneralRosterModal, setShowGeneralRosterModal] = useState(false);
+  const [talentModalCityId, setTalentModalCityId] = useState<string | null>(null);
   const [drawerMode, setDrawerMode] = useState<DrawerMode | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [effects, setEffects] = useState<MapFloatingEffect[]>([]);
@@ -82,15 +92,57 @@ export const App: React.FC = () => {
     setFocusTarget({ col, row, nonce: Date.now() + Math.random() });
   }, []);
 
-  const handleStartNewGame = (factionId: string, mapStyle: MapStyleId) => {
+  const handleStartNewGame = (
+    factionId: string,
+    mapStyle: MapStyleId,
+    options?: NewGameOptions
+  ) => {
     playSfx('milestone', soundEnabled);
-    const initial = createInitialGameState(factionId, mapStyle);
+    const initial = createInitialGameState(factionId, mapStyle, options);
     setGameState(initial);
     setDrawerMode(null);
-    const capital = Object.values(initial.cities).find((c) => c.factionId === factionId);
+    const capital = Object.values(initial.cities).find(
+      (c) => c.factionId === initial.playerFactionId
+    );
     if (capital) {
       focusHex(capital.col, capital.row);
     }
+  };
+
+  const handleRecruitWandering = (generalId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = recruitWanderingGeneral(prev, generalId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('milestone', soundEnabled);
+        notify(`成功登庸「${prev.generals[generalId]?.name ?? '名將'}」！`, 'info');
+      }
+      return res.state;
+    });
+  };
+
+  const handleDiscoverGeneral = (params: {
+    cityId: string;
+    focus: TalentFocus;
+    gender: GeneralGender;
+    name: string;
+    portraitUrl: string;
+  }): General | null => {
+    if (!gameState) return null;
+    const res = discoverNewGeneral(gameState, params);
+    if (!res.ok && res.error) {
+      notify(res.error, 'error');
+      return null;
+    }
+    playSfx('milestone', soundEnabled);
+    setGameState(res.state);
+    if (res.general) {
+      const city = gameState.cities[params.cityId];
+      if (city) pushMapEffect(city.col, city.row, `舉賢：${res.general.name}`, '#ffe282');
+      notify(`舉賢成功！「${res.general.name}」正式入朝效力。`, 'info');
+    }
+    return res.general ?? null;
   };
 
   const handleChangeMapStyle = useCallback((mapStyle: MapStyleId) => {
@@ -300,6 +352,13 @@ export const App: React.FC = () => {
             onToggleSound={() => setSoundEnabled((v) => !v)}
             onEndTurn={handleEndTurn}
             onOpenCultureTrade={() => setShowCultureTradeModal(true)}
+            onOpenGeneralRoster={() => setShowGeneralRosterModal(true)}
+            onOpenTalentDiscovery={() => {
+              const cap = Object.values(gameState.cities).find(
+                (c) => c.factionId === gameState.playerFactionId
+              );
+              setTalentModalCityId(cap?.id ?? '');
+            }}
             onOpenRoster={(mode) =>
               setDrawerMode((cur) => (cur === mode ? null : mode))
             }
@@ -344,6 +403,8 @@ export const App: React.FC = () => {
                   onUpgradeCity={handleUpgradeCity}
                   onDispatchCaravan={handleDispatchCaravan}
                   onCancelCaravan={handleCancelCaravan}
+                  onRecruitWandering={handleRecruitWandering}
+                  onOpenTalentDiscovery={(cityId) => setTalentModalCityId(cityId)}
                 />
               )}
 
@@ -378,6 +439,27 @@ export const App: React.FC = () => {
             focusHex(col, row);
           }}
           onCancelCaravan={handleCancelCaravan}
+        />
+      )}
+
+      {showGeneralRosterModal && gameState && (
+        <GeneralRosterModal
+          state={gameState}
+          onRecruitWandering={handleRecruitWandering}
+          onFocusCity={(col, row) => {
+            handleSelectHex(col, row);
+            focusHex(col, row);
+          }}
+          onClose={() => setShowGeneralRosterModal(false)}
+        />
+      )}
+
+      {talentModalCityId !== null && gameState && (
+        <TalentDiscoveryModal
+          state={gameState}
+          defaultCityId={talentModalCityId || undefined}
+          onDiscover={handleDiscoverGeneral}
+          onClose={() => setTalentModalCityId(null)}
         />
       )}
 
