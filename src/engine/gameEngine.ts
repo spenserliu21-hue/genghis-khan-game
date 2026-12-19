@@ -2323,3 +2323,395 @@ export function endTurn(state: GameState): GameState {
   }
   return nextState;
 }
+
+// --- Secret Playtest / Cheat Console Actions ---
+
+export type CheatAction =
+  | { type: 'add_resources'; gold: number; food: number }
+  | { type: 'max_culture' }
+  | { type: 'max_cities' }
+  | { type: 'refill_ap' }
+  | { type: 'spawn_unit'; unitType: UnitType; cityId?: string }
+  | { type: 'reset_talent_quota' }
+  | { type: 'recruit_all_wandering' }
+  | { type: 'max_generals' }
+  | { type: 'toggle_lifespan' }
+  | { type: 'fast_forward_year' }
+  | { type: 'annex_city'; cityId: string };
+
+export function applyCheatAction(state: GameState, action: CheatAction): ActionResult {
+  const faction = state.factions[state.playerFactionId];
+  if (!faction) return { state, ok: false, error: '找不到玩家勢力。' };
+
+  switch (action.type) {
+    case 'add_resources': {
+      return {
+        ok: true,
+        state: {
+          ...state,
+          factions: {
+            ...state.factions,
+            [faction.id]: {
+              ...faction,
+              gold: faction.gold + action.gold,
+              food: faction.food + action.food,
+            },
+          },
+          logs: appendLog(
+            state.logs,
+            createLog(
+              state.year,
+              state.season,
+              `[測試密技] 國庫獲得金 +${action.gold.toLocaleString()}、糧 +${action.food.toLocaleString()}。`,
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+
+    case 'max_culture': {
+      const newCities = { ...state.cities };
+      for (const city of Object.values(state.cities)) {
+        if (city.factionId !== faction.id) continue;
+        newCities[city.id] = {
+          ...city,
+          cultureLevels: {
+            agriculture: 100,
+            pasture: 100,
+            weapons: 100,
+            tactics: 100,
+            commerce: 100,
+            architecture: 100,
+            scholarship: 100,
+            craft: 100,
+          },
+        };
+      }
+      return {
+        ok: true,
+        state: {
+          ...state,
+          cities: newCities,
+          logs: appendLog(
+            state.logs,
+            createLog(
+              state.year,
+              state.season,
+              '[測試密技] 我方所有都市八大文化等級已全滿（100），解鎖全部 18 兵種與 4 大特色建築。',
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+
+    case 'max_cities': {
+      const newCities = { ...state.cities };
+      for (const city of Object.values(state.cities)) {
+        if (city.factionId !== faction.id) continue;
+        newCities[city.id] = {
+          ...city,
+          scale: 5,
+          population: 90000,
+          agriculture: 100,
+          pastoral: 100,
+          commerce: 100,
+          defense: 100,
+          loyalty: 100,
+          investedThisTurn: false,
+        };
+      }
+      return {
+        ok: true,
+        state: {
+          ...state,
+          cities: newCities,
+          logs: appendLog(
+            state.logs,
+            createLog(
+              state.year,
+              state.season,
+              '[測試密技] 我方所有都市已升至 Lv.5，農牧商防民忠全滿（100）並重置內政次數。',
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+
+    case 'refill_ap': {
+      const newUnits = { ...state.units };
+      for (const u of Object.values(state.units)) {
+        if (u.factionId !== faction.id) continue;
+        newUnits[u.id] = { ...u, ap: u.maxAp };
+      }
+      return {
+        ok: true,
+        state: {
+          ...state,
+          units: newUnits,
+          logs: appendLog(
+            state.logs,
+            createLog(state.year, state.season, '[測試密技] 我方全部隊行動力（AP）已補滿。', 'milestone')
+          ),
+        },
+      };
+    }
+
+    case 'spawn_unit': {
+      const spec = UNIT_COSTS[action.unitType];
+      if (!spec) return { state, ok: false, error: '無效的兵種。' };
+      const playerCities = Object.values(state.cities).filter((c) => c.factionId === faction.id);
+      const city =
+        (action.cityId && state.cities[action.cityId]?.factionId === faction.id
+          ? state.cities[action.cityId]
+          : undefined) ?? playerCities[0];
+      if (!city) return { state, ok: false, error: '找不到我方都市以生成部隊。' };
+
+      const occupied = new Set(Object.values(state.units).map((u) => hexKey(u.col, u.row)));
+      let spawn: { col: number; row: number } | undefined;
+
+      if (action.unitType === 'warship') {
+        // Prefer an adjacent ocean hex for warships; fallback to nearest coastal ocean hex, then city
+        const adjOcean = getNeighbors(city.col, city.row, state.mapCols, state.mapRows).find((n) => {
+          const nk = hexKey(n.col, n.row);
+          return state.tiles[nk]?.terrain === 'ocean' && !occupied.has(nk);
+        });
+        if (adjOcean) {
+          spawn = adjOcean;
+        } else {
+          const nearOcean = Object.values(state.tiles).find(
+            (t) =>
+              t.terrain === 'ocean' &&
+              !occupied.has(hexKey(t.col, t.row)) &&
+              hexDistance({ col: city.col, row: city.row }, { col: t.col, row: t.row }) <= 6
+          );
+          if (nearOcean) spawn = { col: nearOcean.col, row: nearOcean.row };
+        }
+      }
+
+      if (!spawn && !occupied.has(hexKey(city.col, city.row))) {
+        spawn = { col: city.col, row: city.row };
+      }
+      if (!spawn) {
+        const nb = getNeighbors(city.col, city.row, state.mapCols, state.mapRows).find((n) => {
+          const nk = hexKey(n.col, n.row);
+          const nt = state.tiles[nk];
+          return nt && TERRAINS[nt.terrain].passable && !occupied.has(nk);
+        });
+        spawn = nb ?? { col: city.col, row: city.row };
+      }
+
+      const unitId = `unit_cheat_${Date.now()}_${entitySeq++}`;
+      const newUnit = {
+        id: unitId,
+        name: `[密]${city.name}${spec.label}`,
+        type: action.unitType,
+        factionId: faction.id,
+        col: spawn.col,
+        row: spawn.row,
+        ap: spec.maxAp,
+        maxAp: spec.maxAp,
+        strength: spec.strength,
+      };
+      return {
+        ok: true,
+        state: {
+          ...state,
+          units: { ...state.units, [unitId]: newUnit },
+          selectedHexKey: hexKey(spawn.col, spawn.row),
+          selectedUnitId: unitId,
+          logs: appendLog(
+            state.logs,
+            createLog(
+              state.year,
+              state.season,
+              `[測試密技] 於「${city.name}」周邊免費生成部隊「${newUnit.name}」。`,
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+
+    case 'reset_talent_quota': {
+      return {
+        ok: true,
+        state: {
+          ...state,
+          lastTalentDiscoveryYear: 0,
+          logs: appendLog(
+            state.logs,
+            createLog(state.year, state.season, '[測試密技] 已重置年度舉賢次數，本年度可立即再次舉賢！', 'milestone')
+          ),
+        },
+      };
+    }
+
+    case 'recruit_all_wandering': {
+      const playerCityIds = new Set(
+        Object.values(state.cities)
+          .filter((c) => c.factionId === faction.id)
+          .map((c) => c.id)
+      );
+      const newGenerals = { ...state.generals };
+      let count = 0;
+      for (const g of Object.values(state.generals)) {
+        if (g.status === 'wandering' && playerCityIds.has(g.cityId)) {
+          newGenerals[g.id] = {
+            ...g,
+            status: 'active',
+            factionId: faction.id,
+            loyalty: 95,
+            role: g.role === 'wandering' ? 'general' : g.role,
+          };
+          count++;
+        }
+      }
+      return {
+        ok: true,
+        state: {
+          ...state,
+          generals: newGenerals,
+          logs: appendLog(
+            state.logs,
+            createLog(
+              state.year,
+              state.season,
+              count > 0
+                ? `[測試密技] 已免費登庸境內 ${count} 位在野武將！`
+                : '[測試密技] 目前我方領地都市內無在野武將可登庸。',
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+
+    case 'max_generals': {
+      const newGenerals = { ...state.generals };
+      let count = 0;
+      for (const g of Object.values(state.generals)) {
+        if (g.status === 'active' && g.factionId === faction.id) {
+          newGenerals[g.id] = {
+            ...g,
+            leadership: 100,
+            combat: 100,
+            intellect: 100,
+            politics: 100,
+            loyalty: 100,
+          };
+          count++;
+        }
+      }
+      return {
+        ok: true,
+        state: {
+          ...state,
+          generals: newGenerals,
+          logs: appendLog(
+            state.logs,
+            createLog(
+              state.year,
+              state.season,
+              `[測試密技] 我方 ${count} 位現役武將四維能力與忠誠已全數拉滿（100）。`,
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+
+    case 'toggle_lifespan': {
+      const nextMode = state.lifespanMode === 'historical' ? 'immortal' : 'historical';
+      return {
+        ok: true,
+        state: {
+          ...state,
+          lifespanMode: nextMode,
+          logs: appendLog(
+            state.logs,
+            createLog(
+              state.year,
+              state.season,
+              `[測試密技] 武將壽命模式已切換為「${nextMode === 'historical' ? '史實壽命' : '架空長壽'}」。`,
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+
+    case 'fast_forward_year': {
+      let working = state;
+      for (let i = 0; i < 4; i++) {
+        working = endTurn(working);
+      }
+      return {
+        ok: true,
+        state: {
+          ...working,
+          logs: appendLog(
+            working.logs,
+            createLog(
+              working.year,
+              working.season,
+              `[測試密技] 時間快進 1 年，目前來到 ${working.year} 年${SEASON_LABELS[working.season]}。`,
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+
+    case 'annex_city': {
+      const target = state.cities[action.cityId];
+      if (!target) return { state, ok: false, error: '找不到指定都市。' };
+      if (target.factionId === faction.id) {
+        return { state, ok: false, error: '此都市已屬於我方。' };
+      }
+      const prevOwner = target.factionId;
+      const newTiles = { ...state.tiles };
+      const key = hexKey(target.col, target.row);
+      if (newTiles[key]) {
+        newTiles[key] = { ...newTiles[key], ownerFactionId: faction.id };
+      }
+      for (let r = Math.max(0, target.row - 2); r <= Math.min(state.mapRows - 1, target.row + 2); r++) {
+        for (let c = Math.max(0, target.col - 2); c <= Math.min(state.mapCols - 1, target.col + 2); c++) {
+          if (hexDistance({ col: target.col, row: target.row }, { col: c, row: r }) <= 2) {
+            const nk = hexKey(c, r);
+            const nt = newTiles[nk];
+            if (nt && TERRAINS[nt.terrain].passable && (nt.ownerFactionId === prevOwner || !nt.ownerFactionId)) {
+              newTiles[nk] = { ...nt, ownerFactionId: faction.id };
+            }
+          }
+        }
+      }
+      return {
+        ok: true,
+        state: {
+          ...state,
+          tiles: newTiles,
+          cities: {
+            ...state.cities,
+            [target.id]: {
+              ...target,
+              factionId: faction.id,
+              loyalty: 90,
+            },
+          },
+          logs: appendLog(
+            state.logs,
+            createLog(
+              state.year,
+              state.season,
+              `[測試密技] 一鍵接管「${target.name}」併入${faction.name}版圖！`,
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+  }
+}

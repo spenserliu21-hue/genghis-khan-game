@@ -34,6 +34,7 @@ interface TopBarProps {
   onOpenHelp: () => void;
   onReturnTitle: () => void;
   onQuickSave: () => void;
+  onSecretSeasonClick?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -49,6 +50,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenHelp,
   onReturnTitle,
   onQuickSave,
+  onSecretSeasonClick,
 }) => {
   const faction = state.factions[state.playerFactionId];
   const summary = getFactionSummary(state, state.playerFactionId);
@@ -61,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="top-bar">
       <div className="top-left">
-        <div className="season-badge">
+        <div className="season-badge" onClick={onSecretSeasonClick}>
           <span>
             {state.year} 年 {SEASON_LABELS[state.season]}
           </span>

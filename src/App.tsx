@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Scroll } from 'lucide-react';
+import { CheatConsoleModal } from './components/CheatConsoleModal';
 import { ChronicleLog } from './components/ChronicleLog';
 import { CultureTradeModal } from './components/CultureTradeModal';
 import { GeneralRosterModal } from './components/GeneralRosterModal';
@@ -13,6 +14,7 @@ import { TopBar } from './components/TopBar';
 import { BUILD_ACTIONS } from './data/cultures';
 import { SPECIALTIES } from './data/trade';
 import {
+  applyCheatAction,
   buildImprovement,
   cancelCaravan,
   createInitialGameState,
@@ -25,6 +27,7 @@ import {
   recruitWanderingGeneral,
   setCityTaxRate,
   upgradeCityScale,
+  type CheatAction,
 } from './engine/gameEngine';
 import type {
   BuildActionType,
@@ -56,7 +59,9 @@ export const App: React.FC = () => {
   const [showCultureTradeModal, setShowCultureTradeModal] = useState(false);
   const [showGeneralRosterModal, setShowGeneralRosterModal] = useState(false);
   const [talentModalCityId, setTalentModalCityId] = useState<string | null>(null);
+  const [showCheatModal, setShowCheatModal] = useState(false);
   const [drawerMode, setDrawerMode] = useState<DrawerMode | null>(null);
+  const secretClickRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [effects, setEffects] = useState<MapFloatingEffect[]>([]);
   const [toast, setToast] = useState<{ text: string; kind: 'info' | 'error' } | null>(null);
@@ -75,6 +80,56 @@ export const App: React.FC = () => {
     const t = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // Secret hotkey: Ctrl+Shift+G (or Cmd+Shift+G) toggles the hidden playtest cheat console
+  useEffect(() => {
+    if (!gameState) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        setShowCheatModal((prev) => !prev);
+        playSfx('milestone', soundEnabled);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [gameState, soundEnabled]);
+
+  const handleSecretSeasonClick = useCallback(() => {
+    const now = Date.now();
+    const cur = secretClickRef.current;
+    if (now - cur.lastAt > 2500) {
+      secretClickRef.current = { count: 1, lastAt: now };
+      return;
+    }
+    const nextCount = cur.count + 1;
+    if (nextCount >= 5) {
+      secretClickRef.current = { count: 0, lastAt: 0 };
+      setShowCheatModal((prev) => !prev);
+      playSfx('milestone', soundEnabled);
+    } else {
+      secretClickRef.current = { count: nextCount, lastAt: now };
+    }
+  }, [soundEnabled]);
+
+  const handleApplyCheat = useCallback(
+    (action: CheatAction) => {
+      setGameState((prev) => {
+        if (!prev) return prev;
+        const res = applyCheatAction(prev, action);
+        if (!res.ok && res.error) {
+          notify(res.error, 'error');
+        } else {
+          playSfx('milestone', soundEnabled);
+          notify('已執行測試密技！', 'info');
+        }
+        return res.state;
+      });
+    },
+    [notify, soundEnabled]
+  );
 
   // Periodically prune expired map floating popups
   useEffect(() => {
@@ -366,9 +421,11 @@ export const App: React.FC = () => {
             onOpenHelp={() => setShowHelpModal(true)}
             onReturnTitle={() => {
               setDrawerMode(null);
+              setShowCheatModal(false);
               setGameState(null);
             }}
             onQuickSave={handleQuickSave}
+            onSecretSeasonClick={handleSecretSeasonClick}
           />
 
           <div className="main-workspace">
@@ -460,6 +517,14 @@ export const App: React.FC = () => {
           defaultCityId={talentModalCityId || undefined}
           onDiscover={handleDiscoverGeneral}
           onClose={() => setTalentModalCityId(null)}
+        />
+      )}
+
+      {showCheatModal && gameState && (
+        <CheatConsoleModal
+          state={gameState}
+          onApplyCheat={handleApplyCheat}
+          onClose={() => setShowCheatModal(false)}
         />
       )}
 

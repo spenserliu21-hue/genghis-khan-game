@@ -16,6 +16,7 @@ import {
 } from '../../utils/hex';
 import { exportSaveToJson, importSaveFromJson } from '../../utils/storage';
 import {
+  applyCheatAction,
   buildImprovement,
   calculateCityPreview,
   canPerformBuildAction,
@@ -867,5 +868,53 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
     expect(state.generals.cust_ruler_1.isRuler).toBe(true);
     expect(state.generals.cust_ret_1.factionId).toBe('custom_player');
     expect(state.generals.cust_ret_1.status).toBe('active');
+  });
+
+  it('applies secret playtest cheat actions cleanly', () => {
+    let state = createInitialGameState('mongol');
+    const goldBefore = state.factions.mongol.gold;
+
+    // add_resources
+    state = applyCheatAction(state, { type: 'add_resources', gold: 10000, food: 5000 }).state;
+    expect(state.factions.mongol.gold).toBe(goldBefore + 10000);
+
+    // max_culture
+    state = applyCheatAction(state, { type: 'max_culture' }).state;
+    expect(state.cities.karakorum.cultureLevels.architecture).toBe(100);
+    expect(canRecruitUnit(state, 'karakorum', 'warship').allowed).toBe(true);
+
+    // refill_ap
+    const worker = Object.values(state.units).find((u) => u.factionId === 'mongol')!;
+    state = {
+      ...state,
+      units: { ...state.units, [worker.id]: { ...worker, ap: 0 } },
+    };
+    state = applyCheatAction(state, { type: 'refill_ap' }).state;
+    expect(state.units[worker.id].ap).toBe(worker.maxAp);
+
+    // spawn_unit
+    const unitCountBefore = Object.keys(state.units).length;
+    state = applyCheatAction(state, { type: 'spawn_unit', unitType: 'indian_war_elephant' }).state;
+    expect(Object.keys(state.units).length).toBe(unitCountBefore + 1);
+    expect(Object.values(state.units).some((u) => u.type === 'indian_war_elephant')).toBe(true);
+
+    // reset_talent_quota
+    state = { ...state, lastTalentDiscoveryYear: 1206 };
+    state = applyCheatAction(state, { type: 'reset_talent_quota' }).state;
+    expect(state.lastTalentDiscoveryYear).toBe(0);
+
+    // toggle_lifespan
+    expect(state.lifespanMode).toBe('historical');
+    state = applyCheatAction(state, { type: 'toggle_lifespan' }).state;
+    expect(state.lifespanMode).toBe('immortal');
+
+    // annex_city
+    state = applyCheatAction(state, { type: 'annex_city', cityId: 'zhongdu' }).state;
+    expect(state.cities.zhongdu.factionId).toBe('mongol');
+
+    // fast_forward_year
+    state = applyCheatAction(state, { type: 'fast_forward_year' }).state;
+    expect(state.year).toBe(1207);
+    expect(state.season).toBe('spring');
   });
 });
