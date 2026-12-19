@@ -11,10 +11,27 @@ import type {
 } from '../types/game';
 import { getNeighbors, hexDistance, hexKey, parseHexKey } from '../utils/hex';
 import { CULTURES } from './cultures';
+import {
+  BAKED_COLS,
+  BAKED_ROWS,
+  BAKED_TERRAIN_ROWS,
+  decodeBakedElevation,
+} from './eurasiaBakedData';
 import { resolveRegionalSpecialty, SPECIALTIES } from './trade';
 
-export const MAP_COLS = 240;
-export const MAP_ROWS = 100;
+export const MAP_COLS = BAKED_COLS;
+export const MAP_ROWS = BAKED_ROWS;
+
+const TERRAIN_CODE_MAP: Record<string, TerrainType> = {
+  o: 'ocean',
+  p: 'plains',
+  s: 'steppe',
+  f: 'forest',
+  d: 'desert',
+  h: 'hills',
+  m: 'mountain',
+  t: 'tundra',
+};
 
 function hashNoise(col: number, row: number): number {
   let n = col * 374761393 + row * 668265263;
@@ -22,343 +39,65 @@ function hashNoise(col: number, row: number): number {
   return ((n ^ (n >> 16)) >>> 0) / 4294967295;
 }
 
-function smoothstep(t: number): number {
-  return t * t * (3 - 2 * t);
-}
-
 /**
- * Continuous deterministic value noise in [0, 1] for smooth coastlines & mountain relief.
+ * Exact baked elevation in [-1.0, +1.0] sampled from public/assets/maps/eurasia_style_a.jpg.
+ * Ocean values map to [-1.0, -0.15]; land rises from [0.02, +1.0] across plains, hills, and snow peaks.
  */
-function valueNoise2D(x: number, y: number): number {
-  const xi = Math.floor(x);
-  const yi = Math.floor(y);
-  const xf = smoothstep(x - xi);
-  const yf = smoothstep(y - yi);
+export function getElevationAt(col: number, row: number, terrain?: TerrainType): number {
+  const c = Math.max(0, Math.min(MAP_COLS - 1, Math.round(col)));
+  const r = Math.max(0, Math.min(MAP_ROWS - 1, Math.round(row)));
+  const arr = decodeBakedElevation();
+  const raw = arr[r * MAP_COLS + c] ?? 80;
 
-  const n00 = hashNoise(xi, yi);
-  const n10 = hashNoise(xi + 1, yi);
-  const n01 = hashNoise(xi, yi + 1);
-  const n11 = hashNoise(xi + 1, yi + 1);
-
-  const nx0 = n00 + (n10 - n00) * xf;
-  const nx1 = n01 + (n11 - n01) * xf;
-  return nx0 + (nx1 - nx0) * yf;
-}
-
-/**
- * Multi-octave fractional Brownian motion in [-1, 1].
- */
-export function fbm2D(x: number, y: number, octaves = 4): number {
-  let sum = 0;
-  let amp = 0.5;
-  let freq = 1;
-  let norm = 0;
-  for (let i = 0; i < octaves; i++) {
-    sum += (valueNoise2D(x * freq, y * freq) * 2 - 1) * amp;
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2.02;
+  if (terrain === 'ocean' || raw <= 52) {
+    return Math.max(-1.0, Math.min(-0.14, -1.0 + (raw / 52) * 0.86));
   }
-  return sum / norm;
-}
-
-function inEllipse(
-  u: number,
-  v: number,
-  cu: number,
-  cv: number,
-  ru: number,
-  rv: number
-): boolean {
-  const dx = (u - cu) / ru;
-  const dy = (v - cv) / rv;
-  return dx * dx + dy * dy <= 1;
+  return Math.max(0.02, Math.min(1.0, (raw - 56) / 199));
 }
 
 /**
- * Continuous elevation helper in [-1.0, +1.0] for 3D terrain mesh displacement and shading.
- */
-export function getElevationAt(col: number, row: number, terrain: TerrainType): number {
-  const u = col / Math.max(1, MAP_COLS - 1);
-  const v = row / Math.max(1, MAP_ROWS - 1);
-  const macro = fbm2D(u * 14 + 3.1, v * 7 + 1.7, 4);
-  const detail = fbm2D(u * 38 + 11.4, v * 19 + 5.2, 3);
-
-  switch (terrain) {
-    case 'ocean':
-      return Math.max(-1.0, Math.min(-0.18, -0.58 + macro * 0.25 + detail * 0.08));
-    case 'plains':
-      return 0.08 + macro * 0.07 + detail * 0.03;
-    case 'steppe':
-      return 0.14 + macro * 0.08 + detail * 0.035;
-    case 'forest':
-      return 0.18 + macro * 0.09 + detail * 0.05;
-    case 'desert':
-      return 0.16 + macro * 0.11 + detail * 0.06;
-    case 'tundra':
-      return 0.12 + macro * 0.08 + detail * 0.04;
-    case 'hills':
-      return 0.38 + Math.abs(macro) * 0.16 + detail * 0.07;
-    case 'mountain': {
-      // Extra lofty peaks for Himalayas, Tibetan Plateau, Pamir & Alps
-      const himalayaBoost = inEllipse(u, v, 0.63, 0.56, 0.09, 0.07) ? 0.22 : 0;
-      const pamirBoost = inEllipse(u, v, 0.56, 0.44, 0.05, 0.05) ? 0.14 : 0;
-      return Math.min(1.0, 0.66 + himalayaBoost + pamirBoost + Math.abs(macro) * 0.18 + Math.abs(detail) * 0.12);
-    }
-  }
-}
-
-/**
- * Deterministic 240x100 Eurasian continent terrain generator using normalized (u, v)
- * coordinates and multi-octave fbm noise for organic coastlines and dramatic mountain chains.
+ * Reads exact baked 240x100 terrain classification aligned pixel-for-pixel to
+ * public/assets/maps/eurasia_style_{a,b,c,d}.jpg, with minor pass carving to guarantee
+ * continuous overland caravan corridors across Eurasia.
  */
 function generateEurasiaTerrain(cols: number, rows: number): Record<string, TerrainType> {
   const terrains: Record<string, TerrainType> = {};
 
   for (let row = 0; row < rows; row++) {
+    const rowStr = BAKED_TERRAIN_ROWS[row] ?? '';
     for (let col = 0; col < cols; col++) {
-      const u = col / (cols - 1);
-      const v = row / (rows - 1);
-
-      const coastNoise = fbm2D(u * 13 + 1.2, v * 7.5 + 2.4, 4);
-      const jitterU = coastNoise * 0.018;
-      const jitterV = fbm2D(u * 15 + 8.3, v * 8.5 + 4.1, 3) * 0.022;
-      const uj = u + jitterU;
-      const vj = v + jitterV;
-
-      let isLand = false;
-
-      // --- 1. Base Eurasia landmass ---
-      // Northern Eurasia / Siberia / Steppe core
-      if (uj >= 0.095 && uj <= 0.905 && vj >= 0.055 && vj <= 0.48) {
-        isLand = true;
-      }
-      // Western Europe (France, Germany, Low Countries)
-      if (inEllipse(uj, vj, 0.14, 0.30, 0.078, 0.128)) {
-        isLand = true;
-      }
-      // Iberia peninsula
-      if (inEllipse(uj, vj, 0.09, 0.405, 0.039, 0.064)) {
-        isLand = true;
-      }
-      // British Isles
-      if (inEllipse(uj, vj, 0.09, 0.238, 0.025, 0.056)) {
-        isLand = true;
-      }
-      // Scandinavia
-      if (inEllipse(uj, vj, 0.21, 0.145, 0.052, 0.096)) {
-        isLand = true;
-      }
-      // Italy boot
-      if (uj >= 0.178 && uj <= 0.214 && vj >= 0.375 && vj <= 0.525) {
-        isLand = true;
-      }
-      // Balkans / Anatolia
-      if (uj >= 0.235 && uj <= 0.395 && vj >= 0.355 && vj <= 0.56) {
-        isLand = true;
-      }
-      // North Africa / Egypt / Levant
-      if (uj >= 0.055 && uj <= 0.315 && vj >= 0.60 && vj <= 0.875) {
-        isLand = true;
-      }
-      // Arabian Peninsula & Mesopotamia
-      if (uj >= 0.318 && uj <= 0.468 && vj >= 0.515 && vj <= 0.83) {
-        isLand = true;
-      }
-      // Persia & Central Asia
-      if (uj >= 0.395 && uj <= 0.655 && vj >= 0.395 && vj <= 0.645) {
-        isLand = true;
-      }
-      // Indian Subcontinent
-      if (inEllipse(uj, vj, 0.59, 0.72, 0.065, 0.168)) {
-        isLand = true;
-      }
-      // Sri Lanka
-      if (inEllipse(u, v, 0.618, 0.885, 0.012, 0.024)) {
-        isLand = true;
-      }
-      // China & East Asia
-      if (uj >= 0.635 && uj <= 0.875 && vj >= 0.30 && vj <= 0.685) {
-        isLand = true;
-      }
-      // Indochina
-      if (uj >= 0.688 && uj <= 0.795 && vj >= 0.655 && vj <= 0.845) {
-        isLand = true;
-      }
-      // Korean Peninsula
-      if (uj >= 0.858 && uj <= 0.892 && vj >= 0.335 && vj <= 0.465) {
-        isLand = true;
-      }
-      // Japanese Archipelago
-      if (
-        (uj >= 0.916 && uj <= 0.946 && vj >= 0.33 && vj <= 0.485) ||
-        (uj >= 0.904 && uj <= 0.922 && vj >= 0.435 && vj <= 0.495)
-      ) {
-        isLand = true;
-      }
-      // Taiwan
-      if (inEllipse(u, v, 0.892, 0.635, 0.008, 0.022)) {
-        isLand = true;
-      }
-
-      // --- 2. Carve Seas, Gulfs & Inland Waters ---
-      // North Sea / Baltic gap
-      if (inEllipse(uj, vj, 0.15, 0.18, 0.033, 0.042)) {
-        isLand = false;
-      }
-      if (uj >= 0.118 && uj <= 0.136 && vj >= 0.195 && vj <= 0.268) {
-        isLand = false; // English Channel
-      }
-      // Mediterranean Sea
-      if (inEllipse(uj, vj, 0.18, 0.545, 0.116, 0.066) && !(uj >= 0.18 && uj <= 0.206 && vj <= 0.505)) {
-        isLand = false;
-      }
-      if (inEllipse(uj, vj, 0.292, 0.562, 0.05, 0.047)) {
-        isLand = false;
-      }
-      // Black Sea
-      if (inEllipse(uj, vj, 0.34, 0.422, 0.043, 0.047)) {
-        isLand = false;
-      }
-      // Caspian Sea
-      if (inEllipse(uj, vj, 0.44, 0.445, 0.022, 0.092)) {
-        isLand = false;
-      }
-      // Aral Sea (subtle inland sea)
-      if (inEllipse(u, v, 0.485, 0.38, 0.011, 0.022)) {
-        isLand = false;
-      }
-      // Red Sea
-      if (uj >= 0.312 && uj <= 0.338 && vj >= 0.655 && vj <= 0.845 && vj - uj * 2.0 >= 0.02) {
-        isLand = false;
-      }
-      // Persian Gulf
-      if (inEllipse(uj, vj, 0.442, 0.682, 0.034, 0.044)) {
-        isLand = false;
-      }
-      // Yellow Sea / East China Sea
-      if (uj >= 0.836 && uj <= 0.864 && vj >= 0.375 && vj <= 0.468) {
-        isLand = false;
-      }
-      if (u >= 0.875 && v >= 0.50) {
-        isLand = false;
-      }
-      // Edge oceans
-      if (v >= 0.915 || v <= 0.025 || u <= 0.02 || u >= 0.975) {
-        isLand = false;
-      }
-
-      if (!isLand) {
-        terrains[hexKey(col, row)] = 'ocean';
-        continue;
-      }
-
-      // --- 3. Assign Biomes with Multi-octave Noise ---
-      const bioNoise = fbm2D(u * 22 + 5.7, v * 11 + 9.2, 3);
-      const n = hashNoise(col + 17, row + 31);
-      let terrain: TerrainType = 'plains';
-
-      if (v <= 0.13 + bioNoise * 0.025) {
-        terrain = 'tundra';
-      } else if (v <= 0.225 + bioNoise * 0.02 && u <= 0.86) {
-        terrain = bioNoise > -0.22 ? 'forest' : 'steppe';
-      } else if (u >= 0.26 && u <= 0.795 && v >= 0.20 && v <= 0.365) {
-        // Great Eurasian Steppe
-        if (u >= 0.402 && u <= 0.432 && v <= 0.305) {
-          // Ural Mountains with passes
-          terrain = bioNoise > 0.1 ? 'mountain' : 'hills';
-        } else {
-          terrain = bioNoise > 0.34 ? 'hills' : bioNoise > 0.14 ? 'plains' : 'steppe';
-        }
-      } else if (u <= 0.285 && v >= 0.24 && v <= 0.505) {
-        // Europe
-        terrain = bioNoise > 0.22 ? 'forest' : bioNoise < -0.24 ? 'hills' : 'plains';
-      } else if (v >= 0.60 && u <= 0.475) {
-        // Sahara & Arabian Desert
-        terrain = bioNoise > 0.36 ? 'hills' : 'desert';
-      } else if (u >= 0.46 && u <= 0.565 && v >= 0.42 && v <= 0.565) {
-        // Central Asian desert / steppe
-        terrain = bioNoise > -0.05 ? 'desert' : 'steppe';
-      } else if (u >= 0.57 && u <= 0.735 && v >= 0.34 && v <= 0.465) {
-        // Taklamakan & Gobi
-        terrain = bioNoise > -0.12 ? 'desert' : 'steppe';
-      } else if (u >= 0.525 && u <= 0.655 && v >= 0.60 && v <= 0.89) {
-        // India
-        terrain = bioNoise > 0.25 ? 'forest' : bioNoise < -0.22 ? 'hills' : 'plains';
-      } else if (u >= 0.69 && u <= 0.89 && v >= 0.34 && v <= 0.84) {
-        // China & Indochina
-        if (v >= 0.68) {
-          terrain = bioNoise > -0.15 ? 'forest' : 'plains';
-        } else {
-          terrain = bioNoise > 0.28 ? 'hills' : bioNoise > 0.06 ? 'forest' : 'plains';
-        }
-      } else {
-        terrain = n > 0.62 ? 'hills' : 'plains';
-      }
-
-      // --- 4. Iconic Mountain Ranges (with navigable historic passes) ---
-      // Pyrenees
-      if (u >= 0.088 && u <= 0.125 && v >= 0.368 && v <= 0.392) {
-        terrain = 'mountain';
-      }
-      // Alps (leave Brenner / western passes near u=0.185)
-      if (u >= 0.15 && u <= 0.224 && v >= 0.342 && v <= 0.376 && !(u >= 0.178 && u <= 0.19)) {
-        terrain = 'mountain';
-      }
-      // Carpathians
-      if (u >= 0.242 && u <= 0.285 && v >= 0.315 && v <= 0.365 && bioNoise > -0.05) {
-        terrain = 'mountain';
-      }
-      // Caucasus (leave Darial pass near u=0.39)
-      if (u >= 0.372 && u <= 0.415 && v >= 0.44 && v <= 0.468 && !(u >= 0.386 && u <= 0.396)) {
-        terrain = 'mountain';
-      }
-      // Zagros (Persia)
-      if (u >= 0.415 && u <= 0.47 && v >= 0.565 && v <= 0.62 && Math.abs((v - 0.565) - (u - 0.415) * 1.0) < 0.022 && !(u >= 0.436 && u <= 0.448)) {
-        terrain = 'mountain';
-      }
-      // Altai (Mongolia western barrier)
-      if (u >= 0.59 && u <= 0.665 && v >= 0.24 && v <= 0.275 && bioNoise > -0.05) {
-        terrain = 'mountain';
-      }
-      // Pamir / Tianshan (leave Silk Road pass along v = 0.395..0.435)
-      if (u >= 0.54 && u <= 0.608 && ((v >= 0.365 && v <= 0.388) || (v >= 0.445 && v <= 0.478))) {
-        terrain = 'mountain';
-      }
-      // Himalayas & Tibetan Plateau
-      if (u >= 0.558 && u <= 0.705 && v >= 0.50 && v <= 0.61) {
-        if (v >= 0.52 && v <= 0.59 && !(u >= 0.625 && u <= 0.638 && v >= 0.535 && v <= 0.56)) {
-          terrain = 'mountain';
-        } else {
-          terrain = 'hills';
-        }
-      }
-      // Sichuan / Qinling hills
-      if (u >= 0.70 && u <= 0.765 && v >= 0.50 && v <= 0.535) {
-        terrain = 'hills';
-      }
-
-      // --- 5. Fertile River Valleys & Silk Road Oases ---
-      // Nile valley
-      if (u >= 0.285 && u <= 0.305 && v >= 0.615 && v <= 0.76) {
-        terrain = 'plains';
-      }
-      // Mesopotamia
-      if (u >= 0.378 && u <= 0.418 && v >= 0.555 && v <= 0.635) {
-        terrain = 'plains';
-      }
-      // Transoxiana (Samarkand / Bukhara)
-      if (u >= 0.472 && u <= 0.528 && v >= 0.42 && v <= 0.472) {
-        terrain = 'plains';
-      }
-      // Hexi Corridor oasis strip
-      if (u >= 0.605 && u <= 0.65 && v >= 0.38 && v <= 0.425) {
-        terrain = 'steppe';
-      }
-
-      terrains[hexKey(col, row)] = terrain;
+      const code = rowStr[col] ?? 'o';
+      terrains[hexKey(col, row)] = TERRAIN_CODE_MAP[code] ?? 'ocean';
     }
   }
+
+  // Ensure narrow historic strategic passes remain navigable for caravans & armies
+  const carvePass = (col0: number, row0: number, col1: number, row1: number, t: TerrainType = 'hills') => {
+    const steps = Math.max(Math.abs(col1 - col0), Math.abs(row1 - row0), 1);
+    for (let i = 0; i <= steps; i++) {
+      const c = Math.round(col0 + ((col1 - col0) * i) / steps);
+      const r = Math.round(row0 + ((row1 - row0) * i) / steps);
+      const key = hexKey(c, r);
+      if (terrains[key] === 'mountain' || terrains[key] === 'ocean') {
+        terrains[key] = t;
+      }
+    }
+  };
+
+  // Bosphorus bridge between Europe and Anatolia
+  carvePass(64, 53, 67, 55, 'plains');
+  // Alps Brenner pass (Venice <-> Central Europe)
+  carvePass(42, 46, 44, 42, 'hills');
+  // Caucasus Darial pass
+  carvePass(88, 50, 91, 56, 'hills');
+  // Pamir / Tianshan Silk Road pass (Samarkand <-> Dunhuang)
+  carvePass(118, 52, 134, 50, 'steppe');
+  carvePass(134, 50, 152, 48, 'desert');
+  // Hexi Corridor (Dunhuang <-> Xingqing <-> Taiyuan)
+  carvePass(152, 48, 171, 47, 'steppe');
+  carvePass(171, 47, 184, 49, 'hills');
+  // Sichuan / Qinling corridor (Chengdu <-> Xiangyang)
+  carvePass(176, 61, 186, 60, 'hills');
 
   return terrains;
 }
@@ -466,7 +205,7 @@ export const CITY_SEEDS: CitySeed[] = [
     id: 'karakorum',
     name: '哈拉和林',
     col: 166,
-    row: 26,
+    row: 36,
     factionId: 'mongol',
     culture: 'mongol',
     scale: 3,
@@ -480,8 +219,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'kerulen',
     name: '克魯倫',
-    col: 185,
-    row: 24,
+    col: 180,
+    row: 35,
     factionId: 'mongol',
     culture: 'mongol',
     scale: 2,
@@ -497,8 +236,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'zhongdu',
     name: '中都',
-    col: 192,
-    row: 36,
+    col: 193,
+    row: 45,
     factionId: 'jin',
     culture: 'chinese',
     scale: 4,
@@ -512,8 +251,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'taiyuan',
     name: '太原',
-    col: 182,
-    row: 40,
+    col: 184,
+    row: 49,
     factionId: 'jin',
     culture: 'chinese',
     scale: 3,
@@ -527,8 +266,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'bianjing',
     name: '汴京',
-    col: 192,
-    row: 46,
+    col: 187,
+    row: 54,
     factionId: 'jin',
     culture: 'chinese',
     scale: 4,
@@ -544,8 +283,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'chengdu',
     name: '成都',
-    col: 170,
-    row: 58,
+    col: 176,
+    row: 61,
     factionId: 'song',
     culture: 'chinese',
     scale: 3,
@@ -559,8 +298,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'xiangyang',
     name: '襄陽',
-    col: 187,
-    row: 56,
+    col: 186,
+    row: 60,
     factionId: 'song',
     culture: 'chinese',
     scale: 3,
@@ -574,8 +313,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'linan',
     name: '臨安',
-    col: 206,
-    row: 58,
+    col: 192,
+    row: 62,
     factionId: 'song',
     culture: 'chinese',
     scale: 5,
@@ -591,8 +330,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'xingqing',
     name: '興慶',
-    col: 170,
-    row: 40,
+    col: 171,
+    row: 47,
     factionId: 'xia',
     culture: 'chinese',
     scale: 3,
@@ -606,8 +345,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'dunhuang',
     name: '敦煌',
-    col: 149,
-    row: 40,
+    col: 152,
+    row: 48,
     factionId: 'xia',
     culture: 'chinese',
     scale: 2,
@@ -623,8 +362,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'samarkand',
     name: '撒馬爾罕',
-    col: 122,
-    row: 44,
+    col: 120,
+    row: 52,
     factionId: 'khwarazm',
     culture: 'islamic',
     scale: 4,
@@ -638,8 +377,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'bukhara',
     name: '布哈拉',
-    col: 115,
-    row: 46,
+    col: 114,
+    row: 53,
     factionId: 'khwarazm',
     culture: 'islamic',
     scale: 3,
@@ -653,8 +392,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'baghdad',
     name: '巴格達',
-    col: 94,
-    row: 58,
+    col: 90,
+    row: 62,
     factionId: 'khwarazm',
     culture: 'islamic',
     scale: 4,
@@ -668,8 +407,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'cairo',
     name: '開羅',
-    col: 70,
-    row: 64,
+    col: 69,
+    row: 71,
     factionId: 'khwarazm',
     culture: 'islamic',
     scale: 3,
@@ -685,8 +424,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'paris',
     name: '巴黎',
-    col: 31,
-    row: 30,
+    col: 28,
+    row: 45,
     factionId: 'europe',
     culture: 'european',
     scale: 4,
@@ -700,8 +439,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'venice',
     name: '威尼斯',
-    col: 48,
-    row: 40,
+    col: 42,
+    row: 48,
     factionId: 'europe',
     culture: 'european',
     scale: 3,
@@ -715,8 +454,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'rome',
     name: '羅馬',
-    col: 46,
-    row: 48,
+    col: 45,
+    row: 53,
     factionId: 'europe',
     culture: 'european',
     scale: 3,
@@ -730,8 +469,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'constantinople',
     name: '君士坦丁堡',
-    col: 72,
-    row: 46,
+    col: 65,
+    row: 54,
     factionId: 'europe',
     culture: 'european',
     scale: 4,
@@ -745,8 +484,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'kiev',
     name: '基輔',
-    col: 74,
-    row: 28,
+    col: 68,
+    row: 39,
     factionId: 'europe',
     culture: 'european',
     scale: 3,
@@ -868,115 +607,111 @@ export const EURASIA_RIVERS: RiverDef[] = [
     id: 'yellow_river',
     name: '黃河',
     points: [
-      { col: 161, row: 40 },
-      { col: 170, row: 40 },
-      { col: 180, row: 40 },
-      { col: 190, row: 44 },
-      { col: 202, row: 42 },
+      { col: 164, row: 50 },
+      { col: 171, row: 47 },
+      { col: 178, row: 47 },
+      { col: 187, row: 54 },
+      { col: 194, row: 50 },
     ],
   },
   {
     id: 'yangtze',
     name: '長江',
     points: [
-      { col: 165, row: 56 },
-      { col: 170, row: 58 },
-      { col: 180, row: 58 },
-      { col: 187, row: 56 },
-      { col: 199, row: 56 },
-      { col: 209, row: 56 },
+      { col: 169, row: 64 },
+      { col: 176, row: 61 },
+      { col: 182, row: 61 },
+      { col: 186, row: 60 },
+      { col: 192, row: 62 },
     ],
   },
   {
     id: 'onon_kerulen',
     name: '斡難－克魯倫河',
     points: [
-      { col: 163, row: 24 },
-      { col: 173, row: 24 },
-      { col: 185, row: 24 },
-      { col: 197, row: 22 },
+      { col: 162, row: 37 },
+      { col: 166, row: 36 },
+      { col: 174, row: 36 },
+      { col: 180, row: 35 },
+      { col: 188, row: 34 },
     ],
   },
   {
     id: 'tigris_euphrates',
     name: '兩河流域',
     points: [
-      { col: 86, row: 50 },
-      { col: 91, row: 54 },
-      { col: 94, row: 58 },
-      { col: 101, row: 64 },
-      { col: 104, row: 66 },
+      { col: 82, row: 55 },
+      { col: 87, row: 59 },
+      { col: 90, row: 62 },
+      { col: 96, row: 67 },
     ],
   },
   {
     id: 'nile',
     name: '尼羅河',
     points: [
-      { col: 70, row: 82 },
-      { col: 70, row: 74 },
-      { col: 70, row: 68 },
-      { col: 70, row: 64 },
-      { col: 70, row: 60 },
+      { col: 69, row: 85 },
+      { col: 69, row: 78 },
+      { col: 69, row: 71 },
+      { col: 69, row: 66 },
     ],
   },
   {
     id: 'danube',
     name: '多瑙河',
     points: [
-      { col: 46, row: 32 },
-      { col: 55, row: 34 },
-      { col: 62, row: 38 },
-      { col: 70, row: 40 },
-      { col: 74, row: 42 },
+      { col: 42, row: 44 },
+      { col: 50, row: 46 },
+      { col: 58, row: 49 },
+      { col: 66, row: 50 },
     ],
   },
   {
     id: 'dnieper',
     name: '第聶伯河',
     points: [
-      { col: 72, row: 20 },
-      { col: 74, row: 28 },
-      { col: 79, row: 36 },
-      { col: 82, row: 40 },
+      { col: 67, row: 31 },
+      { col: 68, row: 39 },
+      { col: 72, row: 45 },
+      { col: 75, row: 49 },
     ],
   },
   {
     id: 'volga',
     name: '伏爾加河',
     points: [
-      { col: 101, row: 22 },
-      { col: 103, row: 30 },
-      { col: 106, row: 36 },
+      { col: 90, row: 28 },
+      { col: 94, row: 36 },
+      { col: 98, row: 44 },
     ],
   },
   {
     id: 'amu_darya',
     name: '阿姆河',
     points: [
-      { col: 132, row: 48 },
-      { col: 124, row: 46 },
-      { col: 118, row: 44 },
-      { col: 116, row: 39 },
+      { col: 125, row: 55 },
+      { col: 118, row: 53 },
+      { col: 112, row: 50 },
+      { col: 109, row: 45 },
     ],
   },
   {
     id: 'indus',
     name: '印度河',
     points: [
-      { col: 135, row: 58 },
-      { col: 133, row: 66 },
-      { col: 131, row: 74 },
-      { col: 130, row: 81 },
+      { col: 125, row: 61 },
+      { col: 122, row: 66 },
+      { col: 120, row: 71 },
     ],
   },
   {
     id: 'ganges',
     name: '恆河',
     points: [
-      { col: 134, row: 62 },
-      { col: 142, row: 66 },
-      { col: 149, row: 70 },
-      { col: 154, row: 74 },
+      { col: 130, row: 66 },
+      { col: 138, row: 69 },
+      { col: 146, row: 71 },
+      { col: 152, row: 73 },
     ],
   },
 ];
@@ -1094,7 +829,7 @@ export function buildEurasiaWorld(playerFactionId: string): {
       }
     }
 
-    // Expanded claim territory around city (radius 3 for scale >= 4, radius 2 otherwise)
+    // Claim territory around city (radius 3 for scale >= 4, radius 2 otherwise)
     const claimRadius = seed.scale >= 4 ? 3 : 2;
     for (
       let r = Math.max(0, seed.row - claimRadius);
@@ -1151,26 +886,24 @@ export function buildEurasiaWorld(playerFactionId: string): {
     }
   }
 
-  // Seed ~65 well-spaced wild regional specialty resource nodes across 240x100 Eurasia
+  // Seed ~65 well-spaced wild regional specialty resource nodes aligned to the real Eurasia+Japan map
   const seededResources: Array<{ col: number; row: number }> = [];
   const prioritySpots: Array<[number, number]> = [
-    [223, 42], // Japan (japanese_lacquer)
-    [209, 40], // Korea (korean_ginseng)
-    [142, 72], // India (indian_spices_gems)
-    [178, 74], // Indochina (southeast_ivory)
-    [94, 72],  // Arabia (arabian_frankincense)
-    [113, 56], // Persia (persian_turquoise)
-    [22, 40],  // Iberia (iberian_olive_silver)
-    [53, 14],  // Scandinavia / Baltic (amber_honey)
-    [132, 12], // Siberia (siberian_sable)
-    [175, 12], // Eastern Siberia (siberian_sable)
-    [67, 32],  // Pontic Steppe
-    [115, 28], // Kazakh Steppe
-    [163, 30], // Near Karakorum (wild horses)
-    [202, 56], // Near Linan (silk)
-    [173, 56], // Near Chengdu (tea)
-    [34, 28],  // Near Paris (wine/wool)
-    [122, 46], // Within 2 hexes of Samarkand -> resolves to persian_turquoise
+    [218, 61], // Japan (japanese_lacquer)
+    [204, 59], // Korea (korean_ginseng)
+    [135, 76], // India (indian_spices_gems)
+    [170, 82], // Indochina (southeast_ivory)
+    [92, 74],  // Arabia (arabian_frankincense)
+    [105, 64], // Persia (persian_turquoise)
+    [20, 55],  // Iberia (iberian_olive_silver)
+    [45, 22],  // Scandinavia / Baltic (amber_honey)
+    [130, 18], // Western Siberia (siberian_sable)
+    [175, 18], // Eastern Siberia (siberian_sable)
+    [164, 38], // Near Karakorum (wild horses)
+    [190, 61], // Near Linan (silk)
+    [175, 63], // Near Chengdu (tea)
+    [30, 44],  // Near Paris (wine/wool)
+    [120, 54], // Within 2 hexes of Samarkand (120, 52) -> resolves to persian_turquoise
   ];
 
   const tryPlaceResource = (col: number, row: number) => {
@@ -1195,14 +928,12 @@ export function buildEurasiaWorld(playerFactionId: string): {
     }
   }
 
-  for (let row = 6; row < MAP_ROWS - 12; row += 4) {
+  for (let row = 8; row < MAP_ROWS - 12; row += 4) {
     for (let col = 12; col < MAP_COLS - 10; col += 6) {
       if (seededResources.length >= 65) break;
       const noise = hashNoise(col * 3 + 5, row * 7 + 11);
       if (noise < 0.34) continue;
-      const tooClose = seededResources.some(
-        (p) => hexDistance(p, { col, row }) < 10
-      );
+      const tooClose = seededResources.some((p) => hexDistance(p, { col, row }) < 10);
       if (tooClose) continue;
       tryPlaceResource(col, row);
     }

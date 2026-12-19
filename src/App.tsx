@@ -27,6 +27,7 @@ import type {
   GameState,
   InvestFocus,
   MapFloatingEffect,
+  MapStyleId,
   SpecialtyId,
   TaxRate,
   UnitType,
@@ -81,9 +82,9 @@ export const App: React.FC = () => {
     setFocusTarget({ col, row, nonce: Date.now() + Math.random() });
   }, []);
 
-  const handleStartNewGame = (factionId: string) => {
+  const handleStartNewGame = (factionId: string, mapStyle: MapStyleId) => {
     playSfx('milestone', soundEnabled);
-    const initial = createInitialGameState(factionId);
+    const initial = createInitialGameState(factionId, mapStyle);
     setGameState(initial);
     setDrawerMode(null);
     const capital = Object.values(initial.cities).find((c) => c.factionId === factionId);
@@ -91,6 +92,11 @@ export const App: React.FC = () => {
       focusHex(capital.col, capital.row);
     }
   };
+
+  const handleChangeMapStyle = useCallback((mapStyle: MapStyleId) => {
+    playSfx('click', soundEnabled);
+    setGameState((prev) => (prev ? { ...prev, mapStyle } : prev));
+  }, [soundEnabled]);
 
   const handleLoadState = (loaded: GameState) => {
     playSfx('click', soundEnabled);
@@ -315,6 +321,7 @@ export const App: React.FC = () => {
                 onSelectHex={handleSelectHex}
                 onClearSelection={handleClearSelection}
                 onMoveUnit={handleMoveUnit}
+                onChangeMapStyle={handleChangeMapStyle}
               />
 
               {drawerMode && (

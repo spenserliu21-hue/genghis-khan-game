@@ -415,7 +415,7 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
 export const SPECIALTY_ORDER = Object.keys(SPECIALTIES) as SpecialtyId[];
 
 /**
- * Resolves authentic regional specialty based on normalized Eurasian coordinates & terrain.
+ * Resolves authentic regional specialty based on normalized Eurasian+Japan coordinates & terrain.
  */
 export function resolveRegionalSpecialty(
   col: number,
@@ -428,41 +428,41 @@ export function resolveRegionalSpecialty(
   const v = row / Math.max(1, rows);
 
   // 1. Far East Islands & Peninsulas
-  if (u >= 0.9 && v >= 0.32 && v <= 0.52) return 'japanese_lacquer';
-  if (u >= 0.85 && u < 0.9 && v >= 0.32 && v <= 0.48) return 'korean_ginseng';
+  if (u >= 0.87 && v >= 0.48 && v <= 0.68) return 'japanese_lacquer';
+  if (u >= 0.825 && u < 0.87 && v >= 0.54 && v <= 0.64) return 'korean_ginseng';
 
   // 2. Siberia / Northern Taiga
-  if (v <= 0.19) return 'siberian_sable';
+  if (v <= 0.24) return 'siberian_sable';
 
   // 3. Southern Asia & Indochina
-  if (u >= 0.52 && u <= 0.66 && v >= 0.6) return 'indian_spices_gems';
-  if (u >= 0.68 && u <= 0.82 && v >= 0.66) return 'southeast_ivory';
+  if (u >= 0.5 && u <= 0.65 && v >= 0.66) return 'indian_spices_gems';
+  if (u >= 0.66 && u <= 0.8 && v >= 0.72) return 'southeast_ivory';
 
   // 4. Arabia & Persia / Levant
-  if (u >= 0.32 && u <= 0.47 && v >= 0.62) return 'arabian_frankincense';
-  if (u >= 0.4 && u <= 0.535 && v >= 0.46 && v <= 0.62) return 'persian_turquoise';
-  if (u >= 0.26 && u <= 0.35 && v >= 0.6) return 'spices_cotton';
+  if (u >= 0.32 && u <= 0.47 && v >= 0.66) return 'arabian_frankincense';
+  if (u >= 0.39 && u <= 0.525 && v >= 0.535 && v <= 0.68) return 'persian_turquoise';
+  if (u >= 0.25 && u <= 0.35 && v >= 0.64) return 'spices_cotton';
 
   // 5. Europe & Mediterranean
-  if (u <= 0.15 && v >= 0.36) return 'iberian_olive_silver';
-  if (u >= 0.26 && u <= 0.37 && v <= 0.36) return 'amber_honey';
-  if (u <= 0.24 && v >= 0.38) return 'marble_relics';
-  if (u <= 0.28 && v <= 0.36) return 'wine_wool';
-  if (u >= 0.25 && u <= 0.37 && v >= 0.38 && v <= 0.54) return 'imperial_purple';
+  if (u <= 0.14 && v >= 0.5) return 'iberian_olive_silver';
+  if (u >= 0.16 && u <= 0.36 && v <= 0.42) return 'amber_honey';
+  if (u <= 0.24 && v >= 0.48) return 'marble_relics';
+  if (u <= 0.26 && v <= 0.49) return 'wine_wool';
+  if (u >= 0.24 && u <= 0.36 && v >= 0.48 && v <= 0.6) return 'imperial_purple';
 
   // 6. Central Asia & Silk Road
-  if (u >= 0.46 && u <= 0.56 && v >= 0.38 && v < 0.46) return 'samarkand_paper';
-  if (u >= 0.57 && u <= 0.67 && v >= 0.34 && v <= 0.48) return 'jade_scrolls';
+  if (u >= 0.46 && u <= 0.55 && v >= 0.47 && v < 0.535) return 'samarkand_paper';
+  if (u >= 0.56 && u <= 0.72 && v >= 0.42 && v <= 0.54) return 'jade_scrolls';
 
   // 7. Mongolian Steppe
-  if (u >= 0.55 && u <= 0.83 && v >= 0.2 && v <= 0.34) {
-    return u >= 0.74 ? 'furs_dairy' : 'warhorses';
+  if (u >= 0.56 && u <= 0.82 && v >= 0.25 && v <= 0.42) {
+    return u >= 0.73 ? 'furs_dairy' : 'warhorses';
   }
 
   // 8. China Regions
-  if (u >= 0.68 && u <= 0.75 && v >= 0.52 && v <= 0.66) return 'shu_tea';
-  if (u >= 0.76 && u <= 0.88 && v >= 0.52 && v <= 0.66) return 'silk_porcelain';
-  if (u >= 0.73 && u <= 0.86 && v >= 0.34 && v <= 0.5) {
+  if (u >= 0.7 && u <= 0.77 && v >= 0.56 && v <= 0.68) return 'shu_tea';
+  if (u >= 0.77 && u <= 0.85 && v >= 0.56 && v <= 0.7) return 'silk_porcelain';
+  if (u >= 0.73 && u <= 0.84 && v >= 0.42 && v <= 0.56) {
     return terrain === 'hills' ? 'iron_weapons' : 'central_brocade';
   }
 

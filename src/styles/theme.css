@@ -1228,3 +1228,134 @@ select {
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.95);
   white-space: nowrap;
 }
+
+/* Title Screen 4-Style Map Selector */
+.map-style-section {
+  width: 100%;
+  max-width: 1120px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.map-style-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f4dfae;
+}
+
+.map-style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.map-style-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 8px;
+  gap: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-bronze);
+  background: linear-gradient(180deg, rgba(44, 34, 24, 0.92) 0%, rgba(26, 20, 14, 0.96) 100%);
+  color: var(--text-light);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.map-style-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-gold);
+}
+
+.map-style-card.selected {
+  border-color: #f3c468;
+  box-shadow: 0 0 0 2px rgba(217, 167, 78, 0.42), var(--shadow-lg);
+}
+
+.map-style-thumb-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #142a3d;
+  border: 1px solid rgba(199, 154, 75, 0.35);
+}
+
+.map-style-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.map-style-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(184, 126, 43, 0.95);
+  color: #fff8e8;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.map-style-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 2px;
+}
+
+.map-style-info strong {
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  color: #f8e8c6;
+}
+
+.map-style-info span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* In-game Live Style Switcher */
+.style-switcher-group {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(18, 14, 10, 0.88);
+  border: 1px solid var(--border-gold);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.style-switcher-btn {
+  border: none;
+  background: transparent;
+  color: #d6c5a5;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.style-switcher-btn:hover {
+  background: rgba(217, 167, 78, 0.18);
+  color: #fff6de;
+}
+
+.style-switcher-btn.active {
+  background: linear-gradient(180deg, #b87e2b 0%, #8b5b1a 100%);
+  color: #fff8ea;
+}

@@ -1,5 +1,7 @@
 export type CultureId = 'mongol' | 'chinese' | 'islamic' | 'european';
 
+export type MapStyleId = 'style_a' | 'style_b' | 'style_c' | 'style_d';
+
 export type TerrainType =
   | 'ocean'
   | 'plains'
@@ -230,6 +232,7 @@ export interface LogEntry {
 export interface GameState {
   version: number;
   started: boolean;
+  mapStyle: MapStyleId;
   year: number;
   season: Season;
   turn: number;

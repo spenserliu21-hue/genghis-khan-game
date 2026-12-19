@@ -27,6 +27,7 @@ import type {
   GameState,
   InvestFocus,
   LogEntry,
+  MapStyleId,
   Season,
   SpecialtyId,
   TaxRate,
@@ -74,13 +75,17 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-export function createInitialGameState(playerFactionId = 'mongol'): GameState {
+export function createInitialGameState(
+  playerFactionId = 'mongol',
+  mapStyle: MapStyleId = 'style_a'
+): GameState {
   const world = buildEurasiaWorld(playerFactionId);
   const playerFaction = world.factions[playerFactionId] ?? Object.values(world.factions)[0];
 
   return {
     version: 3,
     started: true,
+    mapStyle,
     year: 1206,
     season: 'spring',
     turn: 1,

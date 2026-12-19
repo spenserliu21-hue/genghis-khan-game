@@ -58,6 +58,7 @@ export function migrateGameState(raw: GameState): GameState {
   return {
     ...raw,
     version: Math.max(3, raw.version ?? 1),
+    mapStyle: raw.mapStyle ?? 'style_a',
     cities,
     caravans: raw.caravans ?? {},
     market: raw.market ?? createMarketState(raw.season, raw.turn),

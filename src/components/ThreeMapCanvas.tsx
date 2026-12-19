@@ -8,8 +8,9 @@ import {
   RotateCcw,
   Route,
 } from 'lucide-react';
+import { MAP_STYLE_ORDER, MAP_STYLES } from '../data/assets';
 import { CULTURES, IMPROVEMENT_LABELS, TERRAINS, UNIT_COSTS } from '../data/cultures';
-import { EURASIA_RIVERS, fbm2D, getElevationAt } from '../data/eurasiaMap';
+import { decodeBakedElevation } from '../data/eurasiaBakedData';
 import { SPECIALTIES } from '../data/trade';
 import type {
   Caravan,
@@ -18,16 +19,14 @@ import type {
   GameState,
   HexTile,
   MapFloatingEffect,
+  MapStyleId,
   Season,
-  TerrainType,
   Unit,
 } from '../types/game';
 import {
   getNeighbors,
   getReachableHexes,
   hexKey,
-  hexToPixel,
-  pixelToHex,
   reconstructPath,
 } from '../utils/hex';
 
@@ -38,6 +37,7 @@ interface ThreeMapCanvasProps {
   onSelectHex: (col: number, row: number) => void;
   onClearSelection?: () => void;
   onMoveUnit: (unitId: string, col: number, row: number) => void;
+  onChangeMapStyle?: (style: MapStyleId) => void;
 }
 
 interface TweenPos {
@@ -58,109 +58,115 @@ interface PopupScreenItem {
   alpha: number;
 }
 
-const HEX_SIZE = 1.0;
-const SQRT3 = Math.sqrt(3);
+// Exact 16:9 world dimensions matching the 1344x756 master maps with zero stretching
+const WORLD_W = 355.5556;
+const WORLD_D = 200.0;
 const TEX_W = 2048;
-const TEX_H = 1024;
+const TEX_H = 1152;
+const NORM_W = 1024;
+const NORM_H = 576;
 const SEG_X = 320;
-const SEG_Z = 140;
-const WATER_Y = 0.06;
+const SEG_Z = 180;
+const WATER_Y = 0.04;
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-function getWorldDims(cols: number, rows: number): { width: number; depth: number; originX: number; originZ: number } {
-  const width = (cols + 0.5) * SQRT3 * HEX_SIZE;
-  const depth = ((rows - 1) * 1.5 + 2) * HEX_SIZE;
+/**
+ * Maps odd-r hex (col, row) to normalized [0, 1] UV and centered 3D world coords (wx, wz),
+ * aligned pixel-for-pixel with BAKED_TERRAIN_ROWS in eurasiaBakedData.ts.
+ */
+function hexToUV(col: number, row: number, cols: number, rows: number): { u: number; v: number } {
   return {
-    width,
-    depth,
-    originX: -width / 2,
-    originZ: -depth / 2,
+    u: (col + 0.5 * (row & 1) + 0.5) / (cols + 0.5),
+    v: (row + 0.5) / rows,
   };
 }
 
 function hexToWorld(col: number, row: number, cols: number, rows: number): { wx: number; wz: number } {
-  const { originX, originZ } = getWorldDims(cols, rows);
-  const px = hexToPixel(col, row, HEX_SIZE);
+  const { u, v } = hexToUV(col, row, cols, rows);
   return {
-    wx: px.x + originX + HEX_SIZE * SQRT3 * 0.5,
-    wz: px.y + originZ + HEX_SIZE,
+    wx: (u - 0.5) * WORLD_W,
+    wz: (v - 0.5) * WORLD_D,
   };
 }
 
 function worldToHex(wx: number, wz: number, cols: number, rows: number): { col: number; row: number } {
-  const { originX, originZ } = getWorldDims(cols, rows);
-  return pixelToHex(wx - originX - HEX_SIZE * SQRT3 * 0.5, wz - originZ - HEX_SIZE, HEX_SIZE);
+  const u = clamp(wx / WORLD_W + 0.5, 0, 1);
+  const v = clamp(wz / WORLD_D + 0.5, 0, 1);
+  const estRow = clamp(Math.floor(v * rows), 0, rows - 1);
+  const estCol = clamp(Math.floor(u * (cols + 0.5) - 0.5 * (estRow & 1)), 0, cols - 1);
+
+  let bestCol = estCol;
+  let bestRow = estRow;
+  let bestDist = Infinity;
+
+  for (let dr = -1; dr <= 1; dr++) {
+    const nr = estRow + dr;
+    if (nr < 0 || nr >= rows) continue;
+    for (let dc = -1; dc <= 1; dc++) {
+      const nc = estCol + dc;
+      if (nc < 0 || nc >= cols) continue;
+      const h = hexToUV(nc, nr, cols, rows);
+      const dx = (h.u - u) * WORLD_W;
+      const dz = (h.v - v) * WORLD_D;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDist) {
+        bestDist = d2;
+        bestCol = nc;
+        bestRow = nr;
+      }
+    }
+  }
+  return { col: bestCol, row: bestRow };
 }
 
-function mapElevationToY(elev: number, terrain: TerrainType): number {
-  if (terrain === 'ocean') {
-    return clamp(elev * 2.1, -1.9, -0.26);
+function byteToWorldY(rawByte: number, reliefScale: number): number {
+  if (rawByte <= 52) {
+    // Ocean bathymetry slightly below water plane
+    return -1.4 + (rawByte / 52) * 1.18;
   }
-  switch (terrain) {
-    case 'plains':
-      return 0.28 + Math.max(0, elev) * 1.35;
-    case 'steppe':
-      return 0.36 + Math.max(0, elev) * 1.55;
-    case 'forest':
-      return 0.42 + Math.max(0, elev) * 1.7;
-    case 'desert':
-      return 0.34 + Math.max(0, elev) * 1.5;
-    case 'tundra':
-      return 0.32 + Math.max(0, elev) * 1.3;
-    case 'hills':
-      return 0.92 + Math.max(0, elev) * 2.35;
-    case 'mountain':
-      return 2.1 + Math.max(0, elev) * 4.85;
-  }
+  const t = clamp((rawByte - 56) / 199, 0, 1);
+  // Subtle lowlands, dramatic hills & towering Himalayan relief
+  const shaped = Math.pow(t, 1.32) * 13.5 * reliefScale;
+  return 0.16 + shaped;
 }
 
 /**
- * Bilinear heightfield sampler matching the terrain mesh vertices.
+ * Builds a smoothed bilinear heightfield sampler directly from the baked 240x100 elevation bytes.
  */
-function createHeightSampler(tiles: Record<string, HexTile>, cols: number, rows: number) {
-  const grid = new Float32Array(cols * rows);
-  const landMask = new Float32Array(cols * rows);
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const tile = tiles[hexKey(c, r)];
-      const terrain: TerrainType = tile?.terrain ?? 'ocean';
-      const idx = r * cols + c;
-      landMask[idx] = terrain === 'ocean' ? 0 : 1;
-      const elev = getElevationAt(c, r, terrain);
-      grid[idx] = mapElevationToY(elev, terrain);
-    }
+function createBakedHeightSampler(cols: number, rows: number) {
+  const raw = decodeBakedElevation();
+  const baseGrid = new Float32Array(cols * rows);
+  for (let i = 0; i < cols * rows; i++) {
+    baseGrid[i] = raw[i] ?? 80;
   }
 
-  // Soft 1-pass box blur to create smooth organic coastlines and mountain skirts
-  const smoothed = new Float32Array(cols * rows);
+  // Gentle 1-pass box blur to smooth vertex transitions along ridges and coastlines
+  const smoothBytes = new Float32Array(cols * rows);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const idx = r * cols + c;
-      let sum = grid[idx] * 2.4;
-      let weight = 2.4;
+      let sum = baseGrid[idx] * 2.5;
+      let w = 2.5;
       for (let dr = -1; dr <= 1; dr++) {
+        const nr = r + dr;
+        if (nr < 0 || nr >= rows) continue;
         for (let dc = -1; dc <= 1; dc++) {
           if (dc === 0 && dr === 0) continue;
           const nc = c + dc;
-          const nr = r + dr;
-          if (nc >= 0 && nc < cols && nr >= 0 && nr < rows) {
-            const w = dc === 0 || dr === 0 ? 0.55 : 0.3;
-            sum += grid[nr * cols + nc] * w;
-            weight += w;
-          }
+          if (nc < 0 || nc >= cols) continue;
+          const kw = dc === 0 || dr === 0 ? 0.55 : 0.3;
+          sum += baseGrid[nr * cols + nc] * kw;
+          w += kw;
         }
       }
-      smoothed[idx] = sum / weight;
+      smoothBytes[idx] = sum / w;
     }
   }
 
-  const { width, depth, originX, originZ } = getWorldDims(cols, rows);
-
-  const sampleUV = (u: number, v: number): number => {
+  const sampleByteUV = (u: number, v: number): number => {
     const fc = clamp(u * (cols - 1), 0, cols - 1.001);
     const fr = clamp(v * (rows - 1), 0, rows - 1.001);
     const c0 = Math.floor(fc);
@@ -170,273 +176,85 @@ function createHeightSampler(tiles: Record<string, HexTile>, cols: number, rows:
     const tx = fc - c0;
     const ty = fr - r0;
 
-    const h00 = smoothed[r0 * cols + c0];
-    const h10 = smoothed[r0 * cols + c1];
-    const h01 = smoothed[r1 * cols + c0];
-    const h11 = smoothed[r1 * cols + c1];
+    const h00 = smoothBytes[r0 * cols + c0];
+    const h10 = smoothBytes[r0 * cols + c1];
+    const h01 = smoothBytes[r1 * cols + c0];
+    const h11 = smoothBytes[r1 * cols + c1];
     const hx0 = h00 + (h10 - h00) * tx;
     const hx1 = h01 + (h11 - h01) * tx;
     return hx0 + (hx1 - hx0) * ty;
   };
 
-  const sampleLandMask = (u: number, v: number): number => {
-    const fc = clamp(u * (cols - 1), 0, cols - 1.001);
-    const fr = clamp(v * (rows - 1), 0, rows - 1.001);
-    const c0 = Math.floor(fc);
-    const r0 = Math.floor(fr);
-    const c1 = Math.min(cols - 1, c0 + 1);
-    const r1 = Math.min(rows - 1, r0 + 1);
-    const tx = fc - c0;
-    const ty = fr - r0;
-    const m00 = landMask[r0 * cols + c0];
-    const m10 = landMask[r0 * cols + c1];
-    const m01 = landMask[r1 * cols + c0];
-    const m11 = landMask[r1 * cols + c1];
-    const mx0 = m00 + (m10 - m00) * tx;
-    const mx1 = m01 + (m11 - m01) * tx;
-    return mx0 + (mx1 - mx0) * ty;
+  const sampleWorldY = (wx: number, wz: number, reliefScale: number): number => {
+    const u = wx / WORLD_W + 0.5;
+    const v = wz / WORLD_D + 0.5;
+    return byteToWorldY(sampleByteUV(u, v), reliefScale);
   };
 
-  const sampleWorld = (wx: number, wz: number): number => {
-    const u = (wx - originX) / width;
-    const v = (wz - originZ) / depth;
-    return sampleUV(u, v);
-  };
-
-  return { sampleUV, sampleLandMask, sampleWorld, heightGrid: smoothed };
-}
-
-function getBiomeRGB(terrain: TerrainType, season: Season): [number, number, number] {
-  if (season === 'winter') {
-    switch (terrain) {
-      case 'ocean': return [15, 44, 72];
-      case 'plains': return [142, 152, 138];
-      case 'steppe': return [162, 165, 154];
-      case 'forest': return [70, 92, 82];
-      case 'desert': return [192, 168, 126];
-      case 'hills': return [124, 122, 114];
-      case 'mountain': return [196, 202, 208];
-      case 'tundra': return [204, 214, 220];
-    }
-  }
-  if (season === 'autumn') {
-    switch (terrain) {
-      case 'ocean': return [14, 47, 74];
-      case 'plains': return [124, 128, 60];
-      case 'steppe': return [166, 132, 64];
-      case 'forest': return [84, 78, 42];
-      case 'desert': return [198, 162, 102];
-      case 'hills': return [128, 108, 76];
-      case 'mountain': return [116, 106, 94];
-      case 'tundra': return [150, 158, 152];
-    }
-  }
-  if (season === 'summer') {
-    switch (terrain) {
-      case 'ocean': return [12, 48, 78];
-      case 'plains': return [72, 122, 48];
-      case 'steppe': return [156, 142, 68];
-      case 'forest': return [40, 82, 42];
-      case 'desert': return [208, 174, 112];
-      case 'hills': return [118, 106, 74];
-      case 'mountain': return [112, 104, 94];
-      case 'tundra': return [134, 146, 142];
-    }
-  }
-  // Spring default — lush Style-A realistic satellite relief palette
-  switch (terrain) {
-    case 'ocean': return [12, 46, 76];
-    case 'plains': return [82, 128, 56];
-    case 'steppe': return [150, 142, 74];
-    case 'forest': return [46, 86, 48];
-    case 'desert': return [200, 166, 108];
-    case 'hills': return [116, 106, 76];
-    case 'mountain': return [108, 100, 90];
-    case 'tundra': return [142, 152, 148];
-  }
+  return { sampleByteUV, sampleWorldY };
 }
 
 /**
- * Generates high-resolution 2048x1024 Style-A realistic satellite albedo texture with rivers,
- * shallow coastal shelves, mountain snow caps, and organic fbm terrain micro-detail.
+ * Generates an albedo CanvasTexture from the loaded 16:9 artwork, applying subtle
+ * style-specific artistic finishing and seasonal tinting so A/B/C/D remain vividly distinct.
  */
-function buildTerrainAlbedoTexture(
-  state: GameState,
-  sampler: ReturnType<typeof createHeightSampler>
+function buildStyledAlbedoTexture(
+  img: HTMLImageElement,
+  style: MapStyleId,
+  season: Season
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = TEX_W;
   canvas.height = TEX_H;
   const ctx = canvas.getContext('2d')!;
-  const img = ctx.createImageData(TEX_W, TEX_H);
-  const data = img.data;
 
-  const cols = state.mapCols;
-  const rows = state.mapRows;
-  const { width, depth, originX, originZ } = getWorldDims(cols, rows);
+  ctx.drawImage(img, 0, 0, TEX_W, TEX_H);
 
-  // Precompute integer biome RGB table to avoid allocations per pixel
-  const biomeTable: Record<TerrainType, [number, number, number]> = {
-    ocean: getBiomeRGB('ocean', state.season),
-    plains: getBiomeRGB('plains', state.season),
-    steppe: getBiomeRGB('steppe', state.season),
-    forest: getBiomeRGB('forest', state.season),
-    desert: getBiomeRGB('desert', state.season),
-    hills: getBiomeRGB('hills', state.season),
-    mountain: getBiomeRGB('mountain', state.season),
-    tundra: getBiomeRGB('tundra', state.season),
-  };
-
-  for (let py = 0; py < TEX_H; py++) {
-    const v = py / (TEX_H - 1);
-    const wz = originZ + v * depth;
-    for (let px = 0; px < TEX_W; px++) {
-      const u = px / (TEX_W - 1);
-      const wx = originX + u * width;
-
-      const hx = worldToHex(wx, wz, cols, rows);
-      const col = clamp(hx.col, 0, cols - 1);
-      const row = clamp(hx.row, 0, rows - 1);
-      const tile = state.tiles[hexKey(col, row)];
-      const terrain: TerrainType = tile?.terrain ?? 'ocean';
-
-      const landMask = sampler.sampleLandMask(u, v);
-      const heightY = sampler.sampleUV(u, v);
-      const micro = fbm2D(u * 68 + 2.1, v * 34 + 6.7, 3);
-      const ridge = fbm2D(u * 32 + 12.3, v * 16 + 3.4, 2);
-
-      let r = 0;
-      let g = 0;
-      let b = 0;
-
-      if (landMask < 0.42) {
-        // Ocean: deep abyss -> mid sapphire -> turquoise continental shelf
-        const shelf = clamp((landMask + 0.08) / 0.5, 0, 1);
-        const depthShade = clamp((heightY + 1.8) / 1.5, 0, 1);
-        const deepR = 8;
-        const deepG = 32;
-        const deepB = 58;
-        const shallowR = 36;
-        const shallowG = 114;
-        const shallowB = 136;
-        const mix = clamp(shelf * 0.72 + depthShade * 0.28 + micro * 0.07, 0, 1);
-        r = deepR + (shallowR - deepR) * mix;
-        g = deepG + (shallowG - deepG) * mix;
-        b = deepB + (shallowB - deepB) * mix;
-
-        // Subtle shoreline surf highlight
-        if (landMask > 0.34) {
-          const foam = (landMask - 0.34) / 0.08;
-          r += foam * 48;
-          g += foam * 58;
-          b += foam * 54;
-        }
-      } else {
-        const base = biomeTable[terrain === 'ocean' ? 'plains' : terrain];
-        r = base[0];
-        g = base[1];
-        b = base[2];
-
-        // Organic satellite detail shading
-        const variation = micro * 24 + ridge * 14;
-        r += variation * 0.9;
-        g += variation;
-        b += variation * 0.7;
-
-        // Sand ripples in desert
-        if (terrain === 'desert') {
-          const dune = Math.sin(u * 210 + v * 75 + micro * 3.5) * 10;
-          r += dune;
-          g += dune * 0.85;
-          b += dune * 0.55;
-        }
-
-        // Lush valley tint along lowlands & elevation-based mountain snow caps
-        if (heightY > 2.2) {
-          // Rock -> Alpine Scree -> Snow Cap
-          const rockT = clamp((heightY - 2.2) / 1.8, 0, 1);
-          r = r + (116 - r) * rockT;
-          g = g + (108 - g) * rockT;
-          b = b + (98 - b) * rockT;
-
-          const snowLine = state.season === 'winter' ? 2.65 : state.season === 'autumn' ? 3.5 : 3.9;
-          if (heightY > snowLine - micro * 0.55) {
-            const snowT = clamp((heightY - (snowLine - micro * 0.55)) / 0.95, 0, 1);
-            r = r + (236 - r) * snowT;
-            g = g + (242 - g) * snowT;
-            b = b + (248 - b) * snowT;
-          }
-        } else if (landMask < 0.68) {
-          // Warm coastal sand/beach edge
-          const beach = (0.68 - landMask) / 0.26;
-          r = r + (182 - r) * beach * 0.35;
-          g = g + (168 - g) * beach * 0.35;
-          b = b + (122 - b) * beach * 0.35;
-        }
-
-        // Ambient shading near steep slopes (pseudo hillshade enhancement)
-        const hRight = sampler.sampleUV(Math.min(1, u + 0.0025), v);
-        const hDown = sampler.sampleUV(u, Math.min(1, v + 0.004));
-        const slope = (heightY - hRight) * 28 + (heightY - hDown) * 20;
-        r += slope * 9;
-        g += slope * 8.5;
-        b += slope * 7.5;
-      }
-
-      const off = (py * TEX_W + px) * 4;
-      data[off] = clamp(Math.round(r), 0, 255);
-      data[off + 1] = clamp(Math.round(g), 0, 255);
-      data[off + 2] = clamp(Math.round(b), 0, 255);
-      data[off + 3] = 255;
-    }
+  // Style-specific artistic color grading so all 4 options stand apart clearly
+  if (style === 'style_b') {
+    // Antique medieval parchment & sepia vellum glaze
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = 'rgba(232, 206, 160, 0.34)';
+    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.fillStyle = 'rgba(182, 138, 76, 0.25)';
+    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (style === 'style_c') {
+    // Classical Song-dynasty Blue-Green Shanshui mineral pigment (石綠／石青＋絹本)
+    ctx.globalCompositeOperation = 'color';
+    ctx.fillStyle = 'rgba(64, 136, 118, 0.22)';
+    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.fillStyle = 'rgba(220, 210, 178, 0.28)';
+    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (style === 'style_d') {
+    // Imperial war-room carved walnut/bronze diorama contrast boost
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = 'rgba(196, 168, 128, 0.28)';
+    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.fillStyle = 'rgba(148, 112, 68, 0.22)';
+    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.globalCompositeOperation = 'source-over';
   }
 
-  ctx.putImageData(img, 0, 0);
-
-  // Draw smooth azure rivers with fertile valley halos
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const river of EURASIA_RIVERS) {
-    if (river.points.length < 2) continue;
-    const pts = river.points.map((p) => {
-      const w = hexToWorld(p.col, p.row, cols, rows);
-      return {
-        x: ((w.wx - originX) / width) * TEX_W,
-        y: ((w.wz - originZ) / depth) * TEX_H,
-      };
-    });
-
-    const traceRiver = () => {
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length - 1; i++) {
-        const mx = (pts[i].x + pts[i + 1].x) * 0.5;
-        const my = (pts[i].y + pts[i + 1].y) * 0.5;
-        ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-      }
-      ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
-    };
-
-    // Fertile riverbank glow
-    traceRiver();
-    ctx.strokeStyle = 'rgba(72, 128, 66, 0.36)';
-    ctx.lineWidth = 10;
-    ctx.stroke();
-
-    // Riverbank shadow edge
-    traceRiver();
-    ctx.strokeStyle = 'rgba(18, 62, 86, 0.55)';
-    ctx.lineWidth = 5;
-    ctx.stroke();
-
-    // Bright water channel
-    traceRiver();
-    ctx.strokeStyle = state.season === 'winter' ? '#92b6c8' : '#3ba2c9';
-    ctx.lineWidth = 2.6;
-    ctx.stroke();
+  // Subtle seasonal atmosphere tint (kept gentle so artwork stays crisp)
+  if (season === 'winter') {
+    ctx.fillStyle = 'rgba(214, 230, 244, 0.19)';
+    ctx.fillRect(0, 0, TEX_W, TEX_H);
+  } else if (season === 'autumn') {
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.fillStyle = 'rgba(212, 146, 72, 0.18)';
+    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (season === 'summer') {
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.fillStyle = 'rgba(255, 242, 200, 0.08)';
+    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.globalCompositeOperation = 'source-over';
   }
-  ctx.restore();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -446,10 +264,88 @@ function buildTerrainAlbedoTexture(
 }
 
 /**
- * Generates transparent overlay texture containing ONLY faction tints, outer borders,
- * paved roads, and optional wild resource medallions — NO hex grid lines by default!
+ * Generates a real Sobel tangent-space Normal Map from the artwork luminance + baked elevation
+ * so directional 3D sunlight carves crisp mountain ridges & valleys matching the painting.
  */
-function buildOverlayTexture(
+function buildNormalMapTexture(
+  img: HTMLImageElement,
+  sampler: ReturnType<typeof createBakedHeightSampler>,
+  strength: number
+): THREE.CanvasTexture {
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = NORM_W;
+  srcCanvas.height = NORM_H;
+  const sctx = srcCanvas.getContext('2d')!;
+  sctx.drawImage(img, 0, 0, NORM_W, NORM_H);
+  const srcData = sctx.getImageData(0, 0, NORM_W, NORM_H).data;
+
+  // Build combined luminance + elevation scalar buffer
+  const heightBuf = new Float32Array(NORM_W * NORM_H);
+  for (let y = 0; y < NORM_H; y++) {
+    const v = y / (NORM_H - 1);
+    for (let x = 0; x < NORM_W; x++) {
+      const u = x / (NORM_W - 1);
+      const idx = y * NORM_W + x;
+      const off = idx * 4;
+      const lum = (0.299 * srcData[off] + 0.587 * srcData[off + 1] + 0.114 * srcData[off + 2]) / 255;
+      const baked = sampler.sampleByteUV(u, v) / 255;
+      heightBuf[idx] = baked * 0.72 + lum * 0.28;
+    }
+  }
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = NORM_W;
+  outCanvas.height = NORM_H;
+  const octx = outCanvas.getContext('2d')!;
+  const outImg = octx.createImageData(NORM_W, NORM_H);
+  const outData = outImg.data;
+
+  for (let y = 0; y < NORM_H; y++) {
+    const y0 = Math.max(0, y - 1);
+    const y1 = Math.min(NORM_H - 1, y + 1);
+    for (let x = 0; x < NORM_W; x++) {
+      const x0 = Math.max(0, x - 1);
+      const x1 = Math.min(NORM_W - 1, x + 1);
+
+      const tl = heightBuf[y0 * NORM_W + x0];
+      const t = heightBuf[y0 * NORM_W + x];
+      const tr = heightBuf[y0 * NORM_W + x1];
+      const l = heightBuf[y * NORM_W + x0];
+      const r = heightBuf[y * NORM_W + x1];
+      const bl = heightBuf[y1 * NORM_W + x0];
+      const b = heightBuf[y1 * NORM_W + x];
+      const br = heightBuf[y1 * NORM_W + x1];
+
+      const gx = (tr + 2 * r + br) - (tl + 2 * l + bl);
+      const gy = (bl + 2 * b + br) - (tl + 2 * t + tr);
+
+      let nx = -gx * strength;
+      let ny = -gy * strength;
+      let nz = 1.0;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len;
+      ny /= len;
+      nz /= len;
+
+      const off = (y * NORM_W + x) * 4;
+      outData[off] = Math.round((nx * 0.5 + 0.5) * 255);
+      outData[off + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      outData[off + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      outData[off + 3] = 255;
+    }
+  }
+
+  octx.putImageData(outImg, 0, 0);
+  const texture = new THREE.CanvasTexture(outCanvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/**
+ * Generates smooth, non-jagged overlay CanvasTexture with soft blurred faction territory auras,
+ * organic golden-stone roads, and optional wild specialty medallions — NO hex grid lines!
+ */
+function buildSmoothOverlayTexture(
   state: GameState,
   showResources: boolean
 ): THREE.CanvasTexture {
@@ -461,129 +357,96 @@ function buildOverlayTexture(
 
   const cols = state.mapCols;
   const rows = state.mapRows;
-  const { width, depth, originX, originZ } = getWorldDims(cols, rows);
-  const scaleX = TEX_W / width;
-  const scaleZ = TEX_H / depth;
-
-  const toCanvas = (wx: number, wz: number) => ({
-    x: (wx - originX) * scaleX,
-    y: (wz - originZ) * scaleZ,
-  });
-
-  // 1. Subtle faction territory fill + crisp outer national border edges
-  const hexCornersOffset = (size: number) => {
-    const pts: Array<{ dx: number; dz: number }> = [];
-    for (let i = 0; i < 6; i++) {
-      const ang = (Math.PI / 180) * (60 * i - 30);
-      pts.push({ dx: Math.cos(ang) * size, dz: Math.sin(ang) * size });
-    }
-    return pts;
-  };
-  const corners = hexCornersOffset(HEX_SIZE * 1.03);
-
-  // Mapping from getNeighbors order to corresponding hex edge corner pairs
-  // Odd-r neighbor order in hex.ts: [E, NE, NW, W, SW, SE]
-  const drawTerritoryEdges = (col: number, row: number, color: string) => {
-    const isOdd = (row & 1) === 1;
-    const deltas: Array<[number, number, number, number]> = isOdd
-      ? [
-          [1, 0, 0, 1],    // E
-          [1, -1, 5, 0],   // NE
-          [0, -1, 4, 5],   // NW
-          [-1, 0, 3, 4],   // W
-          [0, 1, 2, 3],    // SW
-          [1, 1, 1, 2],    // SE
-        ]
-      : [
-          [1, 0, 0, 1],    // E
-          [0, -1, 5, 0],   // NE
-          [-1, -1, 4, 5],  // NW
-          [-1, 0, 3, 4],   // W
-          [-1, 1, 2, 3],   // SW
-          [0, 1, 1, 2],    // SE
-        ];
-
-    const center = hexToWorld(col, row, cols, rows);
-    const tile = state.tiles[hexKey(col, row)];
-    if (!tile || !tile.ownerFactionId) return;
-
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-
-    for (const [dc, dr, cA, cB] of deltas) {
-      const nc = col + dc;
-      const nr = row + dr;
-      const neighbor = nc >= 0 && nc < cols && nr >= 0 && nr < rows ? state.tiles[hexKey(nc, nr)] : undefined;
-      if (neighbor?.ownerFactionId === tile.ownerFactionId) continue;
-
-      const pA = toCanvas(center.wx + corners[cA].dx, center.wz + corners[cA].dz);
-      const pB = toCanvas(center.wx + corners[cB].dx, center.wz + corners[cB].dz);
-      ctx.beginPath();
-      ctx.moveTo(pA.x, pA.y);
-      ctx.lineTo(pB.x, pB.y);
-      ctx.stroke();
-    }
+  const toCanvas = (col: number, row: number) => {
+    const { u, v } = hexToUV(col, row, cols, rows);
+    return { x: u * TEX_W, y: v * TEX_H };
   };
 
+  // 1. Soft organic faction territory glow (drawn per faction on offscreen canvas -> zero hex zigzags!)
+  const factionTiles = new Map<string, HexTile[]>();
   for (const tile of Object.values(state.tiles)) {
-    if (!tile.ownerFactionId) continue;
-    const faction = state.factions[tile.ownerFactionId];
-    if (!faction) continue;
-
-    const w = hexToWorld(tile.col, tile.row, cols, rows);
-    const p = toCanvas(w.wx, w.wz);
-
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const cp = toCanvas(w.wx + corners[i].dx, w.wz + corners[i].dz);
-      if (i === 0) ctx.moveTo(cp.x, cp.y);
-      else ctx.lineTo(cp.x, cp.y);
+    if (!tile.ownerFactionId || tile.terrain === 'ocean') continue;
+    let list = factionTiles.get(tile.ownerFactionId);
+    if (!list) {
+      list = [];
+      factionTiles.set(tile.ownerFactionId, list);
     }
-    ctx.closePath();
-    ctx.globalAlpha = 0.14;
-    ctx.fillStyle = faction.color;
-    ctx.fill();
-
-    ctx.globalAlpha = 0.85;
-    drawTerritoryEdges(tile.col, tile.row, faction.accentColor ?? faction.color);
-    // Avoid unused warning for p
-    void p;
+    list.push(tile);
   }
 
-  // 2. Stone-paved Eurasian roads connecting adjacent road/city/caravanserai tiles
-  ctx.globalAlpha = 1;
+  const maskCanvas = document.createElement('canvas');
+  maskCanvas.width = 512;
+  maskCanvas.height = 288;
+  const mctx = maskCanvas.getContext('2d')!;
+
+  const mxScale = 512 / TEX_W;
+  const myScale = 288 / TEX_H;
+
+  for (const [factionId, tiles] of factionTiles.entries()) {
+    const faction = state.factions[factionId];
+    if (!faction) continue;
+
+    mctx.clearRect(0, 0, 512, 288);
+    mctx.filter = 'blur(3.2px)';
+    mctx.fillStyle = faction.color;
+    for (const t of tiles) {
+      const p = toCanvas(t.col, t.row);
+      mctx.beginPath();
+      mctx.arc(p.x * mxScale, p.y * myScale, 3.8, 0, Math.PI * 2);
+      mctx.fill();
+    }
+    mctx.filter = 'none';
+
+    // Gentle translucent inner fill
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.drawImage(maskCanvas, 0, 0, TEX_W, TEX_H);
+
+    // Subtle soft glowing outline via drop-shadowed pass
+    ctx.globalAlpha = 0.42;
+    ctx.shadowColor = faction.accentColor ?? faction.color;
+    ctx.shadowBlur = 10;
+    ctx.drawImage(maskCanvas, 0, 0, TEX_W, TEX_H);
+    ctx.restore();
+  }
+
+  // 2. Smooth golden-stone overland roads
+  ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  const roadPairs: Array<{ ax: number; ay: number; bx: number; by: number }> = [];
   for (const tile of Object.values(state.tiles)) {
     if (!tile.hasRoad && !tile.cityId && tile.improvement !== 'caravanserai') continue;
-    const wA = hexToWorld(tile.col, tile.row, cols, rows);
-    const pA = toCanvas(wA.wx, wA.wz);
-
-    const neighbors = getNeighbors(tile.col, tile.row, cols, rows);
-    for (const n of neighbors) {
+    const pA = toCanvas(tile.col, tile.row);
+    for (const n of getNeighbors(tile.col, tile.row, cols, rows)) {
       if (n.row < tile.row || (n.row === tile.row && n.col <= tile.col)) continue;
       const nt = state.tiles[hexKey(n.col, n.row)];
       if (!nt || (!nt.hasRoad && !nt.cityId && nt.improvement !== 'caravanserai')) continue;
-
-      const wB = hexToWorld(n.col, n.row, cols, rows);
-      const pB = toCanvas(wB.wx, wB.wz);
-
-      ctx.beginPath();
-      ctx.moveTo(pA.x, pA.y);
-      ctx.lineTo(pB.x, pB.y);
-      ctx.strokeStyle = 'rgba(42, 28, 16, 0.72)';
-      ctx.lineWidth = 4.2;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(pA.x, pA.y);
-      ctx.lineTo(pB.x, pB.y);
-      ctx.strokeStyle = '#e7c98e';
-      ctx.lineWidth = 2.1;
-      ctx.stroke();
+      const pB = toCanvas(n.col, n.row);
+      roadPairs.push({ ax: pA.x, ay: pA.y, bx: pB.x, by: pB.y });
     }
   }
+
+  ctx.strokeStyle = 'rgba(38, 24, 12, 0.55)';
+  ctx.lineWidth = 4.6;
+  ctx.beginPath();
+  for (const s of roadPairs) {
+    ctx.moveTo(s.ax, s.ay);
+    ctx.lineTo(s.bx, s.by);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(238, 206, 138, 0.85)';
+  ctx.lineWidth = 2.0;
+  ctx.setLineDash([7, 4]);
+  ctx.beginPath();
+  for (const s of roadPairs) {
+    ctx.moveTo(s.ax, s.ay);
+    ctx.lineTo(s.bx, s.by);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
 
   // 3. Optional wild regional specialty medallions
   if (showResources) {
@@ -593,19 +456,18 @@ function buildOverlayTexture(
       if (!tile.resourceSpecialtyId || tile.cityId) continue;
       const spec = SPECIALTIES[tile.resourceSpecialtyId];
       if (!spec) continue;
-      const w = hexToWorld(tile.col, tile.row, cols, rows);
-      const p = toCanvas(w.wx, w.wz);
+      const p = toCanvas(tile.col, tile.row);
 
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 7.5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(20, 14, 10, 0.85)';
+      ctx.arc(p.x, p.y, 8.2, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(18, 13, 9, 0.86)';
       ctx.fill();
       ctx.lineWidth = 1.6;
       ctx.strokeStyle = spec.color;
       ctx.stroke();
 
       ctx.fillStyle = spec.color;
-      ctx.font = 'bold 8.5px "Noto Serif TC", sans-serif';
+      ctx.font = 'bold 9.5px "Noto Serif TC", sans-serif';
       ctx.fillText(spec.shortSymbol, p.x, p.y + 0.5);
     }
   }
@@ -630,8 +492,8 @@ function createTextSprite(
 ): THREE.Sprite {
   const {
     color = '#fff6df',
-    bg = 'rgba(18, 14, 10, 0.82)',
-    border = 'rgba(229, 185, 92, 0.72)',
+    bg = 'rgba(18, 14, 10, 0.84)',
+    border = 'rgba(229, 185, 92, 0.78)',
     fontSize = 26,
     dotColor,
     scale = 1,
@@ -647,7 +509,6 @@ function createTextSprite(
   canvas.width = Math.max(64, Math.ceil(metrics.width + padX + 16));
   canvas.height = Math.ceil(fontSize + padY * 2);
 
-  // Rounded badge background
   const radius = 10;
   ctx.fillStyle = bg;
   ctx.strokeStyle = border;
@@ -685,7 +546,7 @@ function createTextSprite(
   });
   const sprite = new THREE.Sprite(mat);
   const aspect = canvas.width / canvas.height;
-  const worldH = 1.9 * scale;
+  const worldH = 1.95 * scale;
   sprite.scale.set(worldH * aspect, worldH, 1);
   sprite.renderOrder = 25;
   return sprite;
@@ -694,12 +555,11 @@ function createTextSprite(
 function createCityModel(culture: CultureId, factionColor: string, cityScale: number): THREE.Group {
   const group = new THREE.Group();
   const s = 0.72 + cityScale * 0.12;
-  const accentMat = new THREE.MeshStandardMaterial({ color: factionColor, roughness: 0.45, metalness: 0.18 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: factionColor, roughness: 0.45, metalness: 0.2 });
   const stoneMat = new THREE.MeshStandardMaterial({ color: '#d8ceb8', roughness: 0.75 });
   const roofDarkMat = new THREE.MeshStandardMaterial({ color: '#473428', roughness: 0.7 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: '#e6b852', roughness: 0.35, metalness: 0.55 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#e6b852', roughness: 0.35, metalness: 0.58 });
 
-  // Shared circular stone plinth
   const base = new THREE.Mesh(
     new THREE.CylinderGeometry(1.15 * s, 1.32 * s, 0.35 * s, 10),
     stoneMat
@@ -710,7 +570,6 @@ function createCityModel(culture: CultureId, factionColor: string, cityScale: nu
   group.add(base);
 
   if (culture === 'mongol') {
-    // Royal golden-ivory yurt encampment
     const mainWall = new THREE.Mesh(new THREE.CylinderGeometry(0.66 * s, 0.7 * s, 0.5 * s, 12), stoneMat);
     mainWall.position.y = 0.6 * s;
     mainWall.castShadow = true;
@@ -725,7 +584,6 @@ function createCityModel(culture: CultureId, factionColor: string, cityScale: nu
     finial.position.y = 1.35 * s;
     group.add(finial);
 
-    // Side smaller gers
     for (const [ox, oz] of [[-0.65, 0.42], [0.68, 0.32]]) {
       const gw = new THREE.Mesh(new THREE.CylinderGeometry(0.26 * s, 0.28 * s, 0.28 * s, 8), stoneMat);
       gw.position.set(ox * s, 0.46 * s, oz * s);
@@ -735,7 +593,6 @@ function createCityModel(culture: CultureId, factionColor: string, cityScale: nu
       group.add(gd);
     }
   } else if (culture === 'chinese') {
-    // Walled city with tiered pagoda palace
     const wall = new THREE.Mesh(new THREE.BoxGeometry(1.55 * s, 0.52 * s, 1.45 * s), stoneMat);
     wall.position.y = 0.55 * s;
     wall.castShadow = true;
@@ -757,7 +614,6 @@ function createCityModel(culture: CultureId, factionColor: string, cityScale: nu
     roof2.castShadow = true;
     group.add(roof2);
   } else if (culture === 'islamic') {
-    // Turquoise dome mosque with flanking minarets
     const hall = new THREE.Mesh(new THREE.BoxGeometry(1.35 * s, 0.55 * s, 1.35 * s), stoneMat);
     hall.position.y = 0.55 * s;
     hall.castShadow = true;
@@ -785,7 +641,6 @@ function createCityModel(culture: CultureId, factionColor: string, cityScale: nu
       group.add(top);
     }
   } else {
-    // European stone keep with corner towers & spires
     const keep = new THREE.Mesh(new THREE.BoxGeometry(1.1 * s, 1.05 * s, 1.1 * s), new THREE.MeshStandardMaterial({ color: '#b4afa4', roughness: 0.78 }));
     keep.position.y = 0.8 * s;
     keep.castShadow = true;
@@ -839,12 +694,14 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   onSelectHex,
   onClearSelection,
   onMoveUnit,
+  onChangeMapStyle,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
 
   const [showResources, setShowResources] = useState(true);
   const [showTradeRoutes, setShowTradeRoutes] = useState(true);
+  const [loadedStyleImg, setLoadedStyleImg] = useState<HTMLImageElement | null>(null);
   const [hoverInfo, setHoverInfo] = useState<{
     col: number;
     row: number;
@@ -854,7 +711,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   } | null>(null);
   const [popups, setPopups] = useState<PopupScreenItem[]>([]);
 
-  // Refs holding mutable latest props/state for animation loop
+  const imgCacheRef = useRef<Map<MapStyleId, HTMLImageElement>>(new Map());
   const stateRef = useRef(state);
   stateRef.current = state;
   const effectsRef = useRef(effects);
@@ -865,22 +722,22 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   onClearSelectionRef.current = onClearSelection;
   const onMoveUnitRef = useRef(onMoveUnit);
   onMoveUnitRef.current = onMoveUnit;
+  const reliefScaleRef = useRef(MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale);
+  reliefScaleRef.current = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
 
-  // Camera rig state
   const camRigRef = useRef({
-    targetX: 48,
+    targetX: 65,
     targetZ: -20,
-    desiredTargetX: 48,
+    desiredTargetX: 65,
     desiredTargetZ: -20,
-    distance: 76,
-    desiredDistance: 76,
-    pitch: 0.92, // radians from horizontal (~53°)
-    desiredPitch: 0.92,
+    distance: 108,
+    desiredDistance: 108,
+    pitch: 0.96,
+    desiredPitch: 0.96,
     yaw: 0,
     desiredYaw: 0,
   });
 
-  // Three.js scene object refs
   const threeRef = useRef<{
     renderer: THREE.WebGLRenderer;
     scene: THREE.Scene;
@@ -897,14 +754,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     commandGridGroup: THREE.Group;
     pathPreviewGroup: THREE.Group;
     selectionRing: THREE.Mesh;
-    sampler: ReturnType<typeof createHeightSampler>;
+    sampler: ReturnType<typeof createBakedHeightSampler>;
     unitMeshes: Map<string, THREE.Group>;
     caravanMeshes: Map<string, THREE.Group>;
     unitTweens: Map<string, TweenPos>;
     caravanTweens: Map<string, TweenPos>;
   } | null>(null);
 
-  // Reachable hexes for currently selected player unit
   const selectedUnit: Unit | null = useMemo(() => {
     if (!state.selectedUnitId) return null;
     const u = state.units[state.selectedUnitId];
@@ -921,60 +777,70 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   reachableRef.current = reachable;
 
   const hoverHexRef = useRef<string | null>(null);
-  const lastSeasonRef = useRef<Season | null>(null);
 
-  // Reusable height sampler (computed once per map dimensions / initial world load)
   const heightSampler = useMemo(
-    () => createHeightSampler(state.tiles, state.mapCols, state.mapRows),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.mapCols, state.mapRows, state.started]
+    () => createBakedHeightSampler(state.mapCols, state.mapRows),
+    [state.mapCols, state.mapRows]
   );
 
-  // Focus camera helper
+  // Preload & cache the selected 16:9 style texture
+  useEffect(() => {
+    const styleId: MapStyleId = state.mapStyle ?? 'style_a';
+    const cached = imgCacheRef.current.get(styleId);
+    if (cached) {
+      setLoadedStyleImg(cached);
+      return;
+    }
+
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      imgCacheRef.current.set(styleId, img);
+      if (!cancelled) setLoadedStyleImg(img);
+    };
+    img.src = MAP_STYLES[styleId].texturePath;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [state.mapStyle]);
+
   const jumpCameraToHex = useCallback(
     (col: number, row: number, dist?: number) => {
       const w = hexToWorld(col, row, stateRef.current.mapCols, stateRef.current.mapRows);
       const rig = camRigRef.current;
-      const dims = getWorldDims(stateRef.current.mapCols, stateRef.current.mapRows);
-      rig.desiredTargetX = clamp(w.wx, -dims.width * 0.44, dims.width * 0.44);
-      rig.desiredTargetZ = clamp(w.wz, -dims.depth * 0.42, dims.depth * 0.42);
+      rig.desiredTargetX = clamp(w.wx, -WORLD_W * 0.45, WORLD_W * 0.45);
+      rig.desiredTargetZ = clamp(w.wz, -WORLD_D * 0.44, WORLD_D * 0.44);
       if (typeof dist === 'number') {
-        rig.desiredDistance = clamp(dist, 16, 155);
+        rig.desiredDistance = clamp(dist, 22, 235);
       }
     },
     []
   );
 
   const resetCamera = useCallback(() => {
-    const cap = Object.values(stateRef.current.cities).find(
-      (c) => c.factionId === stateRef.current.playerFactionId
-    );
     const rig = camRigRef.current;
-    rig.desiredPitch = 0.9;
+    rig.desiredPitch = 0.96;
     rig.desiredYaw = 0;
-    rig.desiredDistance = 78;
-    if (cap) {
-      jumpCameraToHex(cap.col, cap.row, 68);
-    } else {
-      rig.desiredTargetX = 0;
-      rig.desiredTargetZ = 0;
-    }
-  }, [jumpCameraToHex]);
+    rig.desiredTargetX = 0;
+    rig.desiredTargetZ = 0;
+    rig.desiredDistance = 178;
+  }, []);
 
-  // Apply focus target changes from App
   useEffect(() => {
     if (!focusTarget) return;
-    jumpCameraToHex(focusTarget.col, focusTarget.row, Math.min(camRigRef.current.desiredDistance, 56));
+    jumpCameraToHex(focusTarget.col, focusTarget.row, Math.min(camRigRef.current.desiredDistance, 78));
   }, [focusTarget, jumpCameraToHex]);
 
-  // Initialize Three.js WebGL scene once
+  // Initialize Three.js scene
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const cols = stateRef.current.mapCols;
     const rows = stateRef.current.mapRows;
-    const { width, depth, originX, originZ } = getWorldDims(cols, rows);
+    const initStyle = MAP_STYLES[stateRef.current.mapStyle ?? 'style_a'];
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -982,76 +848,71 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.08;
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#6b8ea6');
-    scene.fog = new THREE.FogExp2('#88a8bd', 0.0021);
+    scene.background = new THREE.Color(initStyle.bgColor);
+    scene.fog = new THREE.FogExp2(initStyle.fogColor, 0.0014);
 
     const camera = new THREE.PerspectiveCamera(
       44,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.5,
-      620
+      820
     );
 
-    // Cinematic warm sunlight + sky/ground hemisphere bounce
-    const hemiLight = new THREE.HemisphereLight('#d6ecff', '#5e4c36', 0.72);
+    const hemiLight = new THREE.HemisphereLight('#e6f2ff', '#5d4a34', 0.85);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight('#ffe4ba', 1.68);
-    sunLight.position.set(110, 145, 85);
+    const sunLight = new THREE.DirectionalLight('#ffe6be', 1.45);
+    sunLight.position.set(120, 150, 95);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
-    sunLight.shadow.camera.left = -220;
-    sunLight.shadow.camera.right = 220;
-    sunLight.shadow.camera.top = 110;
-    sunLight.shadow.camera.bottom = -110;
+    sunLight.shadow.camera.left = -210;
+    sunLight.shadow.camera.right = 210;
+    sunLight.shadow.camera.top = 120;
+    sunLight.shadow.camera.bottom = -120;
     sunLight.shadow.camera.near = 20;
-    sunLight.shadow.camera.far = 360;
-    sunLight.shadow.bias = -0.0006;
+    sunLight.shadow.camera.far = 420;
+    sunLight.shadow.bias = -0.0005;
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight('#7da7cc', 0.35);
-    fillLight.position.set(-140, 70, -90);
+    const fillLight = new THREE.DirectionalLight('#93b5d6', 0.35);
+    fillLight.position.set(-140, 80, -110);
     scene.add(fillLight);
 
-    // Build displaced 3D terrain mesh
-    const terrainGeo = new THREE.PlaneGeometry(width, depth, SEG_X, SEG_Z);
+    // Build 320x180 displaced 16:9 terrain mesh
+    const terrainGeo = new THREE.PlaneGeometry(WORLD_W, WORLD_D, SEG_X, SEG_Z);
     terrainGeo.rotateX(-Math.PI / 2);
     const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < posAttr.count; i++) {
       const wx = posAttr.getX(i);
       const wz = posAttr.getZ(i);
-      const y = heightSampler.sampleWorld(wx, wz);
-      posAttr.setY(i, y);
+      posAttr.setY(i, heightSampler.sampleWorldY(wx, wz, initStyle.reliefScale));
     }
     terrainGeo.computeVertexNormals();
 
-    const albedoTex = buildTerrainAlbedoTexture(stateRef.current, heightSampler);
-    lastSeasonRef.current = stateRef.current.season;
     const terrainMat = new THREE.MeshStandardMaterial({
-      map: albedoTex,
-      roughness: 0.88,
-      metalness: 0.04,
+      color: '#ffffff',
+      roughness: 0.86,
+      metalness: 0.05,
+      normalScale: new THREE.Vector2(1.4, 1.4),
     });
     const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = false;
     scene.add(terrainMesh);
 
-    // Elevated transparent overlay mesh (territory borders + roads + optional wild resources)
+    // Elevated transparent overlay mesh (soft territory auras + smooth roads + optional resource badges)
     const overlayGeo = terrainGeo.clone();
     const oPos = overlayGeo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < oPos.count; i++) {
-      oPos.setY(i, oPos.getY(i) + 0.08);
+      oPos.setY(i, oPos.getY(i) + 0.14);
     }
     overlayGeo.computeVertexNormals();
 
-    const overlayTex = buildOverlayTexture(stateRef.current, true);
     const overlayMat = new THREE.MeshBasicMaterial({
-      map: overlayTex,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
@@ -1061,15 +922,15 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     overlayMesh.renderOrder = 3;
     scene.add(overlayMesh);
 
-    // Semi-transparent 3D Water Plane
-    const waterGeo = new THREE.PlaneGeometry(width * 1.45, depth * 1.65);
+    // Subtle semi-transparent 3D Water Plane for specular sheen
+    const waterGeo = new THREE.PlaneGeometry(WORLD_W * 1.45, WORLD_D * 1.55);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMat = new THREE.MeshStandardMaterial({
-      color: '#1b6d8f',
+      color: initStyle.waterTint,
       transparent: true,
-      opacity: 0.42,
-      roughness: 0.16,
-      metalness: 0.48,
+      opacity: 0.2,
+      roughness: 0.14,
+      metalness: 0.55,
       depthWrite: false,
     });
     const waterMesh = new THREE.Mesh(waterGeo, waterMat);
@@ -1077,19 +938,19 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     waterMesh.renderOrder = 1;
     scene.add(waterMesh);
 
-    // Winter Snow Particle System
-    const snowCount = 900;
+    // Winter Snow Particles
+    const snowCount = 950;
     const snowPositions = new Float32Array(snowCount * 3);
     for (let i = 0; i < snowCount; i++) {
-      snowPositions[i * 3] = (Math.random() - 0.5) * width;
-      snowPositions[i * 3 + 1] = 2 + Math.random() * 44;
-      snowPositions[i * 3 + 2] = (Math.random() - 0.5) * depth;
+      snowPositions[i * 3] = (Math.random() - 0.5) * WORLD_W;
+      snowPositions[i * 3 + 1] = 2 + Math.random() * 54;
+      snowPositions[i * 3 + 2] = (Math.random() - 0.5) * WORLD_D;
     }
     const snowGeo = new THREE.BufferGeometry();
     snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
     const snowMat = new THREE.PointsMaterial({
       color: '#f2f7fc',
-      size: 0.72,
+      size: 0.78,
       transparent: true,
       opacity: 0.78,
       depthWrite: false,
@@ -1098,7 +959,6 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     snowPoints.visible = stateRef.current.season === 'winter';
     scene.add(snowPoints);
 
-    // Dynamic entity groups
     const citiesGroup = new THREE.Group();
     const improvementsGroup = new THREE.Group();
     const unitsGroup = new THREE.Group();
@@ -1106,7 +966,6 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     const routesGroup = new THREE.Group();
     const commandGridGroup = new THREE.Group();
     const pathPreviewGroup = new THREE.Group();
-
     scene.add(
       improvementsGroup,
       routesGroup,
@@ -1117,13 +976,12 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       caravansGroup
     );
 
-    // Selection ring around active selectedHexKey
-    const ringGeo = new THREE.RingGeometry(0.95, 1.24, 32);
+    const ringGeo = new THREE.RingGeometry(0.95, 1.28, 32);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
       color: '#ffe078',
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -1132,21 +990,18 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     selectionRing.renderOrder = 14;
     scene.add(selectionRing);
 
-    // Initialize camera centered on player's capital
+    // Start viewing the full gorgeous Eurasia+Japan panorama so player immediately sees the artwork!
     const cap = Object.values(stateRef.current.cities).find(
       (c) => c.factionId === stateRef.current.playerFactionId
     );
     if (cap) {
       const cw = hexToWorld(cap.col, cap.row, cols, rows);
-      camRigRef.current.targetX = cw.wx;
-      camRigRef.current.targetZ = cw.wz;
-      camRigRef.current.desiredTargetX = cw.wx;
-      camRigRef.current.desiredTargetZ = cw.wz;
-      camRigRef.current.distance = 62;
-      camRigRef.current.desiredDistance = 62;
-    } else {
-      camRigRef.current.targetX = originX + width * 0.5;
-      camRigRef.current.targetZ = originZ + depth * 0.5;
+      camRigRef.current.targetX = cw.wx * 0.65;
+      camRigRef.current.targetZ = cw.wz * 0.65;
+      camRigRef.current.desiredTargetX = cw.wx * 0.65;
+      camRigRef.current.desiredTargetZ = cw.wz * 0.65;
+      camRigRef.current.distance = 112;
+      camRigRef.current.desiredDistance = 112;
     }
 
     threeRef.current = {
@@ -1172,7 +1027,6 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       caravanTweens: new Map(),
     };
 
-    // --- Input Handling (Pan / Tilt / Zoom / Raycast Click) ---
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     const keysDown = new Set<string>();
@@ -1201,38 +1055,31 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const path = reconstructPath(reachableRef.current, targetKey);
       if (path.length < 2) return;
 
+      const rs = reliefScaleRef.current;
       const pts = path.map((p) => {
         const w = hexToWorld(p.col, p.row, curState.mapCols, curState.mapRows);
-        const y = Math.max(WATER_Y + 0.2, heightSampler.sampleWorld(w.wx, w.wz) + 0.36);
+        const y = Math.max(WATER_Y + 0.25, heightSampler.sampleWorldY(w.wx, w.wz, rs) + 0.42);
         return new THREE.Vector3(w.wx, y, w.wz);
       });
       const curve = new THREE.CatmullRomCurve3(pts);
-      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(12, path.length * 4), 0.22, 6, false);
-      const tubeMat = new THREE.MeshBasicMaterial({
-        color: '#ffe375',
-        transparent: true,
-        opacity: 0.92,
-      });
+      const tubeGeo = new THREE.TubeGeometry(curve, Math.max(12, path.length * 4), 0.24, 6, false);
+      const tubeMat = new THREE.MeshBasicMaterial({ color: '#ffe375', transparent: true, opacity: 0.92 });
       const tube = new THREE.Mesh(tubeGeo, tubeMat);
       tube.renderOrder = 16;
       pathPreviewGroup.add(tube);
 
-      const dest = pts[pts.length - 1];
       const dot = new THREE.Mesh(
         new THREE.SphereGeometry(0.42, 10, 10),
         new THREE.MeshBasicMaterial({ color: '#fff3a6' })
       );
-      dot.position.copy(dest);
+      dot.position.copy(pts[pts.length - 1]);
       dot.renderOrder = 17;
       pathPreviewGroup.add(dot);
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button === 2) {
-        dragMode = 'orbit';
-      } else if (e.button === 0) {
-        dragMode = 'pan';
-      }
+      if (e.button === 2) dragMode = 'orbit';
+      else if (e.button === 0) dragMode = 'pan';
       downX = e.clientX;
       downY = e.clientY;
       lastX = e.clientX;
@@ -1254,19 +1101,18 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         const sinY = Math.sin(rig.yaw);
         rig.desiredTargetX = clamp(
           rig.desiredTargetX - (dx * cosY + dy * sinY) * panScale,
-          -width * 0.46,
-          width * 0.46
+          -WORLD_W * 0.46,
+          WORLD_W * 0.46
         );
         rig.desiredTargetZ = clamp(
           rig.desiredTargetZ - (-dx * sinY + dy * cosY) * panScale,
-          -depth * 0.44,
-          depth * 0.44
+          -WORLD_D * 0.44,
+          WORLD_D * 0.44
         );
       } else if (dragMode === 'orbit') {
         rig.desiredYaw = clamp(rig.desiredYaw - dx * 0.0055, -0.66, 0.66);
-        rig.desiredPitch = clamp(rig.desiredPitch + dy * 0.0055, 0.56, 1.36);
+        rig.desiredPitch = clamp(rig.desiredPitch + dy * 0.0055, 0.56, 1.38);
       } else {
-        // Hover tooltip & movement path preview
         const hit = getRaycastHit(e.clientX, e.clientY);
         if (!hit) {
           setHoverInfo(null);
@@ -1277,10 +1123,6 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           return;
         }
         const hx = worldToHex(hit.wx, hit.wz, cols, rows);
-        if (hx.col < 0 || hx.col >= cols || hx.row < 0 || hx.row >= rows) {
-          setHoverInfo(null);
-          return;
-        }
         const key = hexKey(hx.col, hx.row);
         const tile = stateRef.current.tiles[key];
         if (tile) {
@@ -1304,22 +1146,16 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         return;
       }
       const hx = worldToHex(hit.wx, hit.wz, cols, rows);
-      if (hx.col < 0 || hx.col >= cols || hx.row < 0 || hx.row >= rows) {
-        onClearSelectionRef.current?.();
-        return;
-      }
       const key = hexKey(hx.col, hx.row);
       const curState = stateRef.current;
       const tile = curState.tiles[key];
       if (!tile) return;
 
-      // If clicking empty ocean without a city/unit -> close contextual panel
       if (tile.terrain === 'ocean' && !tile.cityId) {
         onClearSelectionRef.current?.();
         return;
       }
 
-      // If a player unit is selected and clicked hex is reachable (and not its own spot) -> issue move!
       const selUnitId = curState.selectedUnitId;
       const selUnit = selUnitId ? curState.units[selUnitId] : null;
       if (
@@ -1338,8 +1174,11 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const rig = camRigRef.current;
-      rig.desiredDistance = clamp(rig.desiredDistance + e.deltaY * 0.045, 16, 155);
+      camRigRef.current.desiredDistance = clamp(
+        camRigRef.current.desiredDistance + e.deltaY * 0.055,
+        22,
+        235
+      );
     };
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -1374,7 +1213,6 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', onResize);
 
-    // --- Main Animation Loop ---
     let animId = 0;
     let lastTime = performance.now();
     const tmpVec = new THREE.Vector3();
@@ -1385,8 +1223,8 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       lastTime = now;
 
       const rig = camRigRef.current;
+      const rs = reliefScaleRef.current;
 
-      // Keyboard WASD/Arrow pan & Q/E yaw
       const keySpeed = rig.distance * 0.72 * dt;
       const cosY = Math.cos(rig.yaw);
       const sinY = Math.sin(rig.yaw);
@@ -1399,19 +1237,18 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       if (moveX !== 0 || moveZ !== 0) {
         rig.desiredTargetX = clamp(
           rig.desiredTargetX + (moveX * cosY + moveZ * sinY) * keySpeed,
-          -width * 0.46,
-          width * 0.46
+          -WORLD_W * 0.46,
+          WORLD_W * 0.46
         );
         rig.desiredTargetZ = clamp(
           rig.desiredTargetZ + (-moveX * sinY + moveZ * cosY) * keySpeed,
-          -depth * 0.44,
-          depth * 0.44
+          -WORLD_D * 0.44,
+          WORLD_D * 0.44
         );
       }
       if (keysDown.has('q')) rig.desiredYaw = clamp(rig.desiredYaw + dt * 1.1, -0.66, 0.66);
       if (keysDown.has('e')) rig.desiredYaw = clamp(rig.desiredYaw - dt * 1.1, -0.66, 0.66);
 
-      // Smooth exponential damping
       const lerpFactor = 1 - Math.exp(-10 * dt);
       rig.targetX += (rig.desiredTargetX - rig.targetX) * lerpFactor;
       rig.targetZ += (rig.desiredTargetZ - rig.targetZ) * lerpFactor;
@@ -1426,26 +1263,23 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         camY,
         rig.targetZ + Math.cos(rig.yaw) * horiz
       );
-      camera.lookAt(rig.targetX, 0.5, rig.targetZ);
+      camera.lookAt(rig.targetX, 0.8, rig.targetZ);
 
-      // Subtle water shimmer
-      waterMesh.position.y = WATER_Y + Math.sin(now * 0.0014) * 0.035;
+      waterMesh.position.y = WATER_Y + Math.sin(now * 0.0014) * 0.03;
 
-      // Pulse selection ring
       if (selectionRing.visible) {
         const pulse = 1 + Math.sin(now * 0.0055) * 0.09;
         selectionRing.scale.set(pulse, 1, pulse);
       }
 
-      // Animate drifting winter snow
       if (snowPoints.visible) {
         const sAttr = snowPoints.geometry.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < sAttr.count; i++) {
           let sy = sAttr.getY(i) - dt * 4.5;
           let sx = sAttr.getX(i) + Math.sin(now * 0.001 + i) * dt * 0.8;
           if (sy < 0.5) {
-            sy = 42 + Math.random() * 8;
-            sx = (Math.random() - 0.5) * width;
+            sy = 48 + Math.random() * 8;
+            sx = (Math.random() - 0.5) * WORLD_W;
           }
           sAttr.setX(i, sx);
           sAttr.setY(i, sy);
@@ -1453,7 +1287,6 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         sAttr.needsUpdate = true;
       }
 
-      // Tween unit & caravan positions smoothly over the 3D relief
       const api = threeRef.current;
       if (api) {
         for (const [uid, mesh] of api.unitMeshes.entries()) {
@@ -1463,11 +1296,11 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
             const ease = 1 - Math.pow(1 - p, 3);
             const wx = tw.fromX + (tw.toX - tw.fromX) * ease;
             const wz = tw.fromZ + (tw.toZ - tw.fromZ) * ease;
-            const wy = Math.max(WATER_Y + 0.1, api.sampler.sampleWorld(wx, wz));
-            mesh.position.set(wx, wy + 0.35 + Math.sin(p * Math.PI) * 0.65, wz);
+            const wy = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(wx, wz, rs));
+            mesh.position.set(wx, wy + 0.42 + Math.sin(p * Math.PI) * 0.75, wz);
             if (p >= 1) api.unitTweens.delete(uid);
           } else {
-            mesh.position.y = Math.max(WATER_Y + 0.1, api.sampler.sampleWorld(mesh.position.x, mesh.position.z)) + 0.35 + Math.sin(now * 0.004) * 0.08;
+            mesh.position.y = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(mesh.position.x, mesh.position.z, rs)) + 0.42 + Math.sin(now * 0.004) * 0.08;
           }
         }
 
@@ -1478,14 +1311,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
             const ease = 1 - Math.pow(1 - p, 3);
             const wx = tw.fromX + (tw.toX - tw.fromX) * ease;
             const wz = tw.fromZ + (tw.toZ - tw.fromZ) * ease;
-            const wy = Math.max(WATER_Y + 0.1, api.sampler.sampleWorld(wx, wz));
-            mesh.position.set(wx, wy + 0.38, wz);
+            const wy = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(wx, wz, rs));
+            mesh.position.set(wx, wy + 0.44, wz);
             if (p >= 1) api.caravanTweens.delete(cid);
           }
         }
       }
 
-      // Project floating world popups to screen coords
       const activeEffects = effectsRef.current;
       if (activeEffects.length > 0) {
         const nowWall = Date.now();
@@ -1497,7 +1329,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           if (age > 2200) continue;
           const p = age / 2200;
           const w = hexToWorld(ef.col, ef.row, cols, rows);
-          const wy = heightSampler.sampleWorld(w.wx, w.wz) + 2.6 + p * 4.5;
+          const wy = heightSampler.sampleWorldY(w.wx, w.wz, rs) + 2.8 + p * 4.5;
           tmpVec.set(w.wx, wy, w.wz).project(camera);
           if (tmpVec.z > 1) continue;
           projected.push({
@@ -1539,26 +1371,59 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     };
   }, [heightSampler]);
 
-  // Rebuild seasonal albedo texture only when season changes
+  // Apply loaded style texture, procedural normal map, lighting & vertical relief exaggeration
   useEffect(() => {
     const api = threeRef.current;
-    if (!api) return;
-    if (lastSeasonRef.current === state.season) return;
-    lastSeasonRef.current = state.season;
+    if (!api || !loadedStyleImg) return;
+    const styleId: MapStyleId = state.mapStyle ?? 'style_a';
+    const def = MAP_STYLES[styleId];
 
-    const newTex = buildTerrainAlbedoTexture(state, api.sampler);
+    // Update scene mood
+    api.scene.background = new THREE.Color(def.bgColor);
+    api.scene.fog = new THREE.FogExp2(def.fogColor, styleId === 'style_c' ? 0.0018 : 0.0014);
+    (api.waterMesh.material as THREE.MeshStandardMaterial).color.set(def.waterTint);
+
+    // Update vertex Y relief exaggeration (e.g. Style D diorama uses 1.38x!)
+    const posAttr = api.terrainMesh.geometry.attributes.position as THREE.BufferAttribute;
+    const oPosAttr = api.overlayMesh.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < posAttr.count; i++) {
+      const wx = posAttr.getX(i);
+      const wz = posAttr.getZ(i);
+      const y = api.sampler.sampleWorldY(wx, wz, def.reliefScale);
+      posAttr.setY(i, y);
+      oPosAttr.setY(i, y + 0.14);
+    }
+    posAttr.needsUpdate = true;
+    oPosAttr.needsUpdate = true;
+    api.terrainMesh.geometry.computeVertexNormals();
+    api.overlayMesh.geometry.computeVertexNormals();
+
+    // Update Albedo + Normal Map
     const mat = api.terrainMesh.material as THREE.MeshStandardMaterial;
-    if (mat.map) mat.map.dispose();
-    mat.map = newTex;
-    mat.needsUpdate = true;
-    api.snowPoints.visible = state.season === 'winter';
-  }, [state.season, state]);
+    const newAlbedo = buildStyledAlbedoTexture(loadedStyleImg, styleId, state.season);
+    const newNormal = buildNormalMapTexture(
+      loadedStyleImg,
+      api.sampler,
+      styleId === 'style_d' ? 7.2 : styleId === 'style_b' ? 5.2 : 4.4
+    );
 
-  // Rebuild overlay texture (territory borders + roads + optional wild resources)
+    if (mat.map) mat.map.dispose();
+    if (mat.normalMap) mat.normalMap.dispose();
+    mat.map = newAlbedo;
+    mat.normalMap = newNormal;
+    mat.roughness = styleId === 'style_d' ? 0.56 : styleId === 'style_b' ? 0.92 : 0.84;
+    mat.metalness = styleId === 'style_d' ? 0.18 : 0.04;
+    mat.normalScale.set(styleId === 'style_d' ? 1.85 : 1.3, styleId === 'style_d' ? 1.85 : 1.3);
+    mat.needsUpdate = true;
+
+    api.snowPoints.visible = state.season === 'winter';
+  }, [loadedStyleImg, state.mapStyle, state.season]);
+
+  // Rebuild smooth organic overlay texture (territory aura + roads + optional wild resources)
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
-    const newOverlay = buildOverlayTexture(state, showResources);
+    const newOverlay = buildSmoothOverlayTexture(state, showResources);
     const mat = api.overlayMesh.material as THREE.MeshBasicMaterial;
     if (mat.map) mat.map.dispose();
     mat.map = newOverlay;
@@ -1569,33 +1434,35 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
+    const rs = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
     disposeObject3D(api.citiesGroup);
     api.citiesGroup.clear();
 
     for (const city of Object.values(state.cities) as City[]) {
       const faction = state.factions[city.factionId];
       const w = hexToWorld(city.col, city.row, state.mapCols, state.mapRows);
-      const wy = Math.max(WATER_Y + 0.08, api.sampler.sampleWorld(w.wx, w.wz));
+      const wy = Math.max(WATER_Y + 0.08, api.sampler.sampleWorldY(w.wx, w.wz, rs));
 
       const model = createCityModel(city.culture, faction?.color ?? '#c98a2c', city.scale);
-      model.position.set(w.wx, wy - 0.08, w.wz);
+      model.position.set(w.wx, wy - 0.06, w.wz);
       api.citiesGroup.add(model);
 
       const label = createTextSprite(`${city.name} Lv.${city.scale}`, {
         dotColor: faction?.color ?? '#e5b95c',
         border: faction?.accentColor ?? '#e5b95c',
-        fontSize: 24,
-        scale: 0.92 + city.scale * 0.05,
+        fontSize: 23,
+        scale: 0.88 + city.scale * 0.05,
       });
-      label.position.set(w.wx, wy + 2.9 + city.scale * 0.28, w.wz);
+      label.position.set(w.wx, wy + 2.8 + city.scale * 0.28, w.wz);
       api.citiesGroup.add(label);
     }
-  }, [state.cities, state.factions, state.mapCols, state.mapRows]);
+  }, [state.cities, state.factions, state.mapCols, state.mapRows, state.mapStyle]);
 
   // Sync 3D Improvement Miniatures
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
+    const rs = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
     disposeObject3D(api.improvementsGroup);
     api.improvementsGroup.clear();
 
@@ -1604,7 +1471,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         case 'farm':
         case 'irrigation_canal':
           return new THREE.Mesh(
-            new THREE.BoxGeometry(0.95, 0.14, 0.95),
+            new THREE.BoxGeometry(0.92, 0.14, 0.92),
             new THREE.MeshStandardMaterial({
               color: tile.improvement === 'irrigation_canal' ? '#39a3cc' : '#85b34f',
               roughness: 0.72,
@@ -1613,7 +1480,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         case 'pasture':
         case 'horse_breeding':
           return new THREE.Mesh(
-            new THREE.CylinderGeometry(0.45, 0.5, 0.22, 6),
+            new THREE.CylinderGeometry(0.42, 0.48, 0.22, 6),
             new THREE.MeshStandardMaterial({
               color: tile.improvement === 'horse_breeding' ? '#c98a2c' : '#a99e5b',
               roughness: 0.78,
@@ -1623,7 +1490,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         case 'market':
         case 'caravanserai':
           return new THREE.Mesh(
-            new THREE.BoxGeometry(0.62, 0.42, 0.62),
+            new THREE.BoxGeometry(0.6, 0.42, 0.6),
             new THREE.MeshStandardMaterial({
               color: tile.improvement === 'caravanserai' ? '#e0b04e' : '#c8a87e',
               roughness: 0.65,
@@ -1632,7 +1499,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         case 'academy':
         case 'citadel':
           return new THREE.Mesh(
-            new THREE.ConeGeometry(0.42, 0.85, 6),
+            new THREE.ConeGeometry(0.4, 0.85, 6),
             new THREE.MeshStandardMaterial({
               color: tile.improvement === 'citadel' ? '#a6acb2' : '#7a63a8',
               roughness: 0.55,
@@ -1648,17 +1515,18 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const mesh = makeImpMesh(tile);
       if (!mesh) continue;
       const w = hexToWorld(tile.col, tile.row, state.mapCols, state.mapRows);
-      const wy = Math.max(WATER_Y + 0.05, api.sampler.sampleWorld(w.wx, w.wz));
+      const wy = Math.max(WATER_Y + 0.05, api.sampler.sampleWorldY(w.wx, w.wz, rs));
       mesh.position.set(w.wx, wy + 0.16, w.wz);
       mesh.castShadow = true;
       api.improvementsGroup.add(mesh);
     }
-  }, [state.tiles, state.mapCols, state.mapRows]);
+  }, [state.tiles, state.mapCols, state.mapRows, state.mapStyle]);
 
   // Sync 3D Units with smooth tweening
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
+    const rs = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
     const now = performance.now();
     const aliveIds = new Set<string>();
 
@@ -1667,13 +1535,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const faction = state.factions[unit.factionId];
       const spec = UNIT_COSTS[unit.type];
       const w = hexToWorld(unit.col, unit.row, state.mapCols, state.mapRows);
-      const wy = Math.max(WATER_Y + 0.1, api.sampler.sampleWorld(w.wx, w.wz));
+      const wy = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(w.wx, w.wz, rs));
 
       let group = api.unitMeshes.get(unit.id);
       if (!group) {
         group = new THREE.Group();
         const disc = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.76, 0.86, 0.28, 18),
+          new THREE.CylinderGeometry(0.72, 0.82, 0.28, 18),
           new THREE.MeshStandardMaterial({
             color: faction?.color ?? '#c98a2c',
             roughness: 0.4,
@@ -1688,12 +1556,12 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           border: '#fff1cc',
           color: '#fffdf5',
           fontSize: 30,
-          scale: 0.82,
+          scale: 0.8,
         });
         badge.position.set(0, 1.35, 0);
         group.add(badge);
 
-        group.position.set(w.wx, wy + 0.35, w.wz);
+        group.position.set(w.wx, wy + 0.42, w.wz);
         api.unitsGroup.add(group);
         api.unitMeshes.set(unit.id, group);
       } else {
@@ -1710,9 +1578,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         }
       }
 
-      // Highlight ring on selected player unit
-      const isSelected = unit.id === state.selectedUnitId;
-      group.scale.setScalar(isSelected ? 1.18 : 1.0);
+      group.scale.setScalar(unit.id === state.selectedUnitId ? 1.18 : 1.0);
     }
 
     for (const [id, mesh] of api.unitMeshes.entries()) {
@@ -1723,12 +1589,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         api.unitTweens.delete(id);
       }
     }
-  }, [state.units, state.factions, state.selectedUnitId, state.mapCols, state.mapRows]);
+  }, [state.units, state.factions, state.selectedUnitId, state.mapCols, state.mapRows, state.mapStyle]);
 
   // Sync 3D Trade Caravans & Glowing Trade Route Ribbons
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
+    const rs = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
     const now = performance.now();
     const aliveIds = new Set<string>();
 
@@ -1739,13 +1606,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       aliveIds.add(caravan.id);
       const faction = state.factions[caravan.factionId];
       const w = hexToWorld(caravan.col, caravan.row, state.mapCols, state.mapRows);
-      const wy = Math.max(WATER_Y + 0.1, api.sampler.sampleWorld(w.wx, w.wz));
+      const wy = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(w.wx, w.wz, rs));
 
       let group = api.caravanMeshes.get(caravan.id);
       if (!group) {
         group = new THREE.Group();
         const wagon = new THREE.Mesh(
-          new THREE.BoxGeometry(0.95, 0.52, 0.65),
+          new THREE.BoxGeometry(0.92, 0.5, 0.62),
           new THREE.MeshStandardMaterial({ color: '#f3cf72', roughness: 0.45, metalness: 0.28 })
         );
         wagon.castShadow = true;
@@ -1761,7 +1628,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         tag.position.set(0, 1.15, 0);
         group.add(tag);
 
-        group.position.set(w.wx, wy + 0.38, w.wz);
+        group.position.set(w.wx, wy + 0.44, w.wz);
         api.caravansGroup.add(group);
         api.caravanMeshes.set(caravan.id, group);
       } else {
@@ -1784,12 +1651,12 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         for (let i = 0; i < caravan.path.length; i += step) {
           const p = caravan.path[i];
           const pw = hexToWorld(p.col, p.row, state.mapCols, state.mapRows);
-          const py = Math.max(WATER_Y + 0.25, api.sampler.sampleWorld(pw.wx, pw.wz) + 0.48);
+          const py = Math.max(WATER_Y + 0.25, api.sampler.sampleWorldY(pw.wx, pw.wz, rs) + 0.55);
           pts.push(new THREE.Vector3(pw.wx, py, pw.wz));
         }
         const lastP = caravan.path[caravan.path.length - 1];
         const lw = hexToWorld(lastP.col, lastP.row, state.mapCols, state.mapRows);
-        pts.push(new THREE.Vector3(lw.wx, Math.max(WATER_Y + 0.25, api.sampler.sampleWorld(lw.wx, lw.wz) + 0.48), lw.wz));
+        pts.push(new THREE.Vector3(lw.wx, Math.max(WATER_Y + 0.25, api.sampler.sampleWorldY(lw.wx, lw.wz, rs) + 0.55), lw.wz));
 
         if (pts.length >= 2) {
           const curve = new THREE.CatmullRomCurve3(pts);
@@ -1797,7 +1664,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           const lineMat = new THREE.MeshBasicMaterial({
             color: faction?.accentColor ?? '#ffd670',
             transparent: true,
-            opacity: caravan.direction === 'outbound' ? 0.65 : 0.45,
+            opacity: caravan.direction === 'outbound' ? 0.68 : 0.45,
           });
           const ribbon = new THREE.Mesh(lineGeo, lineMat);
           ribbon.renderOrder = 8;
@@ -1814,12 +1681,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         api.caravanTweens.delete(id);
       }
     }
-  }, [state.caravans, state.factions, state.mapCols, state.mapRows, showTradeRoutes]);
+  }, [state.caravans, state.factions, state.mapCols, state.mapRows, state.mapStyle, showTradeRoutes]);
 
   // Rebuild Command Hex Grid ONLY when a player unit is selected (HIDDEN by default!)
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
+    const rs = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
     disposeObject3D(api.commandGridGroup);
     api.commandGridGroup.clear();
     disposeObject3D(api.pathPreviewGroup);
@@ -1827,23 +1695,25 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
 
     if (!selectedUnit || reachable.size <= 1) return;
 
+    const hexRadiusX = (WORLD_W / state.mapCols) * 0.55;
+    const hexRadiusZ = (WORLD_D / state.mapRows) * 0.62;
     const hexPoints: Array<[number, number]> = [];
     for (let i = 0; i < 6; i++) {
       const ang = (Math.PI / 180) * (60 * i - 30);
-      hexPoints.push([Math.cos(ang) * HEX_SIZE * 0.94, Math.sin(ang) * HEX_SIZE * 0.94]);
+      hexPoints.push([Math.cos(ang) * hexRadiusX, Math.sin(ang) * hexRadiusZ]);
     }
 
     const fillMat = new THREE.MeshBasicMaterial({
       color: '#4de39f',
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.28,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const borderMat = new THREE.LineBasicMaterial({
-      color: '#f7d87c',
+      color: '#ffe082',
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.9,
     });
 
     const fillShape = new THREE.Shape();
@@ -1864,7 +1734,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       if (c === selectedUnit.col && r === selectedUnit.row) continue;
 
       const w = hexToWorld(c, r, state.mapCols, state.mapRows);
-      const wy = Math.max(WATER_Y + 0.14, api.sampler.sampleWorld(w.wx, w.wz) + 0.22);
+      const wy = Math.max(WATER_Y + 0.16, api.sampler.sampleWorldY(w.wx, w.wz, rs) + 0.28);
 
       const tileMesh = new THREE.Mesh(sharedFillGeo, fillMat);
       tileMesh.position.set(w.wx, wy, w.wz);
@@ -1886,12 +1756,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       lines.renderOrder = 12;
       api.commandGridGroup.add(lines);
     }
-  }, [selectedUnit, reachable, state.mapCols, state.mapRows]);
+  }, [selectedUnit, reachable, state.mapCols, state.mapRows, state.mapStyle]);
 
-  // Update Selection Ring position when selectedHexKey changes
+  // Update Selection Ring position
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
+    const rs = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
     if (!state.selectedHexKey) {
       api.selectionRing.visible = false;
       return;
@@ -1902,12 +1773,12 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       return;
     }
     const w = hexToWorld(tile.col, tile.row, state.mapCols, state.mapRows);
-    const wy = Math.max(WATER_Y + 0.16, api.sampler.sampleWorld(w.wx, w.wz) + 0.3);
+    const wy = Math.max(WATER_Y + 0.18, api.sampler.sampleWorldY(w.wx, w.wz, rs) + 0.34);
     api.selectionRing.position.set(w.wx, wy, w.wz);
     api.selectionRing.visible = true;
-  }, [state.selectedHexKey, state.tiles, state.mapCols, state.mapRows]);
+  }, [state.selectedHexKey, state.tiles, state.mapCols, state.mapRows, state.mapStyle]);
 
-  // Render interactive 2D Eurasia minimap (bottom-right)
+  // Render real-map 16:9 interactive minimap
   useEffect(() => {
     const canvas = minimapRef.current;
     if (!canvas) return;
@@ -1918,48 +1789,36 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     ctx.fillStyle = '#0e2d49';
     ctx.fillRect(0, 0, w, h);
 
-    const cellW = w / state.mapCols;
-    const cellH = h / state.mapRows;
-
-    for (let r = 0; r < state.mapRows; r += 2) {
-      for (let c = 0; c < state.mapCols; c += 2) {
-        const tile = state.tiles[hexKey(c, r)];
-        if (!tile || tile.terrain === 'ocean') continue;
-        if (tile.ownerFactionId && state.factions[tile.ownerFactionId]) {
-          ctx.fillStyle = state.factions[tile.ownerFactionId].color;
-        } else {
-          ctx.fillStyle = TERRAINS[tile.terrain].fillColor;
-        }
-        ctx.fillRect(c * cellW, r * cellH, cellW * 2.1, cellH * 2.1);
-      }
+    if (loadedStyleImg) {
+      ctx.drawImage(loadedStyleImg, 0, 0, w, h);
     }
 
-    // Cities
     for (const city of Object.values(state.cities)) {
       const f = state.factions[city.factionId];
-      ctx.fillStyle = '#fff5d4';
+      const { u, v } = hexToUV(city.col, city.row, state.mapCols, state.mapRows);
+      ctx.fillStyle = '#fff6d8';
       ctx.beginPath();
-      ctx.arc(city.col * cellW, city.row * cellH, 2.4, 0, Math.PI * 2);
+      ctx.arc(u * w, v * h, 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = f?.color ?? '#000';
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.1;
       ctx.stroke();
     }
 
-    // Player units
     for (const unit of Object.values(state.units)) {
       if (unit.factionId !== state.playerFactionId) continue;
+      const { u, v } = hexToUV(unit.col, unit.row, state.mapCols, state.mapRows);
       ctx.fillStyle = '#73f0b3';
-      ctx.fillRect(unit.col * cellW - 1.5, unit.row * cellH - 1.5, 3, 3);
+      ctx.fillRect(u * w - 1.5, v * h - 1.5, 3, 3);
     }
-  }, [state.tiles, state.cities, state.units, state.factions, state.playerFactionId, state.mapCols, state.mapRows]);
+  }, [loadedStyleImg, state.cities, state.units, state.factions, state.playerFactionId, state.mapCols, state.mapRows]);
 
   const handleMinimapClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const u = clamp((e.clientX - rect.left) / rect.width, 0, 1);
     const v = clamp((e.clientY - rect.top) / rect.height, 0, 1);
-    const col = Math.floor(u * state.mapCols);
-    const row = Math.floor(v * state.mapRows);
+    const col = clamp(Math.floor(u * state.mapCols), 0, state.mapCols - 1);
+    const row = clamp(Math.floor(v * state.mapRows), 0, state.mapRows - 1);
     jumpCameraToHex(col, row);
   };
 
@@ -1967,28 +1826,22 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   const hoverSpec = hoverInfo?.tile.resourceSpecialtyId
     ? SPECIALTIES[hoverInfo.tile.resourceSpecialtyId]
     : null;
+  const currentStyle: MapStyleId = state.mapStyle ?? 'style_a';
 
   return (
     <div ref={containerRef} className="three-map-viewport">
-      {/* Floating World-Space Popups */}
       <div className="map-popups-layer">
         {popups.map((p) => (
           <div
             key={p.id}
             className="map-popup-chip"
-            style={{
-              left: p.x,
-              top: p.y,
-              color: p.color,
-              opacity: p.alpha,
-            }}
+            style={{ left: p.x, top: p.y, color: p.color, opacity: p.alpha }}
           >
             {p.text}
           </div>
         ))}
       </div>
 
-      {/* Compact Hover Tooltip */}
       {hoverInfo && hoverInfo.tile.terrain !== 'ocean' && (
         <div
           className="map-hover-tooltip"
@@ -1998,7 +1851,9 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           }}
         >
           <strong>
-            {hoverTileCity ? `${hoverTileCity.name} (Lv.${hoverTileCity.scale})` : TERRAINS[hoverInfo.tile.terrain].name}
+            {hoverTileCity
+              ? `${hoverTileCity.name} (Lv.${hoverTileCity.scale})`
+              : TERRAINS[hoverInfo.tile.terrain].name}
           </strong>
           <span>
             ({hoverInfo.col}, {hoverInfo.row})
@@ -2008,9 +1863,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
               ? ` · ${IMPROVEMENT_LABELS[hoverInfo.tile.improvement]}`
               : ''}
           </span>
-          {hoverSpec && (
-            <span style={{ color: hoverSpec.color }}>特產：{hoverSpec.name}</span>
-          )}
+          {hoverSpec && <span style={{ color: hoverSpec.color }}>特產：{hoverSpec.name}</span>}
           {selectedUnit && reachable.has(hexKey(hoverInfo.col, hoverInfo.row)) && (
             <span style={{ color: '#82f0b8' }}>
               左鍵點擊移動至此（消耗 AP {reachable.get(hexKey(hoverInfo.col, hoverInfo.row))?.cost}）
@@ -2019,8 +1872,22 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         </div>
       )}
 
-      {/* Map Control Buttons (top-right inside map) */}
+      {/* Map Control Buttons + Live 4-Style Switcher */}
       <div className="map-controls-bar">
+        {onChangeMapStyle && (
+          <div className="style-switcher-group" title="即時切換 3D 歐亞地圖風格">
+            {MAP_STYLE_ORDER.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={`style-switcher-btn ${currentStyle === id ? 'active' : ''}`}
+                onClick={() => onChangeMapStyle(id)}
+              >
+                {MAP_STYLES[id].shortName}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           type="button"
           className={`btn btn-sm ${showTradeRoutes ? 'btn-active-pill' : ''}`}
@@ -2043,7 +1910,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           type="button"
           className="btn btn-sm"
           onClick={() => {
-            camRigRef.current.desiredDistance = clamp(camRigRef.current.desiredDistance - 16, 16, 155);
+            camRigRef.current.desiredDistance = clamp(camRigRef.current.desiredDistance - 20, 22, 235);
           }}
           title="拉近視角"
         >
@@ -2053,7 +1920,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           type="button"
           className="btn btn-sm"
           onClick={() => {
-            camRigRef.current.desiredDistance = clamp(camRigRef.current.desiredDistance + 16, 16, 155);
+            camRigRef.current.desiredDistance = clamp(camRigRef.current.desiredDistance + 20, 22, 235);
           }}
           title="拉遠視角"
         >
@@ -2063,35 +1930,32 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           type="button"
           className="btn btn-sm"
           onClick={resetCamera}
-          title="重置 3D 視角並回到首都"
+          title="重置為歐亞全圖視角"
         >
           <RotateCcw size={13} />
-          重置視角
+          全圖
         </button>
       </div>
 
-      {/* Subtle Compass Hint (top-left inside map when no drawer open) */}
       <div className="map-hint-badge">
         <Compass size={13} color="#f0c067" />
-        <span>左鍵選取／拖曳平移 · 右鍵拖曳旋轉俯仰 · 滾輪縮放 · WASD / Q E</span>
+        <span>左鍵選取／拖曳平移 · 右鍵旋轉俯仰 · 滾輪縮放 · WASD / Q E</span>
       </div>
 
-      {/* Bottom-right Interactive 2D Minimap */}
       <div className="minimap-wrap">
         <canvas
           ref={minimapRef}
-          width={220}
-          height={96}
+          width={224}
+          height={126}
           className="minimap-canvas"
           onClick={handleMinimapClick}
           title="點擊小地圖快速跳轉視角"
         />
         <div className="minimap-caption">
-          歐亞 3D 寫實沙盤（240 × 100）· {selectedUnit ? '行軍選格顯示中' : '點擊目標下達指令'}
+          {MAP_STYLES[currentStyle].shortName} · 歐亞＋日本全圖（240 × 100）
         </div>
       </div>
 
-      {/* Subtle Culture Legend when no popup selected */}
       {selectedUnit && (
         <div className="command-mode-banner">
           <span>
