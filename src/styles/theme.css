@@ -322,25 +322,31 @@ select {
 
 /* Main Game Shell */
 .game-shell {
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg-deep);
 }
 
 .top-bar {
+  width: 100%;
+  max-width: 100%;
   min-height: 50px;
   height: auto;
   flex-shrink: 0;
   flex-wrap: wrap;
+  overflow: visible;
   background: linear-gradient(180deg, #2b2218 0%, #1d1610 100%);
   border-bottom: 1px solid var(--border-bronze);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
-  gap: 6px 10px;
+  padding: 5px 10px;
+  gap: 5px 8px;
   z-index: 20;
 }
 
@@ -365,6 +371,22 @@ select {
 @media (max-width: 1480px) {
   .hide-compact {
     display: none !important;
+  }
+}
+
+@media (max-width: 1280px) {
+  .top-bar .btn {
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+  .season-badge {
+    padding: 3px 8px;
+    font-size: 13px;
+  }
+  .faction-banner,
+  .stat-chip {
+    padding: 3px 7px;
+    font-size: 11.5px;
   }
 }
 
@@ -417,15 +439,20 @@ select {
 
 .main-workspace {
   flex: 1;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
   display: flex;
   position: relative;
 }
 
 .map-area {
   flex: 1;
+  width: 100%;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   position: relative;
   display: flex;
 }
@@ -1024,6 +1051,14 @@ select {
   cursor: grab;
 }
 
+.three-map-viewport canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
 .three-map-viewport:active {
   cursor: grabbing;
 }
@@ -1153,7 +1188,10 @@ select {
   position: absolute;
   top: 12px;
   right: 12px;
+  max-width: calc(100% - 24px);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
   z-index: 12;
@@ -1167,7 +1205,8 @@ select {
 
 .map-hint-badge {
   position: absolute;
-  top: 12px;
+  top: auto;
+  bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
@@ -1183,6 +1222,12 @@ select {
   pointer-events: none;
   z-index: 11;
   white-space: nowrap;
+}
+
+@media (max-width: 1180px) {
+  .map-hint-badge {
+    display: none;
+  }
 }
 
 .command-mode-banner {

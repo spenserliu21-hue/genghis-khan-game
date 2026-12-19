@@ -76,6 +76,12 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (gameState !== null) {
+      window.scrollTo(0, 0);
+    }
+  }, [gameState !== null]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(t);
