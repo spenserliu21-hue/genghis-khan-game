@@ -645,7 +645,7 @@ function createImprovementModel(
 ): THREE.Group | null {
   if (improvement === 'none') return null;
   const g = new THREE.Group();
-  const s = 1.18;
+  const s = 1.42;
 
   const stoneMat = getSharedMat('#d8cfb9', 0.78);
   const darkStoneMat = getSharedMat('#8b8374', 0.82);
@@ -997,6 +997,367 @@ function createImprovementModel(
     default:
       return null;
   }
+
+  return g;
+}
+
+/**
+ * Sculpted multi-part 3D miniature models for Work Corps (工作隊), cavalry,
+ * infantry squads, war elephants, siege trebuchets, and ocean warships.
+ */
+function createUnitModel(
+  unitType: Unit['type'],
+  factionColor: string,
+  accentColor: string
+): THREE.Group {
+  const g = new THREE.Group();
+  const woodMat = getSharedMat('#7a502c', 0.85);
+  const darkWoodMat = getSharedMat('#4a2f1a', 0.88);
+  const stoneMat = getSharedMat('#d8cfb9', 0.78);
+  const ironMat = getSharedMat('#6b727a', 0.42, 0.55);
+  const skinMat = getSharedMat('#e2b890', 0.8);
+  const creamMat = getSharedMat('#f2e8cf', 0.82);
+  const goldMat = getSharedMat('#e6b852', 0.35, 0.62);
+  const factionMat = getSharedMat(factionColor, 0.45, 0.18);
+  const accentMat = getSharedMat(accentColor, 0.45, 0.25);
+
+  // Sleek low-profile gold-trimmed plinth base (replaces the chunky puck!)
+  const plinth = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.76, 0.85, 0.14, 20),
+    getSharedMat('#2c241b', 0.72, 0.15)
+  );
+  plinth.position.y = 0.07;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  g.add(plinth);
+
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.78, 0.045, 6, 22),
+    accentMat
+  );
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.12;
+  g.add(rim);
+
+  const addWheel = (x: number, y: number, z: number, r = 0.2) => {
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(r, 0.036, 6, 12), darkWoodMat);
+    wheel.rotation.y = Math.PI / 2;
+    wheel.position.set(x, y, z);
+    wheel.castShadow = true;
+    g.add(wheel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.28, r * 0.28, 0.06, 6), goldMat);
+    hub.rotation.z = Math.PI / 2;
+    hub.position.set(x, y, z);
+    g.add(hub);
+  };
+
+  const addBanner = (x: number, z: number, h = 1.45) => {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.028, h, 5), darkWoodMat);
+    pole.position.set(x, 0.14 + h / 2, z);
+    pole.castShadow = true;
+    g.add(pole);
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.03), factionMat);
+    flag.position.set(x + 0.21, 0.14 + h - 0.16, z);
+    flag.castShadow = true;
+    g.add(flag);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 5), goldMat);
+    tip.position.set(x, 0.14 + h + 0.06, z);
+    g.add(tip);
+  };
+
+  const addSoldier = (x: number, z: number, helmColor = '#6b727a', hasShield = false, spear = false) => {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.44, 7), factionMat);
+    body.position.set(x, 0.36, z);
+    body.castShadow = true;
+    g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 7), skinMat);
+    head.position.set(x, 0.65, z);
+    g.add(head);
+    const helm = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.14, 7), getSharedMat(helmColor, 0.45, 0.45));
+    helm.position.set(x, 0.74, z);
+    g.add(helm);
+    if (hasShield) {
+      const sh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, 0.04), accentMat);
+      sh.position.set(x + 0.12, 0.4, z + 0.1);
+      g.add(sh);
+    }
+    if (spear) {
+      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.92, 5), darkWoodMat);
+      sp.position.set(x - 0.12, 0.58, z + 0.05);
+      sp.rotation.z = 0.08;
+      g.add(sp);
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.14, 4), ironMat);
+      blade.position.set(x - 0.16, 1.06, z + 0.05);
+      g.add(blade);
+    }
+  };
+
+  if (unitType === 'worker') {
+    // Work Corps (工作隊): timber supply cart + 2 spoked wheels + logs & cut stones + artisan w/ mallet + pennant
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.72), woodMat);
+    bed.position.set(-0.14, 0.34, 0);
+    bed.castShadow = true;
+    g.add(bed);
+    for (const [sx, sz, sw, sd] of [
+      [-0.4, 0, 0.05, 0.72],
+      [0.12, 0, 0.05, 0.72],
+      [-0.14, -0.34, 0.56, 0.05],
+    ]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.16, sd), darkWoodMat);
+      rail.position.set(sx, 0.45, sz);
+      g.add(rail);
+    }
+    addWheel(-0.46, 0.3, 0, 0.21);
+    addWheel(0.18, 0.3, 0, 0.21);
+    // Pull shafts
+    for (const px of [-0.3, 0.02]) {
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.44, 5), darkWoodMat);
+      shaft.rotation.x = Math.PI / 2;
+      shaft.position.set(px, 0.34, 0.52);
+      g.add(shaft);
+    }
+    // Stacked timber logs in cart bed
+    for (const [lx, ly] of [[-0.28, 0.46], [-0.14, 0.46], [-0.21, 0.56]]) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.54, 7), getSharedMat('#9c6a3e', 0.85));
+      log.rotation.x = Math.PI / 2;
+      log.position.set(lx, ly, -0.04);
+      log.castShadow = true;
+      g.add(log);
+    }
+    // Cut masonry stone block
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.22), stoneMat);
+    block.position.set(0.0, 0.48, -0.14);
+    block.castShadow = true;
+    g.add(block);
+
+    // Artisan builder figure standing beside cart with conical straw hat & raised mallet
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.48, 8), factionMat);
+    body.position.set(0.42, 0.38, 0.12);
+    body.castShadow = true;
+    g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 7), skinMat);
+    head.position.set(0.42, 0.7, 0.12);
+    g.add(head);
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.14, 10), getSharedMat('#e0c078', 0.82));
+    hat.position.set(0.42, 0.81, 0.12);
+    hat.castShadow = true;
+    g.add(hat);
+    // Raised mallet/pickaxe
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.5, 5), darkWoodMat);
+    handle.position.set(0.58, 0.66, 0.26);
+    handle.rotation.z = -0.38;
+    handle.rotation.x = 0.28;
+    g.add(handle);
+    const malletHead = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, 0.09), ironMat);
+    malletHead.position.set(0.66, 0.86, 0.32);
+    malletHead.rotation.z = -0.38;
+    g.add(malletHead);
+
+    addBanner(-0.46, -0.4, 1.38);
+    return g;
+  }
+
+  if (
+    unitType === 'scout' ||
+    unitType === 'mongol_light_cav' ||
+    unitType === 'mongol_horse_archer' ||
+    unitType === 'kheshig_guard' ||
+    unitType === 'islamic_mamluk' ||
+    unitType === 'european_knight' ||
+    unitType === 'desert_camel'
+  ) {
+    // Sculpted steed / camel + armored rider + lance/bow + fluttering banner
+    const horseColor =
+      unitType === 'desert_camel' ? '#c8a165' : unitType === 'european_knight' ? '#e8e0d2' : '#6e472b';
+    const hMat = getSharedMat(horseColor, 0.78);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.68), hMat);
+    torso.position.set(0.05, 0.46, 0);
+    torso.castShadow = true;
+    g.add(torso);
+    for (const [lx, lz] of [[-0.06, 0.24], [0.16, 0.24], [-0.06, -0.24], [0.16, -0.24]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.032, 0.3, 6), hMat);
+      leg.position.set(lx, 0.26, lz);
+      g.add(leg);
+    }
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.32, 0.16), hMat);
+    neck.position.set(0.05, 0.66, 0.3);
+    neck.rotation.x = 0.45;
+    g.add(neck);
+    const hHead = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.26), hMat);
+    hHead.position.set(0.05, 0.8, 0.42);
+    g.add(hHead);
+    // Rider
+    const rBody = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.42, 8), factionMat);
+    rBody.position.set(0.05, 0.78, -0.02);
+    rBody.castShadow = true;
+    g.add(rBody);
+    const rHead = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 7), skinMat);
+    rHead.position.set(0.05, 1.04, -0.02);
+    g.add(rHead);
+    const rHelm = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.16, 8), ironMat);
+    rHelm.position.set(0.05, 1.15, -0.02);
+    g.add(rHelm);
+    if (unitType === 'mongol_horse_archer') {
+      const bow = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.02, 5, 10, Math.PI * 1.1), darkWoodMat);
+      bow.rotation.y = Math.PI / 2;
+      bow.position.set(0.22, 0.86, 0.14);
+      g.add(bow);
+    } else {
+      const lance = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 1.25, 5), darkWoodMat);
+      lance.rotation.x = 0.65;
+      lance.position.set(0.24, 0.86, 0.26);
+      g.add(lance);
+    }
+    addBanner(-0.34, -0.26, 1.48);
+    return g;
+  }
+
+  if (unitType === 'indian_war_elephant') {
+    const eleMat = getSharedMat('#6b6e75', 0.82);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.52, 0.86), eleMat);
+    body.position.set(0, 0.56, 0);
+    body.castShadow = true;
+    g.add(body);
+    for (const [lx, lz] of [[-0.2, 0.28], [0.2, 0.28], [-0.2, -0.28], [0.2, -0.28]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.095, 0.34, 7), eleMat);
+      leg.position.set(lx, 0.28, lz);
+      g.add(leg);
+    }
+    const eHead = new THREE.Mesh(new THREE.SphereGeometry(0.26, 9, 8), eleMat);
+    eHead.position.set(0, 0.72, 0.44);
+    eHead.castShadow = true;
+    g.add(eHead);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.04, 0.42, 6), eleMat);
+    trunk.rotation.x = 0.42;
+    trunk.position.set(0, 0.5, 0.66);
+    g.add(trunk);
+    for (const tx of [-0.14, 0.14]) {
+      const tusk = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.32, 6), creamMat);
+      tusk.rotation.x = Math.PI * 0.42;
+      tusk.position.set(tx, 0.6, 0.66);
+      g.add(tusk);
+    }
+    const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.62), factionMat);
+    blanket.position.set(0, 0.64, -0.02);
+    g.add(blanket);
+    const howdah = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.46), goldMat);
+    howdah.position.set(0, 0.98, -0.04);
+    howdah.castShadow = true;
+    g.add(howdah);
+    addBanner(-0.24, -0.26, 1.56);
+    return g;
+  }
+
+  if (unitType === 'siege_trebuchet' || unitType === 'fire_bomb_squad') {
+    const baseFrame = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.12, 0.86), woodMat);
+    baseFrame.position.y = 0.3;
+    baseFrame.castShadow = true;
+    g.add(baseFrame);
+    addWheel(-0.38, 0.26, 0.26, 0.17);
+    addWheel(0.38, 0.26, 0.26, 0.17);
+    addWheel(-0.38, 0.26, -0.26, 0.17);
+    addWheel(0.38, 0.26, -0.26, 0.17);
+    for (const ax of [-0.26, 0.26]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.78, 0.08), darkWoodMat);
+      strut.position.set(ax, 0.7, 0);
+      strut.castShadow = true;
+      g.add(strut);
+    }
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 1.15), darkWoodMat);
+    arm.position.set(0, 0.98, 0.02);
+    arm.rotation.x = -0.35;
+    arm.castShadow = true;
+    g.add(arm);
+    const cw = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.26), stoneMat);
+    cw.position.set(0, 0.72, 0.42);
+    g.add(cw);
+    addBanner(-0.36, -0.34, 1.38);
+    return g;
+  }
+
+  if (unitType === 'warship') {
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.28, 1.24), woodMat);
+    hull.position.set(0, 0.3, 0);
+    hull.castShadow = true;
+    g.add(hull);
+    const prow = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.42, 4), darkWoodMat);
+    prow.rotation.x = Math.PI / 2;
+    prow.rotation.z = Math.PI / 4;
+    prow.position.set(0, 0.32, 0.74);
+    g.add(prow);
+    const stern = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.32, 0.38), factionMat);
+    stern.position.set(0, 0.54, -0.42);
+    g.add(stern);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.25, 6), darkWoodMat);
+    mast.position.set(0, 0.98, 0.06);
+    g.add(mast);
+    const sail = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.62, 0.06), creamMat);
+    sail.position.set(0, 1.06, 0.14);
+    sail.castShadow = true;
+    g.add(sail);
+    const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.075), factionMat);
+    emblem.position.set(0, 1.06, 0.14);
+    g.add(emblem);
+    return g;
+  }
+
+  // Infantry formation: 3 armored soldiers + shields/spears + tall central banner
+  addSoldier(-0.28, 0.16, '#7a828a', true, true);
+  addSoldier(0.28, 0.16, '#7a828a', true, true);
+  addSoldier(0, -0.2, '#b08b43', false, true);
+  addBanner(0.02, -0.34, 1.52);
+  return g;
+}
+
+/**
+ * Sculpted Silk Road covered merchant wagon with 4 wheels, cargo, and lead pack animal.
+ */
+function createCaravanModel(factionColor: string): THREE.Group {
+  const g = new THREE.Group();
+  const woodMat = getSharedMat('#7a502c', 0.85);
+  const darkWoodMat = getSharedMat('#4a2f1a', 0.88);
+  const canvasMat = getSharedMat('#f5ecd2', 0.8);
+  const goldMat = getSharedMat('#e5b84f', 0.35, 0.55);
+  const factionMat = getSharedMat(factionColor, 0.45, 0.18);
+
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.16, 0.98), woodMat);
+  bed.position.set(0, 0.34, -0.14);
+  bed.castShadow = true;
+  g.add(bed);
+
+  const canopy = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.36, 0.36, 0.94, 10, 1, false, 0, Math.PI),
+    canvasMat
+  );
+  canopy.rotation.z = Math.PI / 2;
+  canopy.rotation.y = Math.PI / 2;
+  canopy.position.set(0, 0.44, -0.14);
+  canopy.castShadow = true;
+  g.add(canopy);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 0.16), factionMat);
+  stripe.position.set(0, 0.72, -0.14);
+  g.add(stripe);
+
+  for (const [wx, wz] of [[-0.38, 0.18], [0.38, 0.18], [-0.38, -0.44], [0.38, -0.44]]) {
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.036, 6, 12), darkWoodMat);
+    wheel.rotation.y = Math.PI / 2;
+    wheel.position.set(wx, 0.22, wz);
+    g.add(wheel);
+  }
+
+  // Lead pack camel/horse pulling the wagon
+  const camelMat = getSharedMat('#c8a165', 0.8);
+  const cBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.48), camelMat);
+  cBody.position.set(0, 0.38, 0.62);
+  cBody.castShadow = true;
+  g.add(cBody);
+  const cHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.18), camelMat);
+  cHead.position.set(0, 0.56, 0.86);
+  g.add(cHead);
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.22), goldMat);
+  pack.position.set(0, 0.5, 0.58);
+  g.add(pack);
 
   return g;
 }
@@ -1824,11 +2185,11 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
             const ease = 1 - Math.pow(1 - p, 3);
             const wx = tw.fromX + (tw.toX - tw.fromX) * ease;
             const wz = tw.fromZ + (tw.toZ - tw.fromZ) * ease;
-            const wy = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(wx, wz, rs));
-            mesh.position.set(wx, wy + 0.42 + Math.sin(p * Math.PI) * 0.75, wz);
+            const wy = Math.max(WATER_Y + 0.08, api.sampler.sampleWorldY(wx, wz, rs));
+            mesh.position.set(wx, wy + 0.08 + Math.sin(p * Math.PI) * 0.65, wz);
             if (p >= 1) api.unitTweens.delete(uid);
           } else {
-            mesh.position.y = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(mesh.position.x, mesh.position.z, rs)) + 0.42 + Math.sin(now * 0.004) * 0.08;
+            mesh.position.y = Math.max(WATER_Y + 0.08, api.sampler.sampleWorldY(mesh.position.x, mesh.position.z, rs)) + 0.08;
           }
         }
 
@@ -1839,8 +2200,8 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
             const ease = 1 - Math.pow(1 - p, 3);
             const wx = tw.fromX + (tw.toX - tw.fromX) * ease;
             const wz = tw.fromZ + (tw.toZ - tw.fromZ) * ease;
-            const wy = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(wx, wz, rs));
-            mesh.position.set(wx, wy + 0.44, wz);
+            const wy = Math.max(WATER_Y + 0.08, api.sampler.sampleWorldY(wx, wz, rs));
+            mesh.position.set(wx, wy + 0.08, wz);
             if (p >= 1) api.caravanTweens.delete(cid);
           }
         }
@@ -2028,29 +2389,23 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
 
       let group = api.unitMeshes.get(unit.id);
       if (!group) {
-        group = new THREE.Group();
-        const disc = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.72, 0.82, 0.28, 18),
-          new THREE.MeshStandardMaterial({
-            color: faction?.color ?? '#c98a2c',
-            roughness: 0.4,
-            metalness: 0.35,
-          })
+        group = createUnitModel(
+          unit.type,
+          faction?.color ?? '#c98a2c',
+          faction?.accentColor ?? '#ffe59c'
         );
-        disc.castShadow = true;
-        group.add(disc);
 
         const badge = createTextSprite(spec.shortGlyph, {
           bg: faction?.color ?? '#c98a2c',
           border: '#fff1cc',
           color: '#fffdf5',
-          fontSize: 30,
-          scale: 0.8,
+          fontSize: 28,
+          scale: 0.62,
         });
-        badge.position.set(0, 1.35, 0);
+        badge.position.set(0, 2.08, 0);
         group.add(badge);
 
-        group.position.set(w.wx, wy + 0.42, w.wz);
+        group.position.set(w.wx, wy + 0.08, w.wz);
         api.unitsGroup.add(group);
         api.unitMeshes.set(unit.id, group);
       } else {
@@ -2099,25 +2454,19 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
 
       let group = api.caravanMeshes.get(caravan.id);
       if (!group) {
-        group = new THREE.Group();
-        const wagon = new THREE.Mesh(
-          new THREE.BoxGeometry(0.92, 0.5, 0.62),
-          new THREE.MeshStandardMaterial({ color: '#f3cf72', roughness: 0.45, metalness: 0.28 })
-        );
-        wagon.castShadow = true;
-        group.add(wagon);
+        group = createCaravanModel(faction?.color ?? '#c98a2c');
 
         const tag = createTextSprite('商', {
           bg: '#6d4b15',
           border: '#ffd670',
           color: '#fff8de',
-          fontSize: 28,
-          scale: 0.72,
+          fontSize: 26,
+          scale: 0.56,
         });
-        tag.position.set(0, 1.15, 0);
+        tag.position.set(0, 1.65, 0);
         group.add(tag);
 
-        group.position.set(w.wx, wy + 0.44, w.wz);
+        group.position.set(w.wx, wy + 0.08, w.wz);
         api.caravansGroup.add(group);
         api.caravanMeshes.set(caravan.id, group);
       } else {
