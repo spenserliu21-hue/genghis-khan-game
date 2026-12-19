@@ -1051,7 +1051,7 @@ select {
   cursor: grab;
 }
 
-.three-map-viewport canvas {
+.three-map-viewport > canvas {
   position: absolute;
   inset: 0;
   width: 100% !important;

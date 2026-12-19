@@ -58,16 +58,45 @@ interface PopupScreenItem {
   alpha: number;
 }
 
-// Exact 16:9 world dimensions matching the 1344x756 master maps with zero stretching
-const WORLD_W = 355.5556;
-const WORLD_D = 200.0;
-const TEX_W = 2048;
-const TEX_H = 1152;
-const NORM_W = 1024;
-const NORM_H = 576;
-const SEG_X = 320;
-const SEG_Z = 180;
+// Exact 16:9 enlarged world dimensions (1.6x) for generous architectural space & crisp detail
+const WORLD_W = 568.8889;
+const WORLD_D = 320.0;
+const TEX_W = 4096;
+const NORM_W = 2048;
+const NORM_H = 1152;
+const SEG_X = 360;
+const SEG_Z = 202;
 const WATER_Y = 0.04;
+
+// Cached micro-detail grain tile for sharp close-up terrain texture
+let cachedDetailCanvas: HTMLCanvasElement | null = null;
+function getMicroDetailCanvas(): HTMLCanvasElement {
+  if (cachedDetailCanvas) return cachedDetailCanvas;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(128, 128);
+  const d = img.data;
+  for (let i = 0; i < 128 * 128; i++) {
+    const x = i & 127;
+    const y = i >> 7;
+    // Deterministic crisp painterly tooth (zero runtime flicker)
+    const n1 = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+    const h1 = n1 - Math.floor(n1);
+    const n2 = Math.sin((x >> 1) * 39.346 + (y >> 1) * 11.135) * 24634.6345;
+    const h2 = n2 - Math.floor(n2);
+    const v = Math.round(112 + (h1 * 0.58 + h2 * 0.42) * 36);
+    const off = i * 4;
+    d[off] = v;
+    d[off + 1] = v;
+    d[off + 2] = v;
+    d[off + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  cachedDetailCanvas = c;
+  return c;
+}
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -128,8 +157,8 @@ function byteToWorldY(rawByte: number, reliefScale: number): number {
     return -1.4 + (rawByte / 52) * 1.18;
   }
   const t = clamp((rawByte - 56) / 199, 0, 1);
-  // Subtle lowlands, dramatic hills & towering Himalayan relief
-  const shaped = Math.pow(t, 1.32) * 13.5 * reliefScale;
+  // Subtle lowlands, dramatic hills & towering Himalayan relief harmonized to 1.6x world
+  const shaped = Math.pow(t, 1.32) * 18.5 * reliefScale;
   return 0.16 + shaped;
 }
 
@@ -201,64 +230,81 @@ function createBakedHeightSampler(cols: number, rows: number) {
 function buildStyledAlbedoTexture(
   img: HTMLImageElement,
   style: MapStyleId,
-  season: Season
+  season: Season,
+  maxTexSize = 4096,
+  maxAniso = 8
 ): THREE.CanvasTexture {
+  const tw = Math.min(TEX_W, maxTexSize);
+  const th = Math.round(tw * (9 / 16));
   const canvas = document.createElement('canvas');
-  canvas.width = TEX_W;
-  canvas.height = TEX_H;
+  canvas.width = tw;
+  canvas.height = th;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.drawImage(img, 0, 0, TEX_W, TEX_H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, tw, th);
+
+  // Subtle tiled micro-detail terrain grain so close-up zooming feels crisp & tactile
+  const grainPat = ctx.createPattern(getMicroDetailCanvas(), 'repeat');
+  if (grainPat) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.globalAlpha = 0.24;
+    ctx.fillStyle = grainPat;
+    ctx.fillRect(0, 0, tw, th);
+    ctx.restore();
+  }
 
   // Style-specific artistic color grading so all 4 options stand apart clearly
   if (style === 'style_b') {
     // Antique medieval parchment & sepia vellum glaze
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = 'rgba(232, 206, 160, 0.34)';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, tw, th);
     ctx.globalCompositeOperation = 'soft-light';
     ctx.fillStyle = 'rgba(182, 138, 76, 0.25)';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, tw, th);
     ctx.globalCompositeOperation = 'source-over';
   } else if (style === 'style_c') {
     // Classical Song-dynasty Blue-Green Shanshui mineral pigment (石綠／石青＋絹本)
     ctx.globalCompositeOperation = 'color';
     ctx.fillStyle = 'rgba(64, 136, 118, 0.22)';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, tw, th);
     ctx.globalCompositeOperation = 'soft-light';
     ctx.fillStyle = 'rgba(220, 210, 178, 0.28)';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, tw, th);
     ctx.globalCompositeOperation = 'source-over';
   } else if (style === 'style_d') {
     // Imperial war-room carved walnut/bronze diorama contrast boost
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = 'rgba(196, 168, 128, 0.28)';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, tw, th);
     ctx.globalCompositeOperation = 'overlay';
     ctx.fillStyle = 'rgba(148, 112, 68, 0.22)';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, tw, th);
     ctx.globalCompositeOperation = 'source-over';
   }
 
   // Subtle seasonal atmosphere tint (kept gentle so artwork stays crisp)
   if (season === 'winter') {
     ctx.fillStyle = 'rgba(214, 230, 244, 0.19)';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, tw, th);
   } else if (season === 'autumn') {
     ctx.globalCompositeOperation = 'soft-light';
     ctx.fillStyle = 'rgba(212, 146, 72, 0.18)';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, tw, th);
     ctx.globalCompositeOperation = 'source-over';
   } else if (season === 'summer') {
     ctx.globalCompositeOperation = 'soft-light';
     ctx.fillStyle = 'rgba(255, 242, 200, 0.08)';
-    ctx.fillRect(0, 0, TEX_W, TEX_H);
+    ctx.fillRect(0, 0, tw, th);
     ctx.globalCompositeOperation = 'source-over';
   }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = Math.min(16, maxAniso);
   texture.needsUpdate = true;
   return texture;
 }
@@ -347,19 +393,24 @@ function buildNormalMapTexture(
  */
 function buildSmoothOverlayTexture(
   state: GameState,
-  showResources: boolean
+  showResources: boolean,
+  maxTexSize = 4096,
+  maxAniso = 8
 ): THREE.CanvasTexture {
+  const tw = Math.min(TEX_W, maxTexSize);
+  const th = Math.round(tw * (9 / 16));
+  const sc = tw / 2048;
   const canvas = document.createElement('canvas');
-  canvas.width = TEX_W;
-  canvas.height = TEX_H;
+  canvas.width = tw;
+  canvas.height = th;
   const ctx = canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, TEX_W, TEX_H);
+  ctx.clearRect(0, 0, tw, th);
 
   const cols = state.mapCols;
   const rows = state.mapRows;
   const toCanvas = (col: number, row: number) => {
     const { u, v } = hexToUV(col, row, cols, rows);
-    return { x: u * TEX_W, y: v * TEX_H };
+    return { x: u * tw, y: v * th };
   };
 
   // 1. Soft organic faction territory glow (drawn per faction on offscreen canvas -> zero hex zigzags!)
@@ -379,38 +430,36 @@ function buildSmoothOverlayTexture(
   maskCanvas.height = 288;
   const mctx = maskCanvas.getContext('2d')!;
 
-  const mxScale = 512 / TEX_W;
-  const myScale = 288 / TEX_H;
+  const mxScale = 512 / tw;
+  const myScale = 288 / th;
 
   for (const [factionId, tiles] of factionTiles.entries()) {
     const faction = state.factions[factionId];
     if (!faction) continue;
 
     mctx.clearRect(0, 0, 512, 288);
-    mctx.filter = 'blur(3.2px)';
+    mctx.filter = 'blur(3.0px)';
     mctx.fillStyle = faction.color;
     for (const t of tiles) {
       const p = toCanvas(t.col, t.row);
       mctx.beginPath();
-      mctx.arc(p.x * mxScale, p.y * myScale, 3.8, 0, Math.PI * 2);
+      mctx.arc(p.x * mxScale, p.y * myScale, 3.6, 0, Math.PI * 2);
       mctx.fill();
     }
     mctx.filter = 'none';
 
-    // Gentle translucent inner fill
     ctx.save();
-    ctx.globalAlpha = 0.22;
-    ctx.drawImage(maskCanvas, 0, 0, TEX_W, TEX_H);
+    ctx.globalAlpha = 0.2;
+    ctx.drawImage(maskCanvas, 0, 0, tw, th);
 
-    // Subtle soft glowing outline via drop-shadowed pass
     ctx.globalAlpha = 0.42;
     ctx.shadowColor = faction.accentColor ?? faction.color;
-    ctx.shadowBlur = 10;
-    ctx.drawImage(maskCanvas, 0, 0, TEX_W, TEX_H);
+    ctx.shadowBlur = 10 * sc;
+    ctx.drawImage(maskCanvas, 0, 0, tw, th);
     ctx.restore();
   }
 
-  // 2. Smooth golden-stone overland roads
+  // 2. Crisp double-bordered stone overland roads
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -427,8 +476,8 @@ function buildSmoothOverlayTexture(
     }
   }
 
-  ctx.strokeStyle = 'rgba(38, 24, 12, 0.55)';
-  ctx.lineWidth = 4.6;
+  ctx.strokeStyle = 'rgba(34, 22, 12, 0.65)';
+  ctx.lineWidth = 4.2 * sc;
   ctx.beginPath();
   for (const s of roadPairs) {
     ctx.moveTo(s.ax, s.ay);
@@ -436,9 +485,18 @@ function buildSmoothOverlayTexture(
   }
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(238, 206, 138, 0.85)';
-  ctx.lineWidth = 2.0;
-  ctx.setLineDash([7, 4]);
+  ctx.strokeStyle = 'rgba(242, 214, 152, 0.92)';
+  ctx.lineWidth = 1.9 * sc;
+  ctx.beginPath();
+  for (const s of roadPairs) {
+    ctx.moveTo(s.ax, s.ay);
+    ctx.lineTo(s.bx, s.by);
+  }
+  ctx.stroke();
+
+  ctx.setLineDash([4 * sc, 5 * sc]);
+  ctx.strokeStyle = 'rgba(130, 92, 42, 0.45)';
+  ctx.lineWidth = 0.9 * sc;
   ctx.beginPath();
   for (const s of roadPairs) {
     ctx.moveTo(s.ax, s.ay);
@@ -448,7 +506,7 @@ function buildSmoothOverlayTexture(
   ctx.setLineDash([]);
   ctx.restore();
 
-  // 3. Optional wild regional specialty medallions
+  // 3. Crisp high-DPI wild regional specialty medallions
   if (showResources) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -458,23 +516,30 @@ function buildSmoothOverlayTexture(
       if (!spec) continue;
       const p = toCanvas(tile.col, tile.row);
 
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.65)';
+      ctx.shadowBlur = 4 * sc;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 8.2, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(18, 13, 9, 0.86)';
+      ctx.arc(p.x, p.y, 7.6 * sc, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(18, 13, 9, 0.92)';
       ctx.fill();
-      ctx.lineWidth = 1.6;
+      ctx.restore();
+
+      ctx.lineWidth = 1.5 * sc;
       ctx.strokeStyle = spec.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 7.6 * sc, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.fillStyle = spec.color;
-      ctx.font = 'bold 9.5px "Noto Serif TC", sans-serif';
-      ctx.fillText(spec.shortSymbol, p.x, p.y + 0.5);
+      ctx.font = `bold ${Math.round(9.2 * sc)}px "Noto Serif TC", sans-serif`;
+      ctx.fillText(spec.shortSymbol, p.x, p.y + 0.5 * sc);
     }
   }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = Math.min(16, maxAniso);
   texture.needsUpdate = true;
   return texture;
 }
@@ -552,22 +617,420 @@ function createTextSprite(
   return sprite;
 }
 
+// Shared cached materials for fast high-craft 3D architectural miniatures
+const sharedMatCache = new Map<string, THREE.MeshStandardMaterial>();
+function getSharedMat(color: string, roughness = 0.72, metalness = 0.08, extra?: { transparent?: boolean; opacity?: number }): THREE.MeshStandardMaterial {
+  const key = `${color}|${roughness}|${metalness}|${extra?.opacity ?? 1}`;
+  let mat = sharedMatCache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color,
+      roughness,
+      metalness,
+      ...(extra?.transparent ? { transparent: true, opacity: extra.opacity ?? 1 } : {}),
+    });
+    mat.userData.shared = true;
+    sharedMatCache.set(key, mat);
+  }
+  return mat;
+}
+
+/**
+ * Rich multi-part 3D architectural miniature models for all 9 domestic & cultural improvements.
+ */
+function createImprovementModel(
+  improvement: HexTile['improvement'],
+  culture: CultureId,
+  factionColor: string
+): THREE.Group | null {
+  if (improvement === 'none') return null;
+  const g = new THREE.Group();
+  const s = 1.18;
+
+  const stoneMat = getSharedMat('#d8cfb9', 0.78);
+  const darkStoneMat = getSharedMat('#8b8374', 0.82);
+  const woodMat = getSharedMat('#7a5230', 0.85);
+  const roofRedMat = getSharedMat('#a8422d', 0.7);
+  const roofBlueMat = getSharedMat('#2e5f87', 0.55, 0.12);
+  const roofTileMat = getSharedMat('#5b4638', 0.75);
+  const plasterMat = getSharedMat('#efe6cf', 0.82);
+  const goldMat = getSharedMat('#e5b84f', 0.35, 0.58);
+  const wheatMat = getSharedMat('#dbb54d', 0.85);
+  const cropMat = getSharedMat('#5f9c42', 0.85);
+  const earthMat = getSharedMat('#7a5e3c', 0.9);
+  const grassMat = getSharedMat('#6c9e49', 0.88);
+  const treeFoliageMat = getSharedMat('#3e7a3a', 0.86);
+  const waterMat = getSharedMat('#2fa5c9', 0.18, 0.35, { transparent: true, opacity: 0.9 });
+  const bannerMat = getSharedMat(factionColor, 0.48, 0.15);
+
+  const addTree = (x: number, y: number, z: number, ts = 1) => {
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * ts, 0.055 * ts, 0.24 * ts, 6), woodMat);
+    trunk.position.set(x, y + 0.12 * ts, z);
+    g.add(trunk);
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.18 * ts, 0.42 * ts, 7), treeFoliageMat);
+    crown.position.set(x, y + 0.36 * ts, z);
+    crown.castShadow = true;
+    g.add(crown);
+  };
+
+  const addCottage = (x: number, z: number, cw: number, ch: number, cd: number, roofMat: THREE.Material, rotY = 0) => {
+    const house = new THREE.Group();
+    house.position.set(x, 0.09 * s, z);
+    house.rotation.y = rotY;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, cd), plasterMat);
+    wall.position.y = ch / 2;
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    house.add(wall);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(cw, cd) * 0.82, ch * 0.88, 4), roofMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = ch + ch * 0.42;
+    roof.castShadow = true;
+    house.add(roof);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.24, ch * 0.48, 0.03), woodMat);
+    door.position.set(0, ch * 0.24, cd * 0.5 + 0.01);
+    house.add(door);
+    g.add(house);
+  };
+
+  switch (improvement) {
+    case 'farm': {
+      // Terraced earth base + alternating golden wheat & green rice ridges + farmhouse + tree
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.45 * s, 0.1 * s, 1.35 * s), earthMat);
+      base.position.y = 0.05 * s;
+      base.receiveShadow = true;
+      g.add(base);
+      for (let i = 0; i < 6; i++) {
+        const zOff = (-0.52 + i * 0.175) * s;
+        const furrow = new THREE.Mesh(
+          new THREE.BoxGeometry(0.95 * s, 0.08 * s, 0.11 * s),
+          i % 2 === 0 ? wheatMat : cropMat
+        );
+        furrow.position.set(-0.18 * s, 0.11 * s, zOff);
+        furrow.receiveShadow = true;
+        g.add(furrow);
+      }
+      addCottage(0.46 * s, -0.32 * s, 0.36 * s, 0.28 * s, 0.32 * s, roofRedMat, -0.2);
+      const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.06 * s, 0.22 * s, 0.06 * s), darkStoneMat);
+      chimney.position.set(0.54 * s, 0.48 * s, -0.38 * s);
+      g.add(chimney);
+      addTree(0.5 * s, 0.1 * s, 0.36 * s, 0.9 * s);
+      break;
+    }
+
+    case 'pasture': {
+      // Lush meadow pad ringed by timber fence + stable/yurt + hay bales + miniature horses
+      const meadow = new THREE.Mesh(new THREE.CylinderGeometry(0.78 * s, 0.84 * s, 0.09 * s, 12), grassMat);
+      meadow.position.y = 0.045 * s;
+      meadow.receiveShadow = true;
+      g.add(meadow);
+      // Fence posts & rails around meadow
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2;
+        const px = Math.cos(ang) * 0.68 * s;
+        const pz = Math.sin(ang) * 0.68 * s;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.045 * s, 0.2 * s, 0.045 * s), woodMat);
+        post.position.set(px, 0.16 * s, pz);
+        g.add(post);
+      }
+      if (culture === 'mongol') {
+        const yurt = new THREE.Mesh(new THREE.CylinderGeometry(0.26 * s, 0.28 * s, 0.24 * s, 12), plasterMat);
+        yurt.position.set(-0.26 * s, 0.2 * s, -0.2 * s);
+        yurt.castShadow = true;
+        g.add(yurt);
+        const dome = new THREE.Mesh(new THREE.ConeGeometry(0.29 * s, 0.18 * s, 12), bannerMat);
+        dome.position.set(-0.26 * s, 0.4 * s, -0.2 * s);
+        g.add(dome);
+      } else {
+        addCottage(-0.28 * s, -0.22 * s, 0.48 * s, 0.28 * s, 0.34 * s, woodMat, 0.35);
+      }
+      // Hay bales
+      for (const [hx, hz] of [[0.34, -0.26], [0.46, -0.1]]) {
+        const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * s, 0.08 * s, 0.16 * s, 8), wheatMat);
+        hay.rotation.z = Math.PI / 2;
+        hay.position.set(hx * s, 0.15 * s, hz * s);
+        g.add(hay);
+      }
+      // Miniature horses
+      for (const [mx, mz, col] of [[0.1, 0.3, '#5c3c24'], [0.36, 0.26, '#e8dfd1'], [-0.14, 0.36, '#875732']] as const) {
+        const horse = new THREE.Mesh(new THREE.BoxGeometry(0.16 * s, 0.1 * s, 0.07 * s), getSharedMat(col, 0.8));
+        horse.position.set(mx * s, 0.16 * s, mz * s);
+        horse.rotation.y = mx * 3.1;
+        g.add(horse);
+      }
+      break;
+    }
+
+    case 'village': {
+      // Cobblestone plaza + central well + shade tree + 3 varied medieval cottages
+      const plaza = new THREE.Mesh(new THREE.CylinderGeometry(0.84 * s, 0.9 * s, 0.1 * s, 10), darkStoneMat);
+      plaza.position.y = 0.05 * s;
+      plaza.receiveShadow = true;
+      g.add(plaza);
+      const well = new THREE.Mesh(new THREE.CylinderGeometry(0.13 * s, 0.15 * s, 0.16 * s, 8), stoneMat);
+      well.position.set(0, 0.16 * s, 0);
+      g.add(well);
+      const wellWater = new THREE.Mesh(new THREE.CircleGeometry(0.1 * s, 8), waterMat);
+      wellWater.rotation.x = -Math.PI / 2;
+      wellWater.position.set(0, 0.245 * s, 0);
+      g.add(wellWater);
+      addCottage(-0.42 * s, -0.26 * s, 0.38 * s, 0.28 * s, 0.32 * s, roofRedMat, 0.35);
+      addCottage(0.42 * s, -0.2 * s, 0.34 * s, 0.34 * s, 0.34 * s, roofTileMat, -0.5);
+      addCottage(0.05 * s, 0.44 * s, 0.42 * s, 0.26 * s, 0.3 * s, roofRedMat, 0.08);
+      addTree(-0.36 * s, 0.09 * s, 0.32 * s, 0.85 * s);
+      break;
+    }
+
+    case 'market': {
+      // Paved bazaar square + central stone pavilion + 4 colorful merchant awning stalls + flag
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.48 * s, 0.1 * s, 1.48 * s), stoneMat);
+      base.position.y = 0.05 * s;
+      base.receiveShadow = true;
+      g.add(base);
+      const pavilion = new THREE.Mesh(new THREE.BoxGeometry(0.48 * s, 0.36 * s, 0.48 * s), plasterMat);
+      pavilion.position.y = 0.28 * s;
+      pavilion.castShadow = true;
+      g.add(pavilion);
+      const pavRoof = new THREE.Mesh(new THREE.ConeGeometry(0.44 * s, 0.3 * s, 4), goldMat);
+      pavRoof.rotation.y = Math.PI / 4;
+      pavRoof.position.y = 0.61 * s;
+      pavRoof.castShadow = true;
+      g.add(pavRoof);
+      const stalls: Array<[number, number, string]> = [
+        [-0.45, -0.42, '#c0392b'],
+        [0.45, -0.42, '#2980b9'],
+        [-0.45, 0.42, '#d4a017'],
+        [0.45, 0.42, '#27ae60'],
+      ];
+      for (const [sx, sz, scol] of stalls) {
+        const table = new THREE.Mesh(new THREE.BoxGeometry(0.32 * s, 0.12 * s, 0.24 * s), woodMat);
+        table.position.set(sx * s, 0.16 * s, sz * s);
+        g.add(table);
+        const awning = new THREE.Mesh(new THREE.BoxGeometry(0.38 * s, 0.06 * s, 0.3 * s), getSharedMat(scol, 0.68));
+        awning.position.set(sx * s, 0.33 * s, sz * s);
+        awning.rotation.x = sz < 0 ? 0.18 : -0.18;
+        awning.castShadow = true;
+        g.add(awning);
+      }
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * s, 0.02 * s, 0.95 * s, 5), woodMat);
+      pole.position.set(0.56 * s, 0.56 * s, 0);
+      g.add(pole);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.28 * s, 0.16 * s, 0.025 * s), bannerMat);
+      flag.position.set(0.7 * s, 0.92 * s, 0);
+      g.add(flag);
+      break;
+    }
+
+    case 'academy': {
+      // Elevated marble podium + grand pillared hall + glazed indigo roof + twin wings + dome spire
+      const podium = new THREE.Mesh(new THREE.BoxGeometry(1.5 * s, 0.16 * s, 1.32 * s), stoneMat);
+      podium.position.y = 0.08 * s;
+      podium.receiveShadow = true;
+      g.add(podium);
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(0.84 * s, 0.5 * s, 0.7 * s), plasterMat);
+      hall.position.y = 0.41 * s;
+      hall.castShadow = true;
+      g.add(hall);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.78 * s, 0.38 * s, 4), roofBlueMat);
+      roof.rotation.y = Math.PI / 4;
+      roof.position.y = 0.85 * s;
+      roof.castShadow = true;
+      g.add(roof);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.22 * s, 10, 8), goldMat);
+      dome.position.y = 1.02 * s;
+      g.add(dome);
+      for (const ox of [-0.52, 0.52]) {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.32 * s, 0.34 * s, 0.48 * s), plasterMat);
+        wing.position.set(ox * s, 0.33 * s, 0.14 * s);
+        wing.castShadow = true;
+        g.add(wing);
+        const wRoof = new THREE.Mesh(new THREE.ConeGeometry(0.34 * s, 0.22 * s, 4), roofBlueMat);
+        wRoof.rotation.y = Math.PI / 4;
+        wRoof.position.set(ox * s, 0.61 * s, 0.14 * s);
+        g.add(wRoof);
+      }
+      break;
+    }
+
+    case 'caravanserai': {
+      // Fortified golden sandstone courtyard inn with 4 corner turrets & oasis fountain
+      const sandMat = getSharedMat('#dfc085', 0.74);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.56 * s, 0.12 * s, 1.56 * s), sandMat);
+      base.position.y = 0.06 * s;
+      base.receiveShadow = true;
+      g.add(base);
+      const wallH = 0.42 * s;
+      for (const [wx, wz, ww, wd] of [
+        [0, -0.64, 1.38, 0.16],
+        [0, 0.64, 1.38, 0.16],
+        [-0.64, 0, 0.16, 1.38],
+        [0.64, 0, 0.16, 1.38],
+      ]) {
+        const w = new THREE.Mesh(new THREE.BoxGeometry(ww * s, wallH, wd * s), sandMat);
+        w.position.set(wx * s, 0.12 * s + wallH / 2, wz * s);
+        w.castShadow = true;
+        g.add(w);
+      }
+      // Corner domed turrets
+      for (const [tx, tz] of [[-0.68, -0.68], [0.68, -0.68], [-0.68, 0.68], [0.68, 0.68]]) {
+        const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.2 * s, 0.62 * s, 8), sandMat);
+        turret.position.set(tx * s, 0.4 * s, tz * s);
+        turret.castShadow = true;
+        g.add(turret);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.19 * s, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.6), getSharedMat('#1f8a75', 0.35, 0.2));
+        cap.position.set(tx * s, 0.7 * s, tz * s);
+        g.add(cap);
+      }
+      // Grand arched iwan gate
+      const iwan = new THREE.Mesh(new THREE.BoxGeometry(0.54 * s, 0.68 * s, 0.22 * s), getSharedMat('#c9994a', 0.62));
+      iwan.position.set(0, 0.46 * s, 0.68 * s);
+      iwan.castShadow = true;
+      g.add(iwan);
+      // Courtyard oasis fountain
+      const pool = new THREE.Mesh(new THREE.CylinderGeometry(0.32 * s, 0.34 * s, 0.08 * s, 12), waterMat);
+      pool.position.y = 0.14 * s;
+      g.add(pool);
+      break;
+    }
+
+    case 'irrigation_canal': {
+      // Lush terraced banks + turquoise stone canal + arched stone bridge + wooden waterwheel
+      const bank = new THREE.Mesh(new THREE.BoxGeometry(1.56 * s, 0.14 * s, 1.38 * s), cropMat);
+      bank.position.y = 0.07 * s;
+      bank.receiveShadow = true;
+      g.add(bank);
+      const canal = new THREE.Mesh(new THREE.BoxGeometry(1.6 * s, 0.08 * s, 0.48 * s), waterMat);
+      canal.position.y = 0.14 * s;
+      g.add(canal);
+      for (const sz of [-0.27, 0.27]) {
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(1.6 * s, 0.1 * s, 0.07 * s), stoneMat);
+        curb.position.set(0, 0.16 * s, sz * s);
+        g.add(curb);
+      }
+      // Curved stone arch bridge
+      const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.34 * s, 0.34 * s, 0.34 * s, 10, 1, false, 0, Math.PI), stoneMat);
+      bridge.rotation.z = Math.PI / 2;
+      bridge.rotation.y = Math.PI / 2;
+      bridge.position.set(-0.18 * s, 0.1 * s, 0);
+      bridge.castShadow = true;
+      g.add(bridge);
+      // Wooden waterwheel
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24 * s, 0.04 * s, 6, 12), woodMat);
+      wheel.position.set(0.46 * s, 0.32 * s, 0.28 * s);
+      wheel.castShadow = true;
+      g.add(wheel);
+      addTree(-0.56 * s, 0.14 * s, -0.46 * s, 0.85 * s);
+      addTree(0.56 * s, 0.14 * s, -0.46 * s, 0.78 * s);
+      break;
+    }
+
+    case 'horse_breeding': {
+      // Grand royal paddock + twin crimson-gold stables + arched banner gate + royal horses
+      const paddock = new THREE.Mesh(new THREE.CylinderGeometry(0.86 * s, 0.92 * s, 0.1 * s, 14), wheatMat);
+      paddock.position.y = 0.05 * s;
+      paddock.receiveShadow = true;
+      g.add(paddock);
+      for (const ox of [-0.42, 0.42]) {
+        const stable = new THREE.Mesh(new THREE.BoxGeometry(0.44 * s, 0.34 * s, 0.72 * s), getSharedMat('#963228', 0.65));
+        stable.position.set(ox * s, 0.26 * s, -0.18 * s);
+        stable.castShadow = true;
+        g.add(stable);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.48 * s, 0.26 * s, 4), goldMat);
+        roof.rotation.y = Math.PI / 4;
+        roof.position.set(ox * s, 0.56 * s, -0.18 * s);
+        roof.castShadow = true;
+        g.add(roof);
+      }
+      // Entrance gate posts + banner
+      for (const gx of [-0.24, 0.24]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.08 * s, 0.54 * s, 0.08 * s), goldMat);
+        p.position.set(gx * s, 0.34 * s, 0.56 * s);
+        g.add(p);
+      }
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.64 * s, 0.09 * s, 0.1 * s), bannerMat);
+      beam.position.set(0, 0.58 * s, 0.56 * s);
+      g.add(beam);
+      for (const [hx, hz, col] of [[0, 0.18, '#f0e7d8'], [-0.12, -0.05, '#59331b'], [0.14, 0.02, '#c89b52']] as const) {
+        const horse = new THREE.Mesh(new THREE.BoxGeometry(0.18 * s, 0.12 * s, 0.08 * s), getSharedMat(col, 0.7));
+        horse.position.set(hx * s, 0.16 * s, hz * s);
+        g.add(horse);
+      }
+      break;
+    }
+
+    case 'citadel': {
+      // Imposing ashlar stone fortress + 4 corner round bastion towers + central keep + faction flag
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.52 * s, 0.18 * s, 1.52 * s), darkStoneMat);
+      base.position.y = 0.09 * s;
+      base.receiveShadow = true;
+      g.add(base);
+      const curtain = new THREE.Mesh(new THREE.BoxGeometry(1.22 * s, 0.44 * s, 1.22 * s), stoneMat);
+      curtain.position.y = 0.38 * s;
+      curtain.castShadow = true;
+      g.add(curtain);
+      for (const [tx, tz] of [[-0.64, -0.64], [0.64, -0.64], [-0.64, 0.64], [0.64, 0.64]]) {
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * s, 0.24 * s, 0.88 * s, 10), stoneMat);
+        tower.position.set(tx * s, 0.58 * s, tz * s);
+        tower.castShadow = true;
+        g.add(tower);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(0.26 * s, 0.38 * s, 10), roofTileMat);
+        roof.position.set(tx * s, 1.18 * s, tz * s);
+        g.add(roof);
+      }
+      const keep = new THREE.Mesh(new THREE.BoxGeometry(0.6 * s, 0.96 * s, 0.6 * s), darkStoneMat);
+      keep.position.y = 0.82 * s;
+      keep.castShadow = true;
+      g.add(keep);
+      const keepRoof = new THREE.Mesh(new THREE.ConeGeometry(0.5 * s, 0.42 * s, 4), bannerMat);
+      keepRoof.rotation.y = Math.PI / 4;
+      keepRoof.position.y = 1.5 * s;
+      g.add(keepRoof);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02 * s, 0.02 * s, 0.55 * s, 5), woodMat);
+      pole.position.set(0, 1.88 * s, 0);
+      g.add(pole);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.32 * s, 0.18 * s, 0.025 * s), bannerMat);
+      flag.position.set(0.16 * s, 2.04 * s, 0);
+      g.add(flag);
+      break;
+    }
+
+    default:
+      return null;
+  }
+
+  return g;
+}
+
 function createCityModel(culture: CultureId, factionColor: string, cityScale: number): THREE.Group {
   const group = new THREE.Group();
-  const s = 0.72 + cityScale * 0.12;
+  const s = 0.95 + cityScale * 0.16;
   const accentMat = new THREE.MeshStandardMaterial({ color: factionColor, roughness: 0.45, metalness: 0.2 });
   const stoneMat = new THREE.MeshStandardMaterial({ color: '#d8ceb8', roughness: 0.75 });
+  const wallMat = new THREE.MeshStandardMaterial({ color: '#aca28e', roughness: 0.82 });
   const roofDarkMat = new THREE.MeshStandardMaterial({ color: '#473428', roughness: 0.7 });
   const goldMat = new THREE.MeshStandardMaterial({ color: '#e6b852', roughness: 0.35, metalness: 0.58 });
 
   const base = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.15 * s, 1.32 * s, 0.35 * s, 10),
+    new THREE.CylinderGeometry(1.32 * s, 1.52 * s, 0.35 * s, 12),
     stoneMat
   );
   base.position.y = 0.17 * s;
   base.castShadow = true;
   base.receiveShadow = true;
   group.add(base);
+
+  // Outer defensive watchtowers for larger cities (scale >= 3)
+  if (cityScale >= 3) {
+    for (const [tx, tz] of [[-0.95, -0.82], [0.95, -0.82], [-0.95, 0.82], [0.95, 0.82]]) {
+      const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * s, 0.19 * s, 0.65 * s, 8), wallMat);
+      tw.position.set(tx * s, 0.52 * s, tz * s);
+      tw.castShadow = true;
+      group.add(tw);
+      const tr = new THREE.Mesh(new THREE.ConeGeometry(0.2 * s, 0.28 * s, 8), accentMat);
+      tr.position.set(tx * s, 0.96 * s, tz * s);
+      group.add(tr);
+    }
+  }
 
   if (culture === 'mongol') {
     const mainWall = new THREE.Mesh(new THREE.CylinderGeometry(0.66 * s, 0.7 * s, 0.5 * s, 12), stoneMat);
@@ -675,11 +1138,12 @@ function disposeObject3D(obj: THREE.Object3D) {
     const mat = mesh.material;
     if (Array.isArray(mat)) {
       mat.forEach((m) => {
+        if (m.userData?.shared) return;
         const sm = m as THREE.SpriteMaterial;
         if (sm.map) sm.map.dispose();
         m.dispose();
       });
-    } else if (mat) {
+    } else if (mat && !mat.userData?.shared) {
       const sm = mat as THREE.SpriteMaterial;
       if (sm.map) sm.map.dispose();
       mat.dispose();
@@ -726,12 +1190,12 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   reliefScaleRef.current = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
 
   const camRigRef = useRef({
-    targetX: 65,
-    targetZ: -20,
-    desiredTargetX: 65,
-    desiredTargetZ: -20,
-    distance: 108,
-    desiredDistance: 108,
+    targetX: 85,
+    targetZ: -25,
+    desiredTargetX: 85,
+    desiredTargetZ: -25,
+    distance: 95,
+    desiredDistance: 95,
     pitch: 0.96,
     desiredPitch: 0.96,
     yaw: 0,
@@ -748,6 +1212,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     snowPoints: THREE.Points;
     citiesGroup: THREE.Group;
     improvementsGroup: THREE.Group;
+    forestsGroup: THREE.Group;
     unitsGroup: THREE.Group;
     caravansGroup: THREE.Group;
     routesGroup: THREE.Group;
@@ -755,6 +1220,8 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     pathPreviewGroup: THREE.Group;
     selectionRing: THREE.Mesh;
     sampler: ReturnType<typeof createBakedHeightSampler>;
+    maxTexSize: number;
+    maxAniso: number;
     unitMeshes: Map<string, THREE.Group>;
     caravanMeshes: Map<string, THREE.Group>;
     unitTweens: Map<string, TweenPos>;
@@ -813,7 +1280,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       rig.desiredTargetX = clamp(w.wx, -WORLD_W * 0.45, WORLD_W * 0.45);
       rig.desiredTargetZ = clamp(w.wz, -WORLD_D * 0.44, WORLD_D * 0.44);
       if (typeof dist === 'number') {
-        rig.desiredDistance = clamp(dist, 22, 235);
+        rig.desiredDistance = clamp(dist, 18, 360);
       }
     },
     []
@@ -825,12 +1292,12 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     rig.desiredYaw = 0;
     rig.desiredTargetX = 0;
     rig.desiredTargetZ = 0;
-    rig.desiredDistance = 178;
+    rig.desiredDistance = 275;
   }, []);
 
   useEffect(() => {
     if (!focusTarget) return;
-    jumpCameraToHex(focusTarget.col, focusTarget.row, Math.min(camRigRef.current.desiredDistance, 78));
+    jumpCameraToHex(focusTarget.col, focusTarget.row, Math.min(camRigRef.current.desiredDistance, 72));
   }, [focusTarget, jumpCameraToHex]);
 
   // Initialize Three.js scene
@@ -865,27 +1332,30 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       44,
       container.clientWidth / Math.max(1, container.clientHeight),
       0.5,
-      820
+      1250
     );
 
-    const hemiLight = new THREE.HemisphereLight('#e6f2ff', '#5d4a34', 0.85);
+    const maxTexSize = Math.min(4096, renderer.capabilities.maxTextureSize || 2048);
+    const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 8);
+
+    const hemiLight = new THREE.HemisphereLight('#e6f2ff', '#5d4a34', 0.92);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight('#ffe6be', 1.45);
-    sunLight.position.set(120, 150, 95);
+    const sunLight = new THREE.DirectionalLight('#ffe8c4', 1.5);
+    sunLight.position.set(190, 240, 150);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
-    sunLight.shadow.camera.left = -210;
-    sunLight.shadow.camera.right = 210;
-    sunLight.shadow.camera.top = 120;
-    sunLight.shadow.camera.bottom = -120;
+    sunLight.shadow.camera.left = -330;
+    sunLight.shadow.camera.right = 330;
+    sunLight.shadow.camera.top = 190;
+    sunLight.shadow.camera.bottom = -190;
     sunLight.shadow.camera.near = 20;
-    sunLight.shadow.camera.far = 420;
+    sunLight.shadow.camera.far = 680;
     sunLight.shadow.bias = -0.0005;
     scene.add(sunLight);
 
-    const fillLight = new THREE.DirectionalLight('#93b5d6', 0.35);
-    fillLight.position.set(-140, 80, -110);
+    const fillLight = new THREE.DirectionalLight('#93b5d6', 0.38);
+    fillLight.position.set(-220, 120, -170);
     scene.add(fillLight);
 
     // Build 320x180 displaced 16:9 terrain mesh
@@ -967,12 +1437,14 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
 
     const citiesGroup = new THREE.Group();
     const improvementsGroup = new THREE.Group();
+    const forestsGroup = new THREE.Group();
     const unitsGroup = new THREE.Group();
     const caravansGroup = new THREE.Group();
     const routesGroup = new THREE.Group();
     const commandGridGroup = new THREE.Group();
     const pathPreviewGroup = new THREE.Group();
     scene.add(
+      forestsGroup,
       improvementsGroup,
       routesGroup,
       commandGridGroup,
@@ -982,7 +1454,49 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       caravansGroup
     );
 
-    const ringGeo = new THREE.RingGeometry(0.95, 1.28, 32);
+    // Lightweight instanced 3D pine/forest canopies (2 draw calls total!)
+    const forestSpots: Array<{ wx: number; wz: number; scale: number; rot: number }> = [];
+    for (const tile of Object.values(stateRef.current.tiles)) {
+      if (tile.terrain !== 'forest' || tile.cityId) continue;
+      // Deterministic sparse sampling (~1200 trees across Eurasia)
+      const h = ((tile.col * 73856093) ^ (tile.row * 19349663)) >>> 0;
+      if ((h % 100) >= 32) continue;
+      if (forestSpots.length >= 1200) break;
+      const w = hexToWorld(tile.col, tile.row, cols, rows);
+      const jx = (((h >> 4) % 100) / 100 - 0.5) * 1.1;
+      const jz = (((h >> 10) % 100) / 100 - 0.5) * 1.1;
+      forestSpots.push({
+        wx: w.wx + jx,
+        wz: w.wz + jz,
+        scale: 0.72 + ((h >> 16) % 50) / 100,
+        rot: ((h >> 2) % 360) * (Math.PI / 180),
+      });
+    }
+    if (forestSpots.length > 0) {
+      const trunkGeo = new THREE.CylinderGeometry(0.08, 0.11, 0.45, 5);
+      const trunkMat = new THREE.MeshStandardMaterial({ color: '#5b3f28', roughness: 0.9 });
+      const crownGeo = new THREE.ConeGeometry(0.42, 1.05, 6);
+      const crownMat = new THREE.MeshStandardMaterial({ color: '#2f6132', roughness: 0.85 });
+      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, forestSpots.length);
+      const crowns = new THREE.InstancedMesh(crownGeo, crownMat, forestSpots.length);
+      const dummy = new THREE.Object3D();
+      forestSpots.forEach((sp, i) => {
+        const wy = Math.max(WATER_Y + 0.1, heightSampler.sampleWorldY(sp.wx, sp.wz, initStyle.reliefScale));
+        dummy.position.set(sp.wx, wy + 0.2 * sp.scale, sp.wz);
+        dummy.rotation.set(0, sp.rot, 0);
+        dummy.scale.setScalar(sp.scale);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(sp.wx, wy + 0.75 * sp.scale, sp.wz);
+        dummy.updateMatrix();
+        crowns.setMatrixAt(i, dummy.matrix);
+      });
+      trunks.instanceMatrix.needsUpdate = true;
+      crowns.instanceMatrix.needsUpdate = true;
+      forestsGroup.add(trunks, crowns);
+    }
+
+    const ringGeo = new THREE.RingGeometry(1.35, 1.75, 32);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
       color: '#ffe078',
@@ -1002,12 +1516,12 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     );
     if (cap) {
       const cw = hexToWorld(cap.col, cap.row, cols, rows);
-      camRigRef.current.targetX = cw.wx * 0.65;
-      camRigRef.current.targetZ = cw.wz * 0.65;
-      camRigRef.current.desiredTargetX = cw.wx * 0.65;
-      camRigRef.current.desiredTargetZ = cw.wz * 0.65;
-      camRigRef.current.distance = 112;
-      camRigRef.current.desiredDistance = 112;
+      camRigRef.current.targetX = cw.wx * 0.75;
+      camRigRef.current.targetZ = cw.wz * 0.75;
+      camRigRef.current.desiredTargetX = cw.wx * 0.75;
+      camRigRef.current.desiredTargetZ = cw.wz * 0.75;
+      camRigRef.current.distance = 95;
+      camRigRef.current.desiredDistance = 95;
     }
 
     threeRef.current = {
@@ -1020,6 +1534,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       snowPoints,
       citiesGroup,
       improvementsGroup,
+      forestsGroup,
       unitsGroup,
       caravansGroup,
       routesGroup,
@@ -1027,6 +1542,8 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       pathPreviewGroup,
       selectionRing,
       sampler: heightSampler,
+      maxTexSize,
+      maxAniso,
       unitMeshes: new Map(),
       caravanMeshes: new Map(),
       unitTweens: new Map(),
@@ -1181,9 +1698,9 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       camRigRef.current.desiredDistance = clamp(
-        camRigRef.current.desiredDistance + e.deltaY * 0.055,
-        22,
-        235
+        camRigRef.current.desiredDistance + e.deltaY * 0.08,
+        18,
+        360
       );
     };
 
@@ -1410,9 +1927,9 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     api.terrainMesh.geometry.computeVertexNormals();
     api.overlayMesh.geometry.computeVertexNormals();
 
-    // Update Albedo + Normal Map
+    // Update Albedo + Normal Map (4K crisp w/ GPU max cap)
     const mat = api.terrainMesh.material as THREE.MeshStandardMaterial;
-    const newAlbedo = buildStyledAlbedoTexture(loadedStyleImg, styleId, state.season);
+    const newAlbedo = buildStyledAlbedoTexture(loadedStyleImg, styleId, state.season, api.maxTexSize, api.maxAniso);
     const newNormal = buildNormalMapTexture(
       loadedStyleImg,
       api.sampler,
@@ -1435,7 +1952,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
-    const newOverlay = buildSmoothOverlayTexture(state, showResources);
+    const newOverlay = buildSmoothOverlayTexture(state, showResources, api.maxTexSize, api.maxAniso);
     const mat = api.overlayMesh.material as THREE.MeshBasicMaterial;
     if (mat.map) mat.map.dispose();
     mat.map = newOverlay;
@@ -1462,15 +1979,15 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const label = createTextSprite(`${city.name} Lv.${city.scale}`, {
         dotColor: faction?.color ?? '#e5b95c',
         border: faction?.accentColor ?? '#e5b95c',
-        fontSize: 23,
-        scale: 0.88 + city.scale * 0.05,
+        fontSize: 24,
+        scale: 0.96 + city.scale * 0.06,
       });
-      label.position.set(w.wx, wy + 2.8 + city.scale * 0.28, w.wz);
+      label.position.set(w.wx, wy + 3.6 + city.scale * 0.42, w.wz);
       api.citiesGroup.add(label);
     }
   }, [state.cities, state.factions, state.mapCols, state.mapRows, state.mapStyle]);
 
-  // Sync 3D Improvement Miniatures
+  // Sync 3D Detailed Architectural Improvement Models
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
@@ -1478,61 +1995,21 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     disposeObject3D(api.improvementsGroup);
     api.improvementsGroup.clear();
 
-    const makeImpMesh = (tile: HexTile) => {
-      switch (tile.improvement) {
-        case 'farm':
-        case 'irrigation_canal':
-          return new THREE.Mesh(
-            new THREE.BoxGeometry(0.92, 0.14, 0.92),
-            new THREE.MeshStandardMaterial({
-              color: tile.improvement === 'irrigation_canal' ? '#39a3cc' : '#85b34f',
-              roughness: 0.72,
-            })
-          );
-        case 'pasture':
-        case 'horse_breeding':
-          return new THREE.Mesh(
-            new THREE.CylinderGeometry(0.42, 0.48, 0.22, 6),
-            new THREE.MeshStandardMaterial({
-              color: tile.improvement === 'horse_breeding' ? '#c98a2c' : '#a99e5b',
-              roughness: 0.78,
-            })
-          );
-        case 'village':
-        case 'market':
-        case 'caravanserai':
-          return new THREE.Mesh(
-            new THREE.BoxGeometry(0.6, 0.42, 0.6),
-            new THREE.MeshStandardMaterial({
-              color: tile.improvement === 'caravanserai' ? '#e0b04e' : '#c8a87e',
-              roughness: 0.65,
-            })
-          );
-        case 'academy':
-        case 'citadel':
-          return new THREE.Mesh(
-            new THREE.ConeGeometry(0.4, 0.85, 6),
-            new THREE.MeshStandardMaterial({
-              color: tile.improvement === 'citadel' ? '#a6acb2' : '#7a63a8',
-              roughness: 0.55,
-            })
-          );
-        default:
-          return null;
-      }
-    };
-
     for (const tile of Object.values(state.tiles)) {
       if (tile.improvement === 'none' || tile.cityId) continue;
-      const mesh = makeImpMesh(tile);
-      if (!mesh) continue;
+      const ownerFaction = tile.ownerFactionId ? state.factions[tile.ownerFactionId] : null;
+      const model = createImprovementModel(
+        tile.improvement,
+        ownerFaction?.culture ?? 'chinese',
+        ownerFaction?.color ?? '#c98a2c'
+      );
+      if (!model) continue;
       const w = hexToWorld(tile.col, tile.row, state.mapCols, state.mapRows);
       const wy = Math.max(WATER_Y + 0.05, api.sampler.sampleWorldY(w.wx, w.wz, rs));
-      mesh.position.set(w.wx, wy + 0.16, w.wz);
-      mesh.castShadow = true;
-      api.improvementsGroup.add(mesh);
+      model.position.set(w.wx, wy + 0.04, w.wz);
+      api.improvementsGroup.add(model);
     }
-  }, [state.tiles, state.mapCols, state.mapRows, state.mapStyle]);
+  }, [state.tiles, state.factions, state.mapCols, state.mapRows, state.mapStyle]);
 
   // Sync 3D Units with smooth tweening
   useEffect(() => {
@@ -1672,7 +2149,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
 
         if (pts.length >= 2) {
           const curve = new THREE.CatmullRomCurve3(pts);
-          const lineGeo = new THREE.TubeGeometry(curve, Math.max(16, pts.length * 3), 0.14, 5, false);
+          const lineGeo = new THREE.TubeGeometry(curve, Math.max(16, pts.length * 3), 0.11, 5, false);
           const lineMat = new THREE.MeshBasicMaterial({
             color: faction?.accentColor ?? '#ffd670',
             transparent: true,
@@ -1922,7 +2399,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           type="button"
           className="btn btn-sm"
           onClick={() => {
-            camRigRef.current.desiredDistance = clamp(camRigRef.current.desiredDistance - 20, 22, 235);
+            camRigRef.current.desiredDistance = clamp(camRigRef.current.desiredDistance - 30, 18, 360);
           }}
           title="拉近視角"
         >
@@ -1932,7 +2409,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           type="button"
           className="btn btn-sm"
           onClick={() => {
-            camRigRef.current.desiredDistance = clamp(camRigRef.current.desiredDistance + 20, 22, 235);
+            camRigRef.current.desiredDistance = clamp(camRigRef.current.desiredDistance + 30, 18, 360);
           }}
           title="拉遠視角"
         >
