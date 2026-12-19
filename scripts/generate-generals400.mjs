@@ -96,14 +96,14 @@ const STARTING_RULERS = {
 const RULER_PORTRAIT_URLS = {
   mongol: '/assets/portraits/mongol.jpg',
   jin: '/assets/portraits/jin.jpg',
-  song: '/assets/portraits/song.svg',
+  song: '/assets/portraits/song.jpg',
   xia: '/assets/portraits/xia.jpg',
-  kamakura: '/assets/portraits/kamakura.svg',
-  goryeo: '/assets/portraits/goryeo.svg',
-  delhi: '/assets/portraits/delhi.svg',
+  kamakura: '/assets/portraits/kamakura.jpg',
+  goryeo: '/assets/portraits/goryeo.jpg',
+  delhi: '/assets/portraits/delhi.jpg',
   khwarazm: '/assets/portraits/khwarazm.jpg',
   europe: '/assets/portraits/europe.jpg',
-  east_europe: '/assets/portraits/east_europe.svg',
+  east_europe: '/assets/portraits/east_europe.jpg',
 };
 
 // Portrait pool indices (1..35) per region and gender
@@ -335,7 +335,8 @@ for (let i = 107; i <= 568; i++) {
   } else {
     const pool = PORTRAIT_POOLS[currentSection.regionTag]?.[gender] ?? [1];
     const pIdx = pool[seq % pool.length];
-    portraitUrl = `/assets/portraits/custom/custom_${String(pIdx).padStart(2, '0')}.svg`;
+    const ext = pIdx === 5 ? 'jpg' : 'svg';
+    portraitUrl = `/assets/portraits/custom/custom_${String(pIdx).padStart(2, '0')}.${ext}`;
   }
 
   records.push({

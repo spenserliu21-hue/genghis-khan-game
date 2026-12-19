@@ -176,6 +176,13 @@ export const CheatConsoleModal: React.FC<CheatConsoleModalProps> = ({
               </button>
               <button
                 type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => onApplyCheat({ type: 'grant_all_treasures' })}
+              >
+                <Sparkles size={13} /> 獲得全 28 件歷史寶物至國庫
+              </button>
+              <button
+                type="button"
                 className="btn btn-sm"
                 onClick={() => onApplyCheat({ type: 'toggle_lifespan' })}
               >

@@ -37,6 +37,10 @@ import {
   estimateCaravanTrade,
   getCityAvailableCargos,
   getCityUpgradeRequirement,
+  getFactionAvailableTreasures,
+  RELIEF_FOOD_COST,
+  RELIEF_GOLD_COST,
+  REWARD_GOLD_COST,
   WANDERING_RECRUIT_COST,
 } from '../engine/gameEngine';
 import type {
@@ -70,6 +74,12 @@ interface InspectorPanelProps {
   onCancelCaravan: (caravanId: string) => void;
   onRecruitWandering?: (generalId: string) => void;
   onOpenTalentDiscovery?: (cityId: string) => void;
+  onRewardGold?: (generalId: string) => void;
+  onBestowTreasure?: (generalId: string, treasureId: string) => void;
+  onTransferGeneral?: (generalId: string, targetCityId: string) => void;
+  onAppointGovernor?: (cityId: string, generalId: string | null) => void;
+  onReliefCity?: (cityId: string) => void;
+  onLevyCityEmergency?: (cityId: string, resource: 'gold' | 'food') => void;
 }
 
 const BASE_BUILD_ACTIONS: BuildActionType[] = [
@@ -106,8 +116,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onCancelCaravan,
   onRecruitWandering,
   onOpenTalentDiscovery,
+  onRewardGold,
+  onBestowTreasure,
+  onTransferGeneral,
+  onAppointGovernor,
+  onReliefCity,
+  onLevyCityEmergency,
 }) => {
-  const [cityTab, setCityTab] = useState<'domestic' | 'recruit' | 'trade'>('domestic');
+  const [cityTab, setCityTab] = useState<'domestic' | 'personnel' | 'recruit' | 'trade'>('domestic');
+  const [selectedTreasureByGen, setSelectedTreasureByGen] = useState<Record<string, string>>({});
+  const [selectedCityByGen, setSelectedCityByGen] = useState<Record<string, string>>({});
   const [buildTab, setBuildTab] = useState<'base' | 'special'>('base');
   const [newCityName, setNewCityName] = useState('');
   const [selectedTradeTargetId, setSelectedTradeTargetId] = useState<string>('');
@@ -396,13 +414,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         {isPlayerCity && (
-          <div className="sub-tabs sub-tabs-3">
+          <div className="sub-tabs sub-tabs-4">
             <button
               type="button"
               className={`sub-tab ${cityTab === 'domestic' ? 'active' : ''}`}
               onClick={() => setCityTab('domestic')}
             >
               內政
+            </button>
+            <button
+              type="button"
+              className={`sub-tab ${cityTab === 'personnel' ? 'active' : ''}`}
+              onClick={() => setCityTab('personnel')}
+            >
+              人事
             </button>
             <button
               type="button"
@@ -608,10 +633,207 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       ? `擴建為 Lv.${tileCity.scale + 1}（金 ${upgradeReq.goldCost}）`
                       : `擴建鎖定：${upgradeReq.reason}`}
                 </button>
+
+                <div className="action-grid" style={{ marginTop: 4 }}>
+                  {onReliefCity && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => onReliefCity(tileCity.id)}
+                      title={`消耗 金${RELIEF_GOLD_COST} / 糧${RELIEF_FOOD_COST}，民忠 +10`}
+                    >
+                      安撫賑濟 (忠+10)
+                    </button>
+                  )}
+                  {onLevyCityEmergency && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={Boolean(tileCity.emergencyLevyThisTurn)}
+                        onClick={() => onLevyCityEmergency(tileCity.id, 'gold')}
+                        title="特別稅：金 +280，民忠 -8（每季限 1 次）"
+                      >
+                        特別稅 (金+280)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={Boolean(tileCity.emergencyLevyThisTurn)}
+                        onClick={() => onLevyCityEmergency(tileCity.id, 'food')}
+                        title="特別軍糧：糧 +400，民忠 -8（每季限 1 次）"
+                      >
+                        徵軍糧 (糧+400)
+                      </button>
+                    </>
+                  )}
+                </div>
               </>
             )}
           </>
         )}
+
+        {isPlayerCity && cityTab === 'personnel' && (() => {
+          const vaultTreasures = getFactionAvailableTreasures(state, state.playerFactionId).filter(
+            (t) => !t.holderGeneralId
+          );
+          const otherCities = myCities.filter((c) => c.id !== tileCity.id);
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {onAppointGovernor && (
+                <div className="inspector-generals-box">
+                  <div style={{ fontSize: 11, color: '#f0c067', marginBottom: 4 }}>
+                    太守任命（依政治值提升歲入與民忠）
+                  </div>
+                  <select
+                    className="input-field"
+                    style={{ width: '100%' }}
+                    value={tileCity.governorGeneralId ?? ''}
+                    onChange={(e) => onAppointGovernor(tileCity.id, e.target.value || null)}
+                  >
+                    <option value="">（未任命太守）</option>
+                    {cityGenerals.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}（政{g.politics} · 統{g.leadership}）
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="inspector-generals-box">
+                <div style={{ fontSize: 11, color: '#bba98b', marginBottom: 5 }}>
+                  駐城武將（{cityGenerals.length} 位）· 國庫寶物 {vaultTreasures.length} 件
+                </div>
+                <div className="inspector-general-list" style={{ gap: 7 }}>
+                  {cityGenerals.map((g) => {
+                    const isGov = tileCity.governorGeneralId === g.id;
+                    const pickedTr = selectedTreasureByGen[g.id] ?? vaultTreasures[0]?.id ?? '';
+                    const pickedDest = selectedCityByGen[g.id] ?? otherCities[0]?.id ?? '';
+                    return (
+                      <div key={g.id} style={{ padding: '5px 6px', borderRadius: 6, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(199,154,75,0.18)' }}>
+                        <div className="inspector-gen-chip">
+                          <img
+                            src={g.portraitUrl || RULER_PORTRAITS[tileCity.factionId]}
+                            alt={g.name}
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
+                            }}
+                          />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 12, fontWeight: 700 }}>
+                              {g.isRuler ? '👑' : ''}{g.name}
+                              {isGov && <span className="role-badge role-gov">太守</span>}
+                            </div>
+                            <div style={{ fontSize: 10, color: '#bba98b' }}>
+                              忠{g.loyalty} · 統{g.leadership} 武{g.combat} 智{g.intellect} 政{g.politics}
+                            </div>
+                          </div>
+                          {onRewardGold && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-xs"
+                              onClick={() => onRewardGold(g.id)}
+                            >
+                              賞金{REWARD_GOLD_COST}
+                            </button>
+                          )}
+                        </div>
+                        {(vaultTreasures.length > 0 && onBestowTreasure) && (
+                          <div className="personnel-inline-row" style={{ marginTop: 4 }}>
+                            <select
+                              className="input-field input-xs"
+                              value={pickedTr}
+                              onChange={(e) => setSelectedTreasureByGen((p) => ({ ...p, [g.id]: e.target.value }))}
+                            >
+                              {vaultTreasures.map((tr) => (
+                                <option key={tr.id} value={tr.id}>
+                                  [{tr.grade}]{tr.name} (+{tr.loyaltyBonus})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-xs btn-primary"
+                              onClick={() => pickedTr && onBestowTreasure(g.id, pickedTr)}
+                            >
+                              賜寶
+                            </button>
+                          </div>
+                        )}
+                        {(otherCities.length > 0 && onTransferGeneral) && (
+                          <div className="personnel-inline-row" style={{ marginTop: 3 }}>
+                            <select
+                              className="input-field input-xs"
+                              value={pickedDest}
+                              onChange={(e) => setSelectedCityByGen((p) => ({ ...p, [g.id]: e.target.value }))}
+                            >
+                              {otherCities.map((c) => (
+                                <option key={c.id} value={c.id}>調往：{c.name}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-xs"
+                              onClick={() => pickedDest && onTransferGeneral(g.id, pickedDest)}
+                            >
+                              調任
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {wanderingHere.length > 0 && (
+                <div className="inspector-generals-box" style={{ borderColor: 'rgba(240,192,103,0.45)' }}>
+                  <div style={{ fontSize: 11, color: '#f0c067', marginBottom: 4 }}>
+                    境內在野名將（{wanderingHere.length} 位）
+                  </div>
+                  <div className="inspector-general-list">
+                    {wanderingHere.map((g) => (
+                      <div key={g.id} className="inspector-gen-chip" style={{ justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          <img src={g.portraitUrl} alt={g.name} />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 11.5, fontWeight: 700 }}>{g.name}</div>
+                            <div style={{ fontSize: 10, color: '#bba98b' }}>統{g.leadership} 武{g.combat} 智{g.intellect}</div>
+                          </div>
+                        </div>
+                        {onRecruitWandering && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary btn-xs"
+                            onClick={() => onRecruitWandering(g.id)}
+                          >
+                            登庸{WANDERING_RECRUIT_COST}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {onOpenTalentDiscovery && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ width: '100%' }}
+                  disabled={state.lastTalentDiscoveryYear >= state.year}
+                  onClick={() => onOpenTalentDiscovery(tileCity.id)}
+                >
+                  <Sparkles size={13} color="#f0c067" />
+                  {state.lastTalentDiscoveryYear < state.year
+                    ? '年度舉賢・發掘新武將（金 150）'
+                    : '本年度已舉賢（明年春季重置）'}
+                </button>
+              )}
+            </div>
+          );
+        })()}
 
         {isPlayerCity && cityTab === 'recruit' && (
           <div className="action-grid">

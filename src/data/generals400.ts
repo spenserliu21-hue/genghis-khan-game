@@ -2431,7 +2431,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "守城減傷 +20%，反騎兵 +15%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -2532,7 +2532,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "開拓"
     ],
     "traitNote": "邊防營塞修築費用 -15%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -2634,7 +2634,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "攻城"
     ],
     "traitNote": "守城施放震天雷傷害 +25%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -2736,7 +2736,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "金末哀宗，守城戰士氣穩定、民忠回復 +2",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -2838,7 +2838,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "蔡州殉國名臣，兵力低時不潰散、士氣不降",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -2940,7 +2940,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "契丹反金首領，奔襲 +20%、勸降成功率 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3042,7 +3042,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "無雙"
     ],
     "traitNote": "金末猛將，單挑與衝鋒傷害 +25%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3144,7 +3144,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "金末將相，內政 +20%、守城 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3246,7 +3246,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者"
     ],
     "traitNote": "金末文臣，內政 +25%、學術翻倍",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3279,7 +3279,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相"
     ],
     "traitNote": "江南商業與學術自然成長",
-    "portraitUrl": "/assets/portraits/song.svg",
+    "portraitUrl": "/assets/portraits/song.jpg",
     "treasureIds": []
   },
   {
@@ -3346,7 +3346,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "突擊"
     ],
     "traitNote": "奇襲火計 +25%，募義兵不降民忠",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3449,7 +3449,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "要塞費用 -30%，山地防禦 +25%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3549,7 +3549,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "堅守孤城減傷 +15%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3651,7 +3651,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "己方全軍免叛變動搖，兵少士氣回升",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3752,7 +3752,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "水戰"
     ],
     "traitNote": "沿江防線移動加成",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3853,7 +3853,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "策士"
     ],
     "traitNote": "理宗朝權相，內政效率 +25%、防敵流言",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -3955,7 +3955,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "著《金佗稡編》，學術文化成長 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -4057,7 +4057,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相"
     ],
     "traitNote": "南宋理學名臣，學術成長翻倍、內政 +25%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -4157,7 +4157,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "南宋恭帝，SC-03 後期登場，議和 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -4361,7 +4361,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "忠魂"
     ],
     "traitNote": "襄陽援軍名將，水戰 +25%、兵少不潰",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -4463,7 +4463,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "攻城"
     ],
     "traitNote": "釣魚城守將，守城減傷 +25%、攻城 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -4565,7 +4565,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "忠魂"
     ],
     "traitNote": "南宋遺民學者，學術翻倍、永不叛變",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -4667,7 +4667,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "工匠"
     ],
     "traitNote": "《測圓海鏡》作者，學術翻倍、工藝 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -4768,7 +4768,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "學術成長 +12%，擅貢賦停戰",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -4871,7 +4871,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "無雙"
     ],
     "traitNote": "草原／沙漠騎兵衝鋒 +18%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -4971,7 +4971,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "善賈"
     ],
     "traitNote": "絲路過境都市金錢收入 +15%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -5175,7 +5175,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "西夏桓宗，1206 年在位，外交停戰 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -5209,7 +5209,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "京都／鎌倉學術文化成長，對宋貿易 +15%",
-    "portraitUrl": "/assets/portraits/kamakura.svg",
+    "portraitUrl": "/assets/portraits/kamakura.jpg",
     "treasureIds": [],
     "fatherId": "gen_173"
   },
@@ -6747,7 +6747,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者"
     ],
     "traitNote": "弱國對大國議和停戰成功率 +20%",
-    "portraitUrl": "/assets/portraits/goryeo.svg",
+    "portraitUrl": "/assets/portraits/goryeo.jpg",
     "treasureIds": []
   },
   {
@@ -6781,7 +6781,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相"
     ],
     "traitNote": "實權統治，內政效率與治安控制強化",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -6884,7 +6884,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "火器"
     ],
     "traitNote": "守城戰抵抗攻城器械傷害 +30%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -6986,7 +6986,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "學術文化與高麗人蔘外交價值 +25%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -7089,7 +7089,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "突擊"
     ],
     "traitNote": "高麗武臣將領，寡兵守城士氣不降",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -7191,7 +7191,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "水戰"
     ],
     "traitNote": "三別抄抗蒙將領，守城 +20%、水戰 +25%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -7294,7 +7294,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "武士道"
     ],
     "traitNote": "高麗僧兵名將，處仁城抗蒙，衝鋒 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -7396,7 +7396,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "高麗將領，衝鋒 +20%、守城 +15%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -7430,7 +7430,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "攻城"
     ],
     "traitNote": "印度重裝戰象攻防 +20%，建城效率提升",
-    "portraitUrl": "/assets/portraits/delhi.svg",
+    "portraitUrl": "/assets/portraits/delhi.jpg",
     "treasureIds": []
   },
   {
@@ -11247,7 +11247,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "突擊"
     ],
     "traitNote": "冬季免士氣懲罰，森林防禦 +15%",
-    "portraitUrl": "/assets/portraits/east_europe.svg",
+    "portraitUrl": "/assets/portraits/east_europe.jpg",
     "treasureIds": []
   },
   {
@@ -11622,7 +11622,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "陳朝宗室名將，長江／紅河水路調兵加速",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -11758,7 +11758,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "開拓"
     ],
     "traitNote": "占婆中興之王，開拓費用 -15%、衝鋒 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -11894,7 +11894,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "吳哥國王，守城減傷 +20%、外交 +15%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -12030,7 +12030,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相"
     ],
     "traitNote": "蒲甘國王，學術文化成長 +20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -12166,7 +12166,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王"
     ],
     "traitNote": "陳朝聖宗陳晃，學術成長提升、民忠 +3",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -12302,7 +12302,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "善賈"
     ],
     "traitNote": "占婆國王，商路利潤 +20%、守城 +15%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -12438,7 +12438,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "開拓"
     ],
     "traitNote": "素可泰大帝，開拓與內政效率提升",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {
@@ -12574,7 +12574,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "築城"
     ],
     "traitNote": "吳哥國王，SC-03 後期登場，城防 -20%",
-    "portraitUrl": "/assets/portraits/custom/custom_05.svg",
+    "portraitUrl": "/assets/portraits/custom/custom_05.jpg",
     "treasureIds": []
   },
   {

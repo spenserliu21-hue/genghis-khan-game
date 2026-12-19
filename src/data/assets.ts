@@ -10,14 +10,14 @@ export const CITY_BANNERS: Record<CultureId, string> = {
 export const RULER_PORTRAITS: Record<string, string> = {
   mongol: '/assets/portraits/mongol.jpg',
   jin: '/assets/portraits/jin.jpg',
-  song: '/assets/portraits/song.svg',
+  song: '/assets/portraits/song.jpg',
   xia: '/assets/portraits/xia.jpg',
-  kamakura: '/assets/portraits/kamakura.svg',
-  goryeo: '/assets/portraits/goryeo.svg',
-  delhi: '/assets/portraits/delhi.svg',
+  kamakura: '/assets/portraits/kamakura.jpg',
+  goryeo: '/assets/portraits/goryeo.jpg',
+  delhi: '/assets/portraits/delhi.jpg',
   khwarazm: '/assets/portraits/khwarazm.jpg',
   europe: '/assets/portraits/europe.jpg',
-  east_europe: '/assets/portraits/east_europe.svg',
+  east_europe: '/assets/portraits/east_europe.jpg',
 };
 
 export interface CustomPortraitDef {
@@ -34,7 +34,7 @@ export const CUSTOM_PORTRAITS: CustomPortraitDef[] = [
   { id: 'custom_02', url: '/assets/portraits/custom/custom_02.svg', label: '蒙古少將', region: 'mongol', gender: 'male' },
   { id: 'custom_03', url: '/assets/portraits/custom/custom_03.svg', label: '草原王妃', region: 'mongol', gender: 'female' },
   { id: 'custom_04', url: '/assets/portraits/custom/custom_04.svg', label: '草原謀臣', region: 'mongol', gender: 'male' },
-  { id: 'custom_05', url: '/assets/portraits/custom/custom_05.svg', label: '中原鐵將', region: 'chinese', gender: 'male' },
+  { id: 'custom_05', url: '/assets/portraits/custom/custom_05.jpg', label: '中原鐵將', region: 'chinese', gender: 'male' },
   { id: 'custom_06', url: '/assets/portraits/custom/custom_06.svg', label: '華夏名相', region: 'chinese', gender: 'male' },
   { id: 'custom_07', url: '/assets/portraits/custom/custom_07.svg', label: '天朝皇胄', region: 'chinese', gender: 'male' },
   { id: 'custom_08', url: '/assets/portraits/custom/custom_08.svg', label: '巾幗女將', region: 'chinese', gender: 'female' },

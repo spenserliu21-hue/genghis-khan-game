@@ -15,17 +15,26 @@ import { BUILD_ACTIONS } from './data/cultures';
 import { SPECIALTIES } from './data/trade';
 import {
   applyCheatAction,
+  appointAdvisor,
+  appointGovernor,
+  bestowTreasureToGeneral,
   buildImprovement,
   cancelCaravan,
   createInitialGameState,
   discoverNewGeneral,
+  dismissGeneral,
   dispatchCaravan,
   endTurn,
   investCity,
+  levyCityEmergency,
   moveUnit,
   recruitUnit,
   recruitWanderingGeneral,
+  reliefCity,
+  rewardGeneralGold,
   setCityTaxRate,
+  transferGeneral,
+  unequipTreasure,
   upgradeCityScale,
   type CheatAction,
 } from './engine/gameEngine';
@@ -178,6 +187,130 @@ export const App: React.FC = () => {
       else {
         playSfx('milestone', soundEnabled);
         notify(`成功登庸「${prev.generals[generalId]?.name ?? '名將'}」！`, 'info');
+      }
+      return res.state;
+    });
+  };
+
+  const handleRewardGold = (generalId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = rewardGeneralGold(prev, generalId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('coin', soundEnabled);
+        notify(`已賞賜「${prev.generals[generalId]?.name ?? '武將'}」金 100（忠誠 +10）。`, 'info');
+      }
+      return res.state;
+    });
+  };
+
+  const handleBestowTreasure = (generalId: string, treasureId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = bestowTreasureToGeneral(prev, generalId, treasureId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('milestone', soundEnabled);
+        notify(`已賜予「${prev.generals[generalId]?.name}」【${prev.treasures[treasureId]?.name}】！`, 'info');
+      }
+      return res.state;
+    });
+  };
+
+  const handleUnequipTreasure = (treasureId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = unequipTreasure(prev, treasureId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('click', soundEnabled);
+        notify(`已收回寶物【${prev.treasures[treasureId]?.name}】。`, 'info');
+      }
+      return res.state;
+    });
+  };
+
+  const handleTransferGeneral = (generalId: string, targetCityId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = transferGeneral(prev, generalId, targetCityId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('click', soundEnabled);
+        notify(`已將「${prev.generals[generalId]?.name}」調任至「${prev.cities[targetCityId]?.name}」。`, 'info');
+      }
+      return res.state;
+    });
+  };
+
+  const handleAppointGovernor = (cityId: string, generalId: string | null) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = appointGovernor(prev, cityId, generalId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('milestone', soundEnabled);
+        notify(
+          generalId
+            ? `已任命「${prev.generals[generalId]?.name}」為「${prev.cities[cityId]?.name}」太守！`
+            : `已解除「${prev.cities[cityId]?.name}」太守任命。`,
+          'info'
+        );
+      }
+      return res.state;
+    });
+  };
+
+  const handleAppointAdvisor = (generalId: string | null) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = appointAdvisor(prev, generalId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('milestone', soundEnabled);
+        notify(generalId ? `已任命「${prev.generals[generalId]?.name}」為軍師！` : '已解除軍師任命。', 'info');
+      }
+      return res.state;
+    });
+  };
+
+  const handleDismissGeneral = (generalId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = dismissGeneral(prev, generalId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('demolish', soundEnabled);
+        notify(`「${prev.generals[generalId]?.name}」已辭官下野。`, 'info');
+      }
+      return res.state;
+    });
+  };
+
+  const handleReliefCity = (cityId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = reliefCity(prev, cityId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('coin', soundEnabled);
+        const city = prev.cities[cityId];
+        if (city) pushMapEffect(city.col, city.row, '安撫賑濟 +10忠', '#9be8bd');
+      }
+      return res.state;
+    });
+  };
+
+  const handleLevyCityEmergency = (cityId: string, resource: 'gold' | 'food') => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = levyCityEmergency(prev, cityId, resource);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('coin', soundEnabled);
+        const city = prev.cities[cityId];
+        if (city) pushMapEffect(city.col, city.row, resource === 'gold' ? '特別稅 +280金' : '徵糧 +400糧', '#ffe282');
       }
       return res.state;
     });
@@ -468,6 +601,12 @@ export const App: React.FC = () => {
                   onCancelCaravan={handleCancelCaravan}
                   onRecruitWandering={handleRecruitWandering}
                   onOpenTalentDiscovery={(cityId) => setTalentModalCityId(cityId)}
+                  onRewardGold={handleRewardGold}
+                  onBestowTreasure={handleBestowTreasure}
+                  onTransferGeneral={handleTransferGeneral}
+                  onAppointGovernor={handleAppointGovernor}
+                  onReliefCity={handleReliefCity}
+                  onLevyCityEmergency={handleLevyCityEmergency}
                 />
               )}
 
@@ -509,6 +648,13 @@ export const App: React.FC = () => {
         <GeneralRosterModal
           state={gameState}
           onRecruitWandering={handleRecruitWandering}
+          onRewardGold={handleRewardGold}
+          onBestowTreasure={handleBestowTreasure}
+          onUnequipTreasure={handleUnequipTreasure}
+          onTransferGeneral={handleTransferGeneral}
+          onAppointGovernor={handleAppointGovernor}
+          onAppointAdvisor={handleAppointAdvisor}
+          onDismissGeneral={handleDismissGeneral}
           onFocusCity={(col, row) => {
             handleSelectHex(col, row);
             focusHex(col, row);

@@ -210,6 +210,8 @@ export interface City {
   specialty?: string;
   cultureLevels: CultureLevels;
   investedThisTurn?: boolean;
+  governorGeneralId?: string | null;
+  emergencyLevyThisTurn?: boolean;
 }
 
 export interface General {
@@ -330,6 +332,7 @@ export interface Faction {
   culture: CultureId;
   regionTag?: RegionTag;
   rulerPortraitUrl?: string;
+  advisorGeneralId?: string | null;
   isCustom?: boolean;
   color: string;
   accentColor: string;

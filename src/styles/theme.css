@@ -1831,3 +1831,146 @@ select {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* === Personnel Commands & Treasure Vault === */
+.sub-tabs-4 {
+  grid-template-columns: repeat(4, 1fr) !important;
+}
+
+.sub-tabs-6 {
+  grid-template-columns: repeat(6, 1fr) !important;
+}
+
+@media (max-width: 720px) {
+  .sub-tabs-6 {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+}
+
+.btn-xs {
+  padding: 2px 6px !important;
+  font-size: 10.5px !important;
+}
+
+.input-xs {
+  padding: 2px 5px !important;
+  font-size: 10.5px !important;
+  height: 24px !important;
+}
+
+.role-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.role-gov {
+  background: rgba(217, 167, 78, 0.25);
+  border: 1px solid #f0c067;
+  color: #ffe294;
+}
+
+.role-adv {
+  background: rgba(88, 152, 224, 0.25);
+  border: 1px solid #7fb7f5;
+  color: #c7e1ff;
+}
+
+.stat-up {
+  font-style: normal;
+  font-size: 9.5px;
+  color: #7ee8a8;
+  margin-left: 1px;
+}
+
+.personnel-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(199, 154, 75, 0.22);
+}
+
+.personnel-inline-row {
+  display: flex;
+  gap: 4px;
+  width: 100%;
+  align-items: center;
+}
+
+.personnel-inline-row select {
+  flex: 1;
+  min-width: 0;
+}
+
+.treasure-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(217, 167, 78, 0.16);
+  border: 1px solid rgba(240, 192, 103, 0.45);
+  color: #f7db8e;
+  font-size: 10px;
+}
+
+.treasure-chip-x {
+  background: none;
+  border: none;
+  color: #f5b3aa;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.treasure-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.treasure-card {
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(199, 154, 75, 0.22);
+}
+
+.treasure-card.is-owned {
+  border-color: rgba(240, 192, 103, 0.55);
+  background: rgba(217, 167, 78, 0.08);
+}
+
+.grade-pill {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  margin-right: 3px;
+}
+
+.grade-S {
+  background: rgba(217, 140, 38, 0.3);
+  border: 1px solid #f5c35e;
+  color: #ffe7a8;
+}
+
+.grade-A {
+  background: rgba(155, 89, 182, 0.3);
+  border: 1px solid #c996e8;
+  color: #ebd2fa;
+}
+
+.grade-B {
+  background: rgba(52, 152, 219, 0.28);
+  border: 1px solid #7fc1f0;
+  color: #cfe9fc;
+}

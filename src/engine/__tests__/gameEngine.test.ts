@@ -17,6 +17,9 @@ import {
 import { exportSaveToJson, importSaveFromJson } from '../../utils/storage';
 import {
   applyCheatAction,
+  appointAdvisor,
+  appointGovernor,
+  bestowTreasureToGeneral,
   buildImprovement,
   calculateCityPreview,
   canPerformBuildAction,
@@ -24,15 +27,22 @@ import {
   cancelCaravan,
   createInitialGameState,
   discoverNewGeneral,
+  dismissGeneral,
   dispatchCaravan,
   endTurn,
   estimateCaravanTrade,
   findRoadConnectedCities,
   getCityAvailableCargos,
+  getEffectiveGeneralStats,
   investCity,
+  levyCityEmergency,
   moveUnit,
   recruitUnit,
   recruitWanderingGeneral,
+  reliefCity,
+  rewardGeneralGold,
+  transferGeneral,
+  unequipTreasure,
 } from '../gameEngine';
 
 describe('Hex Grid Math', () => {
@@ -916,5 +926,75 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
     state = applyCheatAction(state, { type: 'fast_forward_year' }).state;
     expect(state.year).toBe(1207);
     expect(state.season).toBe('spring');
+  });
+
+  it('supports personnel commands: reward gold, bestow/unequip treasures, transfer, governor, advisor, dismiss, relief & emergency levy', () => {
+    let state = createInitialGameState('mongol');
+
+    // Grant all 28 treasures into capital vault via cheat action
+    state = applyCheatAction(state, { type: 'grant_all_treasures' }).state;
+    expect(state.treasures['TR-02'].cityId).toBe('karakorum');
+    expect(state.treasures['TR-02'].ownerGeneralId).toBeNull();
+
+    // Lower subutai loyalty to test gold reward
+    state = {
+      ...state,
+      generals: {
+        ...state.generals,
+        subutai: { ...state.generals.subutai, loyalty: 70 },
+      },
+    };
+    const goldBefore = state.factions.mongol.gold;
+    const rewarded = rewardGeneralGold(state, 'subutai');
+    expect(rewarded.ok).toBe(true);
+    expect(rewarded.state.generals.subutai.loyalty).toBe(80);
+    expect(rewarded.state.factions.mongol.gold).toBe(goldBefore - 100);
+
+    // Bestow TR-02 (combat +10, loyaltyBonus +20) -> subutai loyalty 100 & effective combat +10
+    const bestowed = bestowTreasureToGeneral(rewarded.state, 'subutai', 'TR-02');
+    expect(bestowed.ok).toBe(true);
+    expect(bestowed.state.generals.subutai.loyalty).toBe(100);
+    const eff = getEffectiveGeneralStats(bestowed.state, bestowed.state.generals.subutai);
+    expect(eff.combat).toBe(bestowed.state.generals.subutai.combat + 10);
+
+    // Unequip TR-02 returns it to vault and reduces loyalty by 6
+    const unequipped = unequipTreasure(bestowed.state, 'TR-02');
+    expect(unequipped.ok).toBe(true);
+    expect(unequipped.state.treasures['TR-02'].ownerGeneralId).toBeNull();
+    expect(unequipped.state.generals.subutai.loyalty).toBe(94);
+
+    // Appoint governor improves city income preview
+    const previewNoGov = calculateCityPreview(unequipped.state, 'karakorum');
+    const governed = appointGovernor(unequipped.state, 'karakorum', 'subutai');
+    expect(governed.ok).toBe(true);
+    const previewWithGov = calculateCityPreview(governed.state, 'karakorum');
+    expect(previewWithGov.goldIncome).toBeGreaterThan(previewNoGov.goldIncome);
+
+    // Appoint advisor
+    const advised = appointAdvisor(governed.state, 'subutai');
+    expect(advised.ok).toBe(true);
+    expect(advised.state.factions.mongol.advisorGeneralId).toBe('subutai');
+
+    // Transfer clears old city governor
+    const transferred = transferGeneral(advised.state, 'subutai', 'kerulen');
+    expect(transferred.ok).toBe(true);
+    expect(transferred.state.generals.subutai.cityId).toBe('kerulen');
+    expect(transferred.state.cities.karakorum.governorGeneralId).toBeNull();
+
+    // Relief & emergency levy
+    const relieved = reliefCity(transferred.state, 'karakorum');
+    expect(relieved.ok).toBe(true);
+    const levied = levyCityEmergency(relieved.state, 'karakorum', 'gold');
+    expect(levied.ok).toBe(true);
+    expect(levied.state.factions.mongol.gold).toBe(relieved.state.factions.mongol.gold + 280);
+    // Second emergency levy same turn fails
+    expect(levyCityEmergency(levied.state, 'karakorum', 'food').ok).toBe(false);
+
+    // Dismiss non-ruler returns general to wandering & clears advisor
+    const dismissed = dismissGeneral(levied.state, 'subutai');
+    expect(dismissed.ok).toBe(true);
+    expect(dismissed.state.generals.subutai.status).toBe('wandering');
+    expect(dismissed.state.generals.subutai.factionId).toBeNull();
+    expect(dismissed.state.factions.mongol.advisorGeneralId).toBeNull();
   });
 });

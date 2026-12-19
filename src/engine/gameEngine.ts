@@ -550,8 +550,21 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
       nearbyHorseBreedings * 60 * (state.season === 'winter' ? 0.95 : 1)
   );
 
-  const goldIncome = Math.round(baseGold + commerceBonus + roadBonus + specialBonusGold);
-  const foodIncome = Math.round(baseFood + farmBonus + pastureBonus + villageFood + specialBonusFood);
+  const goldIncomeRaw = Math.round(baseGold + commerceBonus + roadBonus + specialBonusGold);
+  const foodIncomeRaw = Math.round(baseFood + farmBonus + pastureBonus + villageFood + specialBonusFood);
+
+  // Governor politics bonus (if an active governor is appointed)
+  let govBonusPct = 0;
+  if (city.governorGeneralId) {
+    const gov = state.generals[city.governorGeneralId];
+    if (gov && gov.status === 'active' && gov.factionId === city.factionId) {
+      const effGov = getEffectiveGeneralStats(state, gov);
+      govBonusPct = Math.round(Math.max(0, effGov.politics - 40) * 0.35);
+    }
+  }
+  const govMult = 1 + govBonusPct / 100;
+  const goldIncome = Math.round(goldIncomeRaw * govMult);
+  const foodIncome = Math.round(foodIncomeRaw * govMult);
 
   const loyaltyFactor = city.loyalty >= 75 ? 1.15 : city.loyalty < 50 ? 0.6 : 1;
   const taxPopMult = city.taxRate === 'low' ? 1.35 : city.taxRate === 'high' ? 0.65 : 1;
@@ -1070,25 +1083,37 @@ export function investCity(
     cultureLevels: { ...city.cultureLevels },
   };
 
+  let govBonusGrowth = 0;
+  if (city.governorGeneralId) {
+    const gov = state.generals[city.governorGeneralId];
+    if (gov && gov.status === 'active' && gov.factionId === city.factionId) {
+      const effGov = getEffectiveGeneralStats(state, gov);
+      if (gov.traits.includes('名相') || effGov.politics >= 80) {
+        govBonusGrowth = 2;
+      }
+    }
+  }
+  const growth = 6 + govBonusGrowth;
+
   let focusLabel = '';
   switch (focus) {
     case 'agriculture':
-      updatedCity.agriculture = clamp(city.agriculture + 6, 0, 100);
+      updatedCity.agriculture = clamp(city.agriculture + growth, 0, 100);
       updatedCity.cultureLevels.agriculture = clamp(city.cultureLevels.agriculture + 3, 0, 100);
       focusLabel = '開墾水利（農業）';
       break;
     case 'pasture':
-      updatedCity.pastoral = clamp(city.pastoral + 6, 0, 100);
+      updatedCity.pastoral = clamp(city.pastoral + growth, 0, 100);
       updatedCity.cultureLevels.pasture = clamp(city.cultureLevels.pasture + 3, 0, 100);
       focusLabel = '擴充牧苑（牧畜）';
       break;
     case 'commerce':
-      updatedCity.commerce = clamp(city.commerce + 6, 0, 100);
+      updatedCity.commerce = clamp(city.commerce + growth, 0, 100);
       updatedCity.cultureLevels.commerce = clamp(city.cultureLevels.commerce + 3, 0, 100);
       focusLabel = '振興市集（商業）';
       break;
     case 'defense':
-      updatedCity.defense = clamp(city.defense + 6, 0, 100);
+      updatedCity.defense = clamp(city.defense + growth, 0, 100);
       updatedCity.cultureLevels.architecture = clamp(city.cultureLevels.architecture + 3, 0, 100);
       focusLabel = '修繕城防（防禦）';
       break;
@@ -2245,15 +2270,24 @@ export function endTurn(state: GameState): GameState {
     const academyBonus = preview.nearbyAcademies;
     const maxPop = city.scale * 18000;
 
+    const hasGov =
+      city.governorGeneralId &&
+      working.generals[city.governorGeneralId]?.status === 'active' &&
+      working.generals[city.governorGeneralId]?.factionId === city.factionId;
+
     newCities[city.id] = {
       ...city,
       population: clamp(city.population + preview.popGrowth, 1000, maxPop),
       loyalty: clamp(
-        city.loyalty + loyaltyDelta + (preview.nearbyAcademies > 0 || preview.nearbySpecialCount > 0 ? 1 : 0),
+        city.loyalty +
+          loyaltyDelta +
+          (preview.nearbyAcademies > 0 || preview.nearbySpecialCount > 0 ? 1 : 0) +
+          (hasGov ? 1 : 0),
         20,
         100
       ),
       investedThisTurn: false,
+      emergencyLevyThisTurn: false,
       cultureLevels: {
         ...city.cultureLevels,
         scholarship: clamp((city.cultureLevels.scholarship ?? 0) + academyBonus, 0, 100),
@@ -2324,6 +2358,550 @@ export function endTurn(state: GameState): GameState {
   return nextState;
 }
 
+// --- Personnel & Domestic Commands (人事指令) ---
+
+export const REWARD_GOLD_COST = 100;
+export const RELIEF_GOLD_COST = 60;
+export const RELIEF_FOOD_COST = 150;
+
+export function getEffectiveGeneralStats(
+  state: GameState,
+  general: General
+): {
+  leadership: number;
+  combat: number;
+  intellect: number;
+  politics: number;
+  bonus: { leadership: number; combat: number; intellect: number; politics: number };
+  lifespanBonus: number;
+} {
+  const bonus = { leadership: 0, combat: 0, intellect: 0, politics: 0 };
+  let lifespanBonus = 0;
+
+  for (const tid of general.treasureIds ?? []) {
+    const tr = state.treasures?.[tid];
+    if (!tr) continue;
+    bonus.leadership += tr.statBonus.leadership ?? 0;
+    bonus.combat += tr.statBonus.combat ?? 0;
+    bonus.intellect += tr.statBonus.intellect ?? 0;
+    bonus.politics += tr.statBonus.politics ?? 0;
+    lifespanBonus += tr.lifespanBonus ?? 0;
+  }
+
+  return {
+    leadership: Math.min(115, general.leadership + bonus.leadership),
+    combat: Math.min(115, general.combat + bonus.combat),
+    intellect: Math.min(115, general.intellect + bonus.intellect),
+    politics: Math.min(115, general.politics + bonus.politics),
+    bonus,
+    lifespanBonus,
+  };
+}
+
+export function getFactionAvailableTreasures(
+  state: GameState,
+  factionId: string
+): Array<{
+  id: string;
+  name: string;
+  category: string;
+  grade: 'S' | 'A' | 'B';
+  loyaltyBonus: number;
+  effectSummary: string;
+  holderGeneralId: string | null;
+  holderName: string | null;
+  cityId: string | null;
+}> {
+  const result: Array<{
+    id: string;
+    name: string;
+    category: string;
+    grade: 'S' | 'A' | 'B';
+    loyaltyBonus: number;
+    effectSummary: string;
+    holderGeneralId: string | null;
+    holderName: string | null;
+    cityId: string | null;
+  }> = [];
+
+  for (const tr of Object.values(state.treasures ?? {})) {
+    if (tr.ownerGeneralId) {
+      const holder = state.generals[tr.ownerGeneralId];
+      if (holder && holder.status === 'active' && holder.factionId === factionId) {
+        result.push({
+          id: tr.id,
+          name: tr.name,
+          category: tr.category,
+          grade: tr.grade,
+          loyaltyBonus: tr.loyaltyBonus,
+          effectSummary: tr.effectSummary,
+          holderGeneralId: holder.id,
+          holderName: holder.name,
+          cityId: holder.cityId,
+        });
+      }
+    } else if (tr.cityId && state.cities[tr.cityId]?.factionId === factionId) {
+      result.push({
+        id: tr.id,
+        name: tr.name,
+        category: tr.category,
+        grade: tr.grade,
+        loyaltyBonus: tr.loyaltyBonus,
+        effectSummary: tr.effectSummary,
+        holderGeneralId: null,
+        holderName: null,
+        cityId: tr.cityId,
+      });
+    }
+  }
+
+  const gradeRank = { S: 0, A: 1, B: 2 };
+  return result.sort((a, b) => gradeRank[a.grade] - gradeRank[b.grade] || b.loyaltyBonus - a.loyaltyBonus);
+}
+
+export function rewardGeneralGold(state: GameState, generalId: string): ActionResult {
+  const gen = state.generals[generalId];
+  if (!gen || gen.status !== 'active' || gen.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '僅能賞賜我方現役武將。' };
+  }
+  const faction = state.factions[state.playerFactionId];
+  if (!faction || faction.gold < REWARD_GOLD_COST) {
+    return { state, ok: false, error: `資金不足（需 金${REWARD_GOLD_COST}）。` };
+  }
+
+  const nextLoyalty = clamp(gen.loyalty + 10, 0, 100);
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: { ...faction, gold: faction.gold - REWARD_GOLD_COST },
+      },
+      generals: {
+        ...state.generals,
+        [gen.id]: { ...gen, loyalty: nextLoyalty },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `賞賜「${gen.name}」黃金 ${REWARD_GOLD_COST}，忠誠提升至 ${nextLoyalty}！`,
+          'economy'
+        )
+      ),
+    },
+  };
+}
+
+export function bestowTreasureToGeneral(
+  state: GameState,
+  generalId: string,
+  treasureId: string
+): ActionResult {
+  const gen = state.generals[generalId];
+  if (!gen || gen.status !== 'active' || gen.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '僅能賜寶予我方現役武將。' };
+  }
+  const tr = state.treasures[treasureId];
+  if (!tr) return { state, ok: false, error: '找不到指定寶物。' };
+
+  if (tr.ownerGeneralId === generalId) {
+    return { state, ok: false, error: `「${gen.name}」已持有「${tr.name}」。` };
+  }
+
+  const newGenerals = { ...state.generals };
+  if (tr.ownerGeneralId) {
+    const prevHolder = state.generals[tr.ownerGeneralId];
+    if (!prevHolder || prevHolder.factionId !== state.playerFactionId || prevHolder.status !== 'active') {
+      return { state, ok: false, error: '此寶物目前由他國武將持有，無法賞賜。' };
+    }
+    newGenerals[prevHolder.id] = {
+      ...prevHolder,
+      treasureIds: prevHolder.treasureIds.filter((id) => id !== treasureId),
+      loyalty: prevHolder.isRuler ? prevHolder.loyalty : clamp(prevHolder.loyalty - 6, 0, 100),
+    };
+  } else if (!tr.cityId || state.cities[tr.cityId]?.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '此寶物不在我方領地都市寶庫中。' };
+  }
+
+  const updatedTarget = newGenerals[gen.id];
+  const nextLoyalty = clamp(updatedTarget.loyalty + tr.loyaltyBonus, 0, 100);
+  newGenerals[gen.id] = {
+    ...updatedTarget,
+    loyalty: nextLoyalty,
+    treasureIds: updatedTarget.treasureIds.includes(treasureId)
+      ? updatedTarget.treasureIds
+      : [...updatedTarget.treasureIds, treasureId],
+  };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      generals: newGenerals,
+      treasures: {
+        ...state.treasures,
+        [treasureId]: {
+          ...tr,
+          ownerGeneralId: gen.id,
+          cityId: gen.cityId,
+        },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `賜予「${gen.name}」珍寶【${tr.name}】（忠誠 +${tr.loyaltyBonus} → ${nextLoyalty}）！`,
+          'milestone'
+        )
+      ),
+    },
+  };
+}
+
+export function unequipTreasure(state: GameState, treasureId: string): ActionResult {
+  const tr = state.treasures[treasureId];
+  if (!tr || !tr.ownerGeneralId) {
+    return { state, ok: false, error: '此寶物目前未裝備於武將身上。' };
+  }
+  const holder = state.generals[tr.ownerGeneralId];
+  if (!holder || holder.factionId !== state.playerFactionId || holder.status !== 'active') {
+    return { state, ok: false, error: '僅能收回我方現役武將持有的寶物。' };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      generals: {
+        ...state.generals,
+        [holder.id]: {
+          ...holder,
+          treasureIds: holder.treasureIds.filter((id) => id !== treasureId),
+          loyalty: holder.isRuler ? holder.loyalty : clamp(holder.loyalty - 6, 0, 100),
+        },
+      },
+      treasures: {
+        ...state.treasures,
+        [treasureId]: {
+          ...tr,
+          ownerGeneralId: null,
+          cityId: holder.cityId,
+        },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `自「${holder.name}」處收回寶物【${tr.name}】歸入「${state.cities[holder.cityId]?.name ?? '國庫'}」。`,
+          'info'
+        )
+      ),
+    },
+  };
+}
+
+export function transferGeneral(
+  state: GameState,
+  generalId: string,
+  targetCityId: string
+): ActionResult {
+  const gen = state.generals[generalId];
+  if (!gen || gen.status !== 'active' || gen.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '僅能調任我方現役武將。' };
+  }
+  const destCity = state.cities[targetCityId];
+  if (!destCity || destCity.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '目標必須是我方所屬都市。' };
+  }
+  if (gen.cityId === targetCityId) {
+    return { state, ok: false, error: `「${gen.name}」已在「${destCity.name}」。` };
+  }
+
+  const newCities = { ...state.cities };
+  const oldCity = newCities[gen.cityId];
+  if (oldCity && oldCity.governorGeneralId === gen.id) {
+    newCities[oldCity.id] = { ...oldCity, governorGeneralId: null };
+  }
+
+  const newTreasures = { ...state.treasures };
+  for (const tid of gen.treasureIds) {
+    if (newTreasures[tid]) {
+      newTreasures[tid] = { ...newTreasures[tid], cityId: targetCityId };
+    }
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cities: newCities,
+      treasures: newTreasures,
+      generals: {
+        ...state.generals,
+        [gen.id]: { ...gen, cityId: targetCityId },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `將「${gen.name}」由「${oldCity?.name ?? '他城'}」調任至「${destCity.name}」。`,
+          'info'
+        )
+      ),
+    },
+  };
+}
+
+export function appointGovernor(
+  state: GameState,
+  cityId: string,
+  generalId: string | null
+): ActionResult {
+  const city = state.cities[cityId];
+  if (!city || city.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '僅能為我方都市任命太守。' };
+  }
+
+  if (generalId === null) {
+    return {
+      ok: true,
+      state: {
+        ...state,
+        cities: { ...state.cities, [cityId]: { ...city, governorGeneralId: null } },
+        logs: appendLog(
+          state.logs,
+          createLog(state.year, state.season, `解除「${city.name}」太守任命。`, 'info')
+        ),
+      },
+    };
+  }
+
+  const gen = state.generals[generalId];
+  if (!gen || gen.status !== 'active' || gen.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '僅能任命我方現役武將為太守。' };
+  }
+  if (gen.cityId !== cityId) {
+    return { state, ok: false, error: `請先將「${gen.name}」調任至「${city.name}」。` };
+  }
+
+  const newCities = { ...state.cities };
+  for (const c of Object.values(newCities)) {
+    if (c.governorGeneralId === generalId && c.id !== cityId) {
+      newCities[c.id] = { ...c, governorGeneralId: null };
+    }
+  }
+  newCities[cityId] = { ...city, governorGeneralId: generalId };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cities: newCities,
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `任命「${gen.name}」出任「${city.name}」太守（依政治值加成歲入與民忠）。`,
+          'milestone'
+        )
+      ),
+    },
+  };
+}
+
+export function appointAdvisor(state: GameState, generalId: string | null): ActionResult {
+  const faction = state.factions[state.playerFactionId];
+  if (!faction) return { state, ok: false, error: '找不到玩家勢力。' };
+
+  if (generalId === null) {
+    return {
+      ok: true,
+      state: {
+        ...state,
+        factions: { ...state.factions, [faction.id]: { ...faction, advisorGeneralId: null } },
+        logs: appendLog(state.logs, createLog(state.year, state.season, '解除軍師任命。', 'info')),
+      },
+    };
+  }
+
+  const gen = state.generals[generalId];
+  if (!gen || gen.status !== 'active' || gen.factionId !== faction.id) {
+    return { state, ok: false, error: '僅能任命我方現役武將為軍師。' };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: { ...state.factions, [faction.id]: { ...faction, advisorGeneralId: generalId } },
+      logs: appendLog(
+        state.logs,
+        createLog(state.year, state.season, `任命「${gen.name}」擔任${faction.name}軍師！`, 'milestone')
+      ),
+    },
+  };
+}
+
+export function dismissGeneral(state: GameState, generalId: string): ActionResult {
+  const gen = state.generals[generalId];
+  if (!gen || gen.status !== 'active' || gen.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '僅能解除我方現役武將仕官。' };
+  }
+  if (gen.isRuler) {
+    return { state, ok: false, error: '無法讓君主下野。' };
+  }
+
+  const newCities = { ...state.cities };
+  for (const c of Object.values(newCities)) {
+    if (c.governorGeneralId === gen.id) {
+      newCities[c.id] = { ...c, governorGeneralId: null };
+    }
+  }
+
+  const newFactions = { ...state.factions };
+  const faction = newFactions[state.playerFactionId];
+  if (faction?.advisorGeneralId === gen.id) {
+    newFactions[faction.id] = { ...faction, advisorGeneralId: null };
+  }
+
+  const newTreasures = { ...state.treasures };
+  for (const tid of gen.treasureIds) {
+    if (newTreasures[tid]) {
+      newTreasures[tid] = { ...newTreasures[tid], ownerGeneralId: null, cityId: gen.cityId };
+    }
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: newFactions,
+      cities: newCities,
+      treasures: newTreasures,
+      generals: {
+        ...state.generals,
+        [gen.id]: {
+          ...gen,
+          status: 'wandering',
+          factionId: null,
+          role: 'wandering',
+          treasureIds: [],
+        },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${gen.name}」已辭官下野，返回「${state.cities[gen.cityId]?.name ?? '民間'}」（寶物歸入城庫）。`,
+          'info'
+        )
+      ),
+    },
+  };
+}
+
+export function reliefCity(state: GameState, cityId: string): ActionResult {
+  const city = state.cities[cityId];
+  if (!city || city.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '僅能對我方都市賑濟。' };
+  }
+  const faction = state.factions[state.playerFactionId];
+  if (!faction || faction.gold < RELIEF_GOLD_COST || faction.food < RELIEF_FOOD_COST) {
+    return {
+      state,
+      ok: false,
+      error: `資源不足（需 金${RELIEF_GOLD_COST} / 糧${RELIEF_FOOD_COST}）。`,
+    };
+  }
+  const nextLoyalty = clamp(city.loyalty + 10, 0, 100);
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: {
+          ...faction,
+          gold: faction.gold - RELIEF_GOLD_COST,
+          food: faction.food - RELIEF_FOOD_COST,
+        },
+      },
+      cities: {
+        ...state.cities,
+        [city.id]: { ...city, loyalty: nextLoyalty },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${city.name}」開倉安撫賑濟（金-${RELIEF_GOLD_COST}、糧-${RELIEF_FOOD_COST}），民忠提升至 ${nextLoyalty}！`,
+          'economy'
+        )
+      ),
+    },
+  };
+}
+
+export function levyCityEmergency(
+  state: GameState,
+  cityId: string,
+  resource: 'gold' | 'food'
+): ActionResult {
+  const city = state.cities[cityId];
+  if (!city || city.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '僅能對我方都市執行徵收。' };
+  }
+  if (city.emergencyLevyThisTurn) {
+    return { state, ok: false, error: '本季此都市已執行過特別徵收。' };
+  }
+  if (city.loyalty < 30) {
+    return { state, ok: false, error: '民忠過低（需 ≥ 30），強徵將引發民變！' };
+  }
+  const faction = state.factions[state.playerFactionId];
+  if (!faction) return { state, ok: false, error: '找不到玩家勢力。' };
+
+  const goldGain = resource === 'gold' ? 280 : 0;
+  const foodGain = resource === 'food' ? 400 : 0;
+  const nextLoyalty = clamp(city.loyalty - 8, 0, 100);
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: {
+          ...faction,
+          gold: faction.gold + goldGain,
+          food: faction.food + foodGain,
+        },
+      },
+      cities: {
+        ...state.cities,
+        [city.id]: { ...city, loyalty: nextLoyalty, emergencyLevyThisTurn: true },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${city.name}」徵收特別${resource === 'gold' ? '稅（金+280）' : '軍糧（糧+400）'}，民忠降至 ${nextLoyalty}。`,
+          'economy'
+        )
+      ),
+    },
+  };
+}
+
 // --- Secret Playtest / Cheat Console Actions ---
 
 export type CheatAction =
@@ -2335,6 +2913,7 @@ export type CheatAction =
   | { type: 'reset_talent_quota' }
   | { type: 'recruit_all_wandering' }
   | { type: 'max_generals' }
+  | { type: 'grant_all_treasures' }
   | { type: 'toggle_lifespan' }
   | { type: 'fast_forward_year' }
   | { type: 'annex_city'; cityId: string };
@@ -2616,6 +3195,46 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
               state.year,
               state.season,
               `[測試密技] 我方 ${count} 位現役武將四維能力與忠誠已全數拉滿（100）。`,
+              'milestone'
+            )
+          ),
+        },
+      };
+    }
+
+    case 'grant_all_treasures': {
+      const capital = Object.values(state.cities).find((c) => c.factionId === faction.id);
+      if (!capital) return { state, ok: false, error: '找不到我方首都。' };
+      const newGenerals = { ...state.generals };
+      for (const g of Object.values(state.generals)) {
+        if (g.treasureIds.length > 0 && g.factionId !== faction.id) {
+          newGenerals[g.id] = { ...g, treasureIds: [] };
+        }
+      }
+      const newTreasures = { ...state.treasures };
+      for (const tr of Object.values(newTreasures)) {
+        const keptHolder =
+          tr.ownerGeneralId && newGenerals[tr.ownerGeneralId]?.factionId === faction.id
+            ? tr.ownerGeneralId
+            : null;
+        newTreasures[tr.id] = {
+          ...tr,
+          ownerGeneralId: keptHolder,
+          cityId: keptHolder ? newGenerals[keptHolder].cityId : capital.id,
+        };
+      }
+      return {
+        ok: true,
+        state: {
+          ...state,
+          generals: newGenerals,
+          treasures: newTreasures,
+          logs: appendLog(
+            state.logs,
+            createLog(
+              state.year,
+              state.season,
+              `[測試密技] 已將歐亞全部 ${Object.keys(newTreasures).length} 件歷史寶物納入「${capital.name}」國庫！`,
               'milestone'
             )
           ),
