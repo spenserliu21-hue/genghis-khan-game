@@ -11,6 +11,7 @@ import {
   Truck,
   Users,
   Waves,
+  X,
 } from 'lucide-react';
 import { CITY_BANNERS, RULER_PORTRAITS } from '../data/assets';
 import {
@@ -46,8 +47,13 @@ import type {
   UnitType,
 } from '../types/game';
 
+export type DrawerMode = 'inspect' | 'cities' | 'units' | 'caravans';
+
 interface InspectorPanelProps {
   state: GameState;
+  mode: DrawerMode;
+  onChangeMode: (mode: DrawerMode) => void;
+  onClose: () => void;
   onSelectUnit: (unitId: string | null) => void;
   onFocusHex: (col: number, row: number) => void;
   onBuildAction: (unitId: string, action: BuildActionType, customCityName?: string) => void;
@@ -83,6 +89,9 @@ const SPECIAL_BUILD_ACTIONS: BuildActionType[] = [
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   state,
+  mode,
+  onChangeMode,
+  onClose,
   onSelectUnit,
   onFocusHex,
   onBuildAction,
@@ -93,7 +102,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDispatchCaravan,
   onCancelCaravan,
 }) => {
-  const [tab, setTab] = useState<'inspect' | 'cities' | 'units' | 'caravans'>('inspect');
+  const [cityTab, setCityTab] = useState<'domestic' | 'recruit' | 'trade'>('domestic');
+  const [buildTab, setBuildTab] = useState<'base' | 'special'>('base');
   const [newCityName, setNewCityName] = useState('');
   const [selectedTradeTargetId, setSelectedTradeTargetId] = useState<string>('');
   const [selectedCargoId, setSelectedCargoId] = useState<SpecialtyId | ''>('');
@@ -122,7 +132,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     (c) => c.factionId === state.playerFactionId
   );
 
-  // Pick a sensible default foreign trade partner for the currently inspected player city
   const tradeTargetOptions = useMemo(() => {
     if (!tileCity) return [];
     return Object.values(state.cities)
@@ -154,178 +163,104 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     return estimateCaravanTrade(state, tileCity.id, effectiveTargetId, effectiveCargoId);
   }, [state, tileCity, effectiveTargetId, effectiveCargoId]);
 
-  const renderInspectTab = () => {
-    if (!selectedTile) {
-      return (
-        <div className="panel-card">
-          <div className="panel-card-title">歐亞戰局總覽</div>
-          <p style={{ margin: 0, fontSize: 12.5, color: '#bba98b', lineHeight: 1.6 }}>
-            點擊地圖上的六角格、都市或部隊，即可在此查看詳細情報與下達建設、貿易或內政指令。
-          </p>
-        </div>
-      );
-    }
+  const drawerTitle = useMemo(() => {
+    if (mode === 'cities') return `我方都市（${myCities.length}）`;
+    if (mode === 'units') return `我方部隊（${myUnits.length}）`;
+    if (mode === 'caravans') return `我方商隊（${myCaravans.length}/${CARAVAN_COST.maxPerFaction}）`;
+    if (tileCity) return `${tileCity.name}（Lv.${tileCity.scale}）`;
+    if (activeUnit) return activeUnit.name;
+    if (selectedTile) return `${TERRAINS[selectedTile.terrain].name} (${selectedTile.col}, ${selectedTile.row})`;
+    return '目標指令';
+  }, [mode, myCities.length, myUnits.length, myCaravans.length, tileCity, activeUnit, selectedTile]);
 
-    const terrainInfo = TERRAINS[selectedTile.terrain];
-    const ownerFaction = selectedTile.ownerFactionId
-      ? state.factions[selectedTile.ownerFactionId]
-      : null;
-
-    const isPlayerUnit = activeUnit && activeUnit.factionId === state.playerFactionId;
-    const isPlayerCity = tileCity && tileCity.factionId === state.playerFactionId;
-    const cityPreview = tileCity ? calculateCityPreview(state, tileCity.id) : null;
-    const upgradeReq = tileCity ? getCityUpgradeRequirement(tileCity) : null;
-    const cityGenerals = tileCity
-      ? Object.values(state.generals).filter((g) => g.cityId === tileCity.id)
-      : [];
-    const citySpec = tileCity
-      ? SPECIALTIES[tileCity.specialtyId] ?? SPECIALTIES.frontier_goods
-      : null;
-    const tileResSpec = selectedTile.resourceSpecialtyId
-      ? SPECIALTIES[selectedTile.resourceSpecialtyId]
-      : null;
-    const tileResMult = tileResSpec
-      ? state.market?.priceMultipliers[tileResSpec.id] ?? 1.0
-      : 1.0;
+  const renderUnitCard = () => {
+    if (!activeUnit) return null;
+    const isPlayerUnit = activeUnit.factionId === state.playerFactionId;
+    const isCommanding = state.selectedUnitId === activeUnit.id;
 
     return (
-      <>
-        {/* Hex Terrain Card */}
-        <div className="panel-card">
-          <div className="panel-card-title">
-            <span>
-              <MapPin size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-              {terrainInfo.name}（{selectedTile.col}, {selectedTile.row}）
-            </span>
-            {ownerFaction && (
-              <span
-                className="culture-pill"
-                style={{ borderColor: ownerFaction.color, color: '#fff3d6' }}
-              >
-                {ownerFaction.name}
-              </span>
-            )}
-          </div>
-
-          <div className="kv-grid">
-            <div className="kv-item">
-              <span>基礎消耗</span>
-              <strong>{terrainInfo.passable ? terrainInfo.baseMoveCost : '無法通行'}</strong>
-            </div>
-            <div className="kv-item">
-              <span>道路</span>
-              <strong>{selectedTile.hasRoad || tileCity ? '已鋪設街道' : '無'}</strong>
-            </div>
-            <div className="kv-item">
-              <span>地格設施</span>
-              <strong>{IMPROVEMENT_LABELS[selectedTile.improvement]}</strong>
-            </div>
-            <div className="kv-item">
-              <span>地區物產</span>
-              <strong>
-                {tileResSpec
-                  ? `${tileResSpec.name} (${tileResMult.toFixed(2)}x)`
-                  : selectedTile.specialty ?? '—'}
-              </strong>
-            </div>
-          </div>
-
-          {selectedTile.hasRiver && (
-            <div style={{ fontSize: 12, color: '#8ad4ef', display: 'flex', alignItems: 'center', gap: 5 }}>
-              <Waves size={13} />
-              歐亞大河沿岸：此格興建農田或大運河可享額外 +15 糧食豐收加成！
-            </div>
-          )}
-
-          {tileResSpec && (
-            <div className="specialty-banner" style={{ marginTop: 2 }}>
-              <CommodityIcon specialtyId={tileResSpec.id} size={22} />
-              <span>
-                野外特產：<strong>{tileResSpec.name}</strong>（基準 {tileResSpec.baseValue} · 行情{' '}
-                {tileResMult.toFixed(2)}x
-                {tileResSpec.peakSeason ? ` · 旺季 ${SEASON_LABELS[tileResSpec.peakSeason]}` : ''}）
-              </span>
-              <span style={{ color: '#bba98b', fontSize: 11 }}>
-                在此築城將繼承此特產；於鄰近都市範圍內開發可獲金 +30 與商隊貨源
-              </span>
-            </div>
-          )}
-
-          <div style={{ fontSize: 12, color: '#bba98b' }}>{terrainInfo.description}</div>
+      <div className="panel-card">
+        <div className="panel-card-title">
+          <span>
+            <Pickaxe size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+            {activeUnit.name}
+          </span>
+          <span style={{ fontSize: 12, color: '#82d1a3' }}>
+            AP {activeUnit.ap} / {activeUnit.maxAp}
+          </span>
         </div>
 
-        {/* Unit Card */}
-        {activeUnit && (
-          <div className="panel-card">
-            <div className="panel-card-title">
-              <span>
-                <Pickaxe size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                {activeUnit.name}
-              </span>
-              <span style={{ fontSize: 12, color: '#82d1a3' }}>
-                行動力 {activeUnit.ap} / {activeUnit.maxAp}
-              </span>
+        <div className="kv-grid">
+          <div className="kv-item">
+            <span>兵種</span>
+            <strong>{UNIT_COSTS[activeUnit.type].label}</strong>
+          </div>
+          <div className="kv-item">
+            <span>戰力 / 勢力</span>
+            <strong>
+              {activeUnit.strength} · {state.factions[activeUnit.factionId]?.name}
+            </strong>
+          </div>
+        </div>
+
+        {isPlayerUnit && (
+          <>
+            <div style={{ fontSize: 11.5, color: isCommanding ? '#8ef0b8' : '#bba98b' }}>
+              {isCommanding
+                ? '已開啟行軍網格：直接點擊地圖上的綠色六角格即可移動部隊。'
+                : '點擊下方按鈕開啟行軍六角格範圍。'}
             </div>
 
-            <div className="kv-grid">
-              <div className="kv-item">
-                <span>類型</span>
-                <strong>{UNIT_COSTS[activeUnit.type].label}</strong>
-              </div>
-              <div className="kv-item">
-                <span>戰力 / 所屬</span>
-                <strong>
-                  {activeUnit.strength} · {state.factions[activeUnit.factionId]?.name}
-                </strong>
-              </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {isCommanding ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ flex: 1 }}
+                  onClick={() => onSelectUnit(null)}
+                >
+                  隱藏行軍格線
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  style={{ flex: 1 }}
+                  onClick={() => onSelectUnit(activeUnit.id)}
+                >
+                  顯示可移動六角格
+                </button>
+              )}
             </div>
 
-            {isPlayerUnit && (
+            {activeUnit.type === 'worker' && (
               <>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {state.selectedUnitId === activeUnit.id ? (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{ flex: 1 }}
-                      onClick={() => onSelectUnit(null)}
-                    >
-                      取消選取行軍範圍
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      style={{ flex: 1 }}
-                      onClick={() => onSelectUnit(activeUnit.id)}
-                    >
-                      選取部隊（顯示可移動格）
-                    </button>
-                  )}
+                <div className="sub-tabs">
+                  <button
+                    type="button"
+                    className={`sub-tab ${buildTab === 'base' ? 'active' : ''}`}
+                    onClick={() => setBuildTab('base')}
+                  >
+                    <Hammer size={12} /> 基礎建設
+                  </button>
+                  <button
+                    type="button"
+                    className={`sub-tab ${buildTab === 'special' ? 'active' : ''}`}
+                    onClick={() => setBuildTab('special')}
+                  >
+                    <Sparkles size={12} /> 文化特色建築
+                  </button>
                 </div>
 
-                {activeUnit.type === 'worker' && (
+                {buildTab === 'base' ? (
                   <>
-                    <div
-                      style={{
-                        fontSize: 12,
-                        fontWeight: 700,
-                        color: '#e6c889',
-                        marginTop: 4,
-                      }}
-                    >
-                      <Hammer size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                      工作隊大地圖建設
-                    </div>
-
                     <input
                       type="text"
                       className="input-field"
-                      placeholder="築造新都市名稱（留空則自動命名）"
+                      placeholder="築造新都市名稱（留空自動命名）"
                       value={newCityName}
                       onChange={(e) => setNewCityName(e.target.value)}
                     />
-
                     <div className="action-grid">
                       {BASE_BUILD_ACTIONS.map((actionKey) => {
                         const def = BUILD_ACTIONS[actionKey];
@@ -357,97 +292,128 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         );
                       })}
                     </div>
-
-                    <div
-                      style={{
-                        fontSize: 12,
-                        fontWeight: 700,
-                        color: '#f0c067',
-                        marginTop: 4,
-                      }}
-                    >
-                      <Sparkles size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                      文化解鎖特色建築
-                    </div>
-
-                    <div className="action-grid">
-                      {SPECIAL_BUILD_ACTIONS.map((actionKey) => {
-                        const def = BUILD_ACTIONS[actionKey];
-                        const check = canPerformBuildAction(state, activeUnit.id, actionKey);
-                        return (
-                          <button
-                            key={actionKey}
-                            type="button"
-                            className="build-btn"
-                            disabled={!check.allowed}
-                            title={def.summary}
-                            onClick={() => onBuildAction(activeUnit.id, actionKey)}
-                          >
-                            <span className="build-btn-title">{def.label}</span>
-                            <span className="build-btn-cost">
-                              金{def.goldCost} · 糧{def.foodCost} · AP{def.apCost}
-                            </span>
-                            {!check.allowed && check.reason && (
-                              <span className="build-btn-reason">{check.reason}</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
                   </>
+                ) : (
+                  <div className="action-grid">
+                    {SPECIAL_BUILD_ACTIONS.map((actionKey) => {
+                      const def = BUILD_ACTIONS[actionKey];
+                      const check = canPerformBuildAction(state, activeUnit.id, actionKey);
+                      return (
+                        <button
+                          key={actionKey}
+                          type="button"
+                          className="build-btn"
+                          disabled={!check.allowed}
+                          title={def.summary}
+                          onClick={() => onBuildAction(activeUnit.id, actionKey)}
+                        >
+                          <span className="build-btn-title">{def.label}</span>
+                          <span className="build-btn-cost">
+                            金{def.goldCost} · 糧{def.foodCost} · AP{def.apCost}
+                          </span>
+                          {!check.allowed && check.reason && (
+                            <span className="build-btn-reason">{check.reason}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </>
             )}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const renderCityCard = () => {
+    if (!tileCity) return null;
+    const isPlayerCity = tileCity.factionId === state.playerFactionId;
+    const cityPreview = calculateCityPreview(state, tileCity.id);
+    const upgradeReq = getCityUpgradeRequirement(tileCity);
+    const cityGenerals = Object.values(state.generals).filter((g) => g.cityId === tileCity.id);
+    const citySpec = SPECIALTIES[tileCity.specialtyId] ?? SPECIALTIES.frontier_goods;
+
+    return (
+      <div className="panel-card">
+        <div className="city-banner-box">
+          <img
+            src={CITY_BANNERS[tileCity.culture]}
+            alt={tileCity.name}
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = 'none';
+            }}
+          />
+          <div className="city-banner-overlay">
+            <div>
+              <div style={{ fontSize: 11, color: '#f0d8a8' }}>
+                {CULTURES[tileCity.culture].shortName}文化 · {CULTURES[tileCity.culture].architectureStyle}
+              </div>
+              <strong style={{ fontFamily: 'var(--font-serif)', fontSize: 17, color: '#fff8e8' }}>
+                {tileCity.name}（Lv.{tileCity.scale}）
+              </strong>
+            </div>
+            <span className="culture-pill" style={{ background: 'rgba(18,14,10,0.82)' }}>
+              {state.factions[tileCity.factionId]?.name}
+            </span>
+          </div>
+        </div>
+
+        <div className="specialty-banner">
+          <CommodityIcon specialtyId={citySpec.id} size={20} />
+          <span>
+            特產：<strong>{citySpec.name}</strong> · 行情{' '}
+            {(state.market?.priceMultipliers[citySpec.id] ?? 1).toFixed(2)}x
+            {citySpec.peakSeason ? ` (${SEASON_LABELS[citySpec.peakSeason]}旺)` : ''}
+          </span>
+        </div>
+
+        <div className="kv-grid">
+          <div className="kv-item">
+            <span>人口 / 民忠</span>
+            <strong>
+              {tileCity.population.toLocaleString()} / {tileCity.loyalty}
+            </strong>
+          </div>
+          <div className="kv-item">
+            <span>每季歲入</span>
+            <strong>
+              <span style={{ color: '#f3cb6c' }}>金+{cityPreview.goldIncome}</span>{' '}
+              <span style={{ color: '#9cd177' }}>糧+{cityPreview.foodIncome}</span>
+            </strong>
+          </div>
+        </div>
+
+        {isPlayerCity && (
+          <div className="sub-tabs sub-tabs-3">
+            <button
+              type="button"
+              className={`sub-tab ${cityTab === 'domestic' ? 'active' : ''}`}
+              onClick={() => setCityTab('domestic')}
+            >
+              內政
+            </button>
+            <button
+              type="button"
+              className={`sub-tab ${cityTab === 'recruit' ? 'active' : ''}`}
+              onClick={() => setCityTab('recruit')}
+            >
+              編組
+            </button>
+            <button
+              type="button"
+              className={`sub-tab ${cityTab === 'trade' ? 'active' : ''}`}
+              onClick={() => setCityTab('trade')}
+            >
+              商隊
+            </button>
           </div>
         )}
 
-        {/* City Card */}
-        {tileCity && cityPreview && citySpec && (
-          <div className="panel-card">
-            <div className="city-banner-box">
-              <img
-                src={CITY_BANNERS[tileCity.culture]}
-                alt={tileCity.name}
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).style.display = 'none';
-                }}
-              />
-              <div className="city-banner-overlay">
-                <div>
-                  <div style={{ fontSize: 11, color: '#f0d8a8' }}>
-                    {CULTURES[tileCity.culture].shortName}文化 · {CULTURES[tileCity.culture].architectureStyle}
-                  </div>
-                  <strong style={{ fontFamily: 'var(--font-serif)', fontSize: 17, color: '#fff8e8' }}>
-                    {tileCity.name}（Lv.{tileCity.scale}）
-                  </strong>
-                </div>
-                <span className="culture-pill" style={{ background: 'rgba(18,14,10,0.82)' }}>
-                  {state.factions[tileCity.factionId]?.name}
-                </span>
-              </div>
-            </div>
-
-            <div className="specialty-banner">
-              <CommodityIcon specialtyId={citySpec.id} size={22} />
-              <span>
-                特產品：<strong>{citySpec.name}</strong>（價 {citySpec.baseValue} · 行情{' '}
-                {(state.market?.priceMultipliers[citySpec.id] ?? 1).toFixed(2)}x
-                {citySpec.peakSeason ? ` · 旺季 ${SEASON_LABELS[citySpec.peakSeason]}` : ''}）
-              </span>
-              <span style={{ color: '#bba98b', fontSize: 11 }}>
-                傳播 {citySpec.cultureBoosts.map((b) => CULTURE_AXIS_LABELS[b]).join('·')}
-              </span>
-            </div>
-
+        {(!isPlayerCity || cityTab === 'domestic') && (
+          <>
             <div className="kv-grid">
-              <div className="kv-item">
-                <span>人口</span>
-                <strong>{tileCity.population.toLocaleString()}</strong>
-              </div>
-              <div className="kv-item">
-                <span>民忠</span>
-                <strong>{tileCity.loyalty}</strong>
-              </div>
               <div className="kv-item">
                 <span>農業 / 牧畜</span>
                 <strong>
@@ -460,26 +426,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   {tileCity.commerce} / {tileCity.defense}
                 </strong>
               </div>
-              <div className="kv-item">
-                <span>每季金錢</span>
-                <strong style={{ color: '#f3cb6c' }}>+{cityPreview.goldIncome}</strong>
-              </div>
-              <div className="kv-item">
-                <span>每季糧食</span>
-                <strong style={{ color: '#9cd177' }}>+{cityPreview.foodIncome}</strong>
-              </div>
             </div>
 
-            <div style={{ fontSize: 11.5, color: '#bba98b', lineHeight: 1.5 }}>
-              周邊建設（2格內）：農田 {cityPreview.nearbyFarms} · 牧場{' '}
-              {cityPreview.nearbyPastures} · 村落 {cityPreview.nearbyVillages} · 市場{' '}
-              {cityPreview.nearbyMarkets} · 學堂 {cityPreview.nearbyAcademies}
+            <div style={{ fontSize: 11.5, color: '#bba98b', lineHeight: 1.45 }}>
+              周邊：農 {cityPreview.nearbyFarms} · 牧 {cityPreview.nearbyPastures} · 村{' '}
+              {cityPreview.nearbyVillages} · 市 {cityPreview.nearbyMarkets} · 學{' '}
+              {cityPreview.nearbyAcademies}
               {cityPreview.nearbySpecialCount > 0 && ` · 奇觀 ${cityPreview.nearbySpecialCount}`}
               <br />
-              街道聯網：
+              商路：
               {cityPreview.roadConnected
-                ? `已連通 ${cityPreview.connectedCityCount} 座都市（商路 +${cityPreview.roadBonus}）`
-                : '尚未與其他都市道路聯通'}
+                ? `聯通 ${cityPreview.connectedCityCount} 城（+${cityPreview.roadBonus}）`
+                : '尚未聯通其他都市'}
             </div>
 
             <div className="culture-bars">
@@ -511,92 +469,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     }}
                   />
                 )}
-                <span>駐城將領：{cityGenerals.map((g) => `${g.name}(${g.title})`).join('、')}</span>
+                <span>駐城：{cityGenerals.map((g) => g.name).join('、')}</span>
               </div>
             )}
 
             {isPlayerCity && (
               <>
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 4 }}>
-                  <Truck size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                  派遣跨城商隊（金{CARAVAN_COST.gold} · 糧{CARAVAN_COST.food}）
-                </div>
-                {availableCargos.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span style={{ fontSize: 11, color: '#bba98b' }}>選擇裝載出口貨品：</span>
-                    <select
-                      className="input-field"
-                      value={effectiveCargoId ?? ''}
-                      onChange={(e) => setSelectedCargoId(e.target.value as SpecialtyId)}
-                    >
-                      {availableCargos.map((cId) => {
-                        const sp = SPECIALTIES[cId];
-                        const mult = state.market?.priceMultipliers[cId] ?? 1;
-                        return (
-                          <option key={cId} value={cId}>
-                            {sp.name}（基價 {sp.baseValue} · 本季 {mult.toFixed(2)}x）
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-                )}
-                <select
-                  className="input-field"
-                  value={effectiveTargetId}
-                  onChange={(e) => setSelectedTradeTargetId(e.target.value)}
-                >
-                  {tradeTargetOptions.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      前往：{c.name}（{CULTURES[c.culture].shortName} ·{' '}
-                      {SPECIALTIES[c.specialtyId]?.name}）
-                      {c.culture !== tileCity.culture ? ' [異文化+50%]' : ''}
-                    </option>
-                  ))}
-                </select>
-                {tradeEstimate && (
-                  <div style={{ fontSize: 11.5, color: '#d7c3a0', lineHeight: 1.5 }}>
-                    {tradeEstimate.reachable ? (
-                      <>
-                        單程約 {tradeEstimate.estimatedOneWayTurns} 季（{tradeEstimate.pathLength}
-                        格）｜單趟預估 金 +{tradeEstimate.estimatedGoldPerTrip}
-                        <br />
-                        行情 {tradeEstimate.marketMultiplier.toFixed(2)}x · 目的供需{' '}
-                        {tradeEstimate.demandFactor.toFixed(2)}x
-                        {tradeEstimate.isCrossCulture ? ' · 異文化 +50%' : ''}
-                        <br />
-                        文化傳播：
-                        {Object.keys(tradeEstimate.cultureGains).length > 0
-                          ? CULTURE_AXIS_ORDER.filter(
-                              (a) => (tradeEstimate.cultureGains[a] ?? 0) > 0
-                            )
-                              .map(
-                                (a) =>
-                                  `${CULTURE_AXIS_LABELS[a]}+${tradeEstimate.cultureGains[a]}`
-                              )
-                              .join('、')
-                          : '無額外文化領先項'}
-                      </>
-                    ) : (
-                      <span style={{ color: '#e48f82' }}>兩城之間無可通行陸路</span>
-                    )}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  disabled={!tradeEstimate?.reachable}
-                  onClick={() =>
-                    onDispatchCaravan(tileCity.id, effectiveTargetId, effectiveCargoId)
-                  }
-                >
-                  <Truck size={13} />
-                  出發！派遣貿易商隊
-                </button>
-
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 4 }}>
-                  稅率政策
-                </div>
                 <div className="tax-group">
                   {(
                     [
@@ -616,9 +494,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   ))}
                 </div>
 
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 4 }}>
-                  內政投資（每季 1 次，金 120）
-                </div>
                 <div className="action-grid">
                   {(
                     [
@@ -640,228 +515,327 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   ))}
                 </div>
 
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#e6c889', marginTop: 4 }}>
-                  編組基礎與文化特色兵種
-                </div>
-                <div className="action-grid">
-                  {(['worker', 'scout', ...CULTURAL_UNIT_ORDER] as UnitType[]).map((uType) => {
-                    const spec = UNIT_COSTS[uType];
-                    const recCheck = canRecruitUnit(state, tileCity.id, uType);
-                    return (
-                      <button
-                        key={uType}
-                        type="button"
-                        className="build-btn"
-                        disabled={!recCheck.allowed}
-                        title={spec.description}
-                        onClick={() => onRecruitUnit(tileCity.id, uType)}
-                      >
-                        <span className="build-btn-title">{spec.label}</span>
-                        <span className="build-btn-cost">
-                          金{spec.gold} · 糧{spec.food} · 戰力{spec.strength}
-                        </span>
-                        {!recCheck.allowed && recCheck.reason && (
-                          <span className="build-btn-reason">{recCheck.reason}</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {upgradeReq && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    disabled={!upgradeReq.canUpgrade}
-                    onClick={() => onUpgradeCity(tileCity.id)}
-                  >
-                    <ArrowUpCircle size={14} />
-                    {tileCity.scale >= 5
-                      ? '已達最大都市規模'
-                      : upgradeReq.canUpgrade
-                        ? `擴建為 Lv.${tileCity.scale + 1}（金 ${upgradeReq.goldCost}）`
-                        : `擴建鎖定：${upgradeReq.reason}`}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={!upgradeReq.canUpgrade}
+                  onClick={() => onUpgradeCity(tileCity.id)}
+                >
+                  <ArrowUpCircle size={14} />
+                  {tileCity.scale >= 5
+                    ? '已達最大都市規模'
+                    : upgradeReq.canUpgrade
+                      ? `擴建為 Lv.${tileCity.scale + 1}（金 ${upgradeReq.goldCost}）`
+                      : `擴建鎖定：${upgradeReq.reason}`}
+                </button>
               </>
             )}
+          </>
+        )}
+
+        {isPlayerCity && cityTab === 'recruit' && (
+          <div className="action-grid">
+            {(['worker', 'scout', ...CULTURAL_UNIT_ORDER] as UnitType[]).map((uType) => {
+              const spec = UNIT_COSTS[uType];
+              const recCheck = canRecruitUnit(state, tileCity.id, uType);
+              return (
+                <button
+                  key={uType}
+                  type="button"
+                  className="build-btn"
+                  disabled={!recCheck.allowed}
+                  title={spec.description}
+                  onClick={() => onRecruitUnit(tileCity.id, uType)}
+                >
+                  <span className="build-btn-title">{spec.label}</span>
+                  <span className="build-btn-cost">
+                    金{spec.gold} · 糧{spec.food} · AP{spec.maxAp}
+                  </span>
+                  <span style={{ fontSize: 10.5, color: '#a8d5ff' }}>
+                    戰力 {spec.strength} · {spec.cultureTag}
+                  </span>
+                  {!recCheck.allowed && recCheck.reason && (
+                    <span className="build-btn-reason">{recCheck.reason}</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
+
+        {isPlayerCity && cityTab === 'trade' && (
+          <>
+            <div style={{ fontSize: 11.5, color: '#bba98b' }}>
+              費用：金{CARAVAN_COST.gold} · 糧{CARAVAN_COST.food}（異文化貿易 +50% 利潤與文化傳播）
+            </div>
+
+            {availableCargos.length > 0 && (
+              <select
+                className="input-field"
+                value={effectiveCargoId ?? ''}
+                onChange={(e) => setSelectedCargoId(e.target.value as SpecialtyId)}
+              >
+                {availableCargos.map((cId) => {
+                  const sp = SPECIALTIES[cId];
+                  const mult = state.market?.priceMultipliers[cId] ?? 1;
+                  return (
+                    <option key={cId} value={cId}>
+                      出口貨品：{sp.name}（{mult.toFixed(2)}x）
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+
+            <select
+              className="input-field"
+              value={effectiveTargetId}
+              onChange={(e) => setSelectedTradeTargetId(e.target.value)}
+            >
+              {tradeTargetOptions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  前往：{c.name}（{CULTURES[c.culture].shortName} · {SPECIALTIES[c.specialtyId]?.name}）
+                  {c.culture !== tileCity.culture ? ' [+50%]' : ''}
+                </option>
+              ))}
+            </select>
+
+            {tradeEstimate && (
+              <div style={{ fontSize: 11.5, color: '#d7c3a0', lineHeight: 1.5 }}>
+                {tradeEstimate.reachable ? (
+                  <>
+                    單程約 {tradeEstimate.estimatedOneWayTurns} 季（{tradeEstimate.pathLength} 格）
+                    <br />
+                    預估單趟收益：<strong style={{ color: '#f5cd70' }}>金 +{tradeEstimate.estimatedGoldPerTrip}</strong>
+                    （行情 {tradeEstimate.marketMultiplier.toFixed(2)}x · 供需 {tradeEstimate.demandFactor.toFixed(2)}x）
+                    <br />
+                    文化傳播：
+                    {Object.keys(tradeEstimate.cultureGains).length > 0
+                      ? CULTURE_AXIS_ORDER.filter((a) => (tradeEstimate.cultureGains[a] ?? 0) > 0)
+                          .map((a) => `${CULTURE_AXIS_LABELS[a]}+${tradeEstimate.cultureGains[a]}`)
+                          .join('、')
+                      : '無額外文化領先項'}
+                  </>
+                ) : (
+                  <span style={{ color: '#e48f82' }}>兩城之間無可通行陸路</span>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={!tradeEstimate?.reachable}
+              onClick={() => onDispatchCaravan(tileCity.id, effectiveTargetId, effectiveCargoId)}
+            >
+              <Truck size={13} />
+              派遣跨城商隊
+            </button>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const renderInspectContent = () => {
+    if (!selectedTile) return null;
+    const terrainInfo = TERRAINS[selectedTile.terrain];
+    const ownerFaction = selectedTile.ownerFactionId
+      ? state.factions[selectedTile.ownerFactionId]
+      : null;
+    const tileResSpec = selectedTile.resourceSpecialtyId
+      ? SPECIALTIES[selectedTile.resourceSpecialtyId]
+      : null;
+
+    // Compact terrain card for empty land or extra context
+    const terrainCard = (
+      <div className="panel-card">
+        <div className="panel-card-title">
+          <span>
+            <MapPin size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+            {terrainInfo.name}（{selectedTile.col}, {selectedTile.row}）
+          </span>
+          {ownerFaction && (
+            <span className="culture-pill" style={{ borderColor: ownerFaction.color, color: '#fff3d6' }}>
+              {ownerFaction.name}
+            </span>
+          )}
+        </div>
+
+        <div className="kv-grid">
+          <div className="kv-item">
+            <span>移動消耗</span>
+            <strong>{terrainInfo.passable ? (selectedTile.hasRoad ? '0.5 (街道)' : terrainInfo.baseMoveCost) : '無法通行'}</strong>
+          </div>
+          <div className="kv-item">
+            <span>地格設施</span>
+            <strong>{IMPROVEMENT_LABELS[selectedTile.improvement]}</strong>
+          </div>
+        </div>
+
+        {selectedTile.hasRiver && (
+          <div style={{ fontSize: 11.5, color: '#8ad4ef', display: 'flex', alignItems: 'center', gap: 5 }}>
+            <Waves size={13} />
+            大河沿岸：農田／運河額外 +15 糧食
+          </div>
+        )}
+
+        {tileResSpec && (
+          <div className="specialty-banner">
+            <CommodityIcon specialtyId={tileResSpec.id} size={20} />
+            <span>
+              野外特產：<strong>{tileResSpec.name}</strong>（{(state.market?.priceMultipliers[tileResSpec.id] ?? 1).toFixed(2)}x）
+            </span>
+          </div>
+        )}
+
+        {!tileCity && !activeUnit && (
+          <div style={{ fontSize: 12, color: '#bba98b' }}>{terrainInfo.description}</div>
+        )}
+      </div>
+    );
+
+    return (
+      <>
+        {tileCity && renderCityCard()}
+        {activeUnit && renderUnitCard()}
+        {(!tileCity && !activeUnit) ? terrainCard : (selectedTile.hasRiver || tileResSpec) ? terrainCard : null}
       </>
     );
   };
 
-  const renderCitiesTab = () => (
-    <div className="panel-card">
-      <div className="panel-card-title">
-        <span>
-          <Users size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-          我方都市一覽（{myCities.length}）
-        </span>
-      </div>
-      {myCities.map((city) => {
-        const prev = calculateCityPreview(state, city.id);
-        return (
-          <button
-            key={city.id}
-            type="button"
-            className="list-row-btn"
-            onClick={() => {
-              onFocusHex(city.col, city.row);
-              setTab('inspect');
-            }}
-          >
-            <div>
-              <strong>
-                {city.name} (Lv.{city.scale})
-              </strong>
-              <div style={{ fontSize: 11, color: '#bba98b' }}>
-                特產 {SPECIALTIES[city.specialtyId]?.name} · 人口 {city.population.toLocaleString()}
-              </div>
-            </div>
-            <div style={{ textAlign: 'right', fontSize: 11.5 }}>
-              <div style={{ color: '#f3cb6c' }}>金 +{prev.goldIncome}</div>
-              <div style={{ color: '#9cd177' }}>糧 +{prev.foodIncome}</div>
-            </div>
-          </button>
-        );
-      })}
-    </div>
-  );
-
-  const renderUnitsTab = () => (
-    <div className="panel-card">
-      <div className="panel-card-title">
-        <span>
-          <Shield size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-          我方部隊一覽（{myUnits.length}）
-        </span>
-      </div>
-      {myUnits.length === 0 ? (
-        <div style={{ fontSize: 12.5, color: '#bba98b' }}>
-          目前沒有在外部隊，請點選任一己方都市編組部隊。
-        </div>
-      ) : (
-        myUnits.map((unit) => (
-          <button
-            key={unit.id}
-            type="button"
-            className="list-row-btn"
-            onClick={() => {
-              onSelectUnit(unit.id);
-              onFocusHex(unit.col, unit.row);
-              setTab('inspect');
-            }}
-          >
-            <div>
-              <strong>{unit.name}</strong>
-              <div style={{ fontSize: 11, color: '#bba98b' }}>
-                ({unit.col}, {unit.row}) · {UNIT_COSTS[unit.type].label} · 戰力 {unit.strength}
-              </div>
-            </div>
-            <div style={{ fontSize: 12, color: unit.ap >= 1 ? '#82d1a3' : '#999' }}>
-              AP {unit.ap}/{unit.maxAp}
-            </div>
-          </button>
-        ))
-      )}
-    </div>
-  );
-
-  const renderCaravansTab = () => (
-    <div className="panel-card">
-      <div className="panel-card-title">
-        <span>
-          <Truck size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-          我方商隊（{myCaravans.length}/{CARAVAN_COST.maxPerFaction}）
-        </span>
-      </div>
-      {myCaravans.length === 0 ? (
-        <div style={{ fontSize: 12.5, color: '#bba98b', lineHeight: 1.5 }}>
-          尚未派出商隊。點選我方都市並在面板下方選擇目的名城，即可派出跨城商隊賺取貿易金錢與異域文化！
-        </div>
-      ) : (
-        myCaravans.map((caravan) => {
-          const target = state.cities[caravan.targetCityId];
-          const home = state.cities[caravan.homeCityId];
-          return (
-            <div key={caravan.id} className="save-slot-row" style={{ padding: '8px 10px' }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#f5e5c3' }}>
-                  {caravan.name}
-                </div>
-                <div style={{ fontSize: 11, color: '#bba98b' }}>
-                  {caravan.direction === 'outbound'
-                    ? `前往 ${target?.name}`
-                    : `返航 ${home?.name}`}
-                  {' · '}貨：{SPECIALTIES[caravan.cargoSpecialtyId]?.name}
-                  <br />
-                  往返 {caravan.tripsCompleted} 趟 · 累計 金{caravan.totalGoldEarned}
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => onFocusHex(caravan.col, caravan.row)}
-                  title="在地圖上追蹤商隊"
-                >
-                  <Compass size={12} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => onCancelCaravan(caravan.id)}
-                  title="召回解散商隊"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            </div>
-          );
-        })
-      )}
-    </div>
-  );
-
   return (
-    <aside className="inspector-panel">
-      <div className="inspector-tabs inspector-tabs-4">
+    <aside className="contextual-drawer" role="dialog" aria-label={drawerTitle}>
+      <div className="contextual-header">
+        <div className="contextual-title">
+          {mode === 'cities' && <Users size={15} color="#f0c067" />}
+          {mode === 'units' && <Shield size={15} color="#82d1a3" />}
+          {mode === 'caravans' && <Truck size={15} color="#ffd670" />}
+          {mode === 'inspect' && <MapPin size={15} color="#f0c067" />}
+          <strong>{drawerTitle}</strong>
+        </div>
         <button
           type="button"
-          className={`inspector-tab ${tab === 'inspect' ? 'active' : ''}`}
-          onClick={() => setTab('inspect')}
+          className="contextual-close-btn"
+          onClick={onClose}
+          title="關閉選單 (Esc)"
+          aria-label="關閉選單"
         >
-          檢視
-        </button>
-        <button
-          type="button"
-          className={`inspector-tab ${tab === 'cities' ? 'active' : ''}`}
-          onClick={() => setTab('cities')}
-        >
-          都市 ({myCities.length})
-        </button>
-        <button
-          type="button"
-          className={`inspector-tab ${tab === 'units' ? 'active' : ''}`}
-          onClick={() => setTab('units')}
-        >
-          部隊 ({myUnits.length})
-        </button>
-        <button
-          type="button"
-          className={`inspector-tab ${tab === 'caravans' ? 'active' : ''}`}
-          onClick={() => setTab('caravans')}
-        >
-          商隊 ({myCaravans.length})
+          <X size={16} />
         </button>
       </div>
 
       <div className="inspector-body">
-        {tab === 'inspect' && renderInspectTab()}
-        {tab === 'cities' && renderCitiesTab()}
-        {tab === 'units' && renderUnitsTab()}
-        {tab === 'caravans' && renderCaravansTab()}
+        {mode === 'inspect' && renderInspectContent()}
+
+        {mode === 'cities' && (
+          <div className="panel-card">
+            {myCities.map((city) => {
+              const prev = calculateCityPreview(state, city.id);
+              return (
+                <button
+                  key={city.id}
+                  type="button"
+                  className="list-row-btn"
+                  onClick={() => {
+                    onFocusHex(city.col, city.row);
+                    onChangeMode('inspect');
+                  }}
+                >
+                  <div>
+                    <strong>{city.name} (Lv.{city.scale})</strong>
+                    <div style={{ fontSize: 11, color: '#bba98b' }}>
+                      {SPECIALTIES[city.specialtyId]?.name} · {city.population.toLocaleString()} 人
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', fontSize: 11.5 }}>
+                    <div style={{ color: '#f3cb6c' }}>金+{prev.goldIncome}</div>
+                    <div style={{ color: '#9cd177' }}>糧+{prev.foodIncome}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {mode === 'units' && (
+          <div className="panel-card">
+            {myUnits.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: '#bba98b' }}>目前無在外部隊。</div>
+            ) : (
+              myUnits.map((unit) => (
+                <button
+                  key={unit.id}
+                  type="button"
+                  className="list-row-btn"
+                  onClick={() => {
+                    onSelectUnit(unit.id);
+                    onFocusHex(unit.col, unit.row);
+                    onChangeMode('inspect');
+                  }}
+                >
+                  <div>
+                    <strong>{unit.name}</strong>
+                    <div style={{ fontSize: 11, color: '#bba98b' }}>
+                      ({unit.col}, {unit.row}) · {UNIT_COSTS[unit.type].label}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 12, color: unit.ap >= 1 ? '#82d1a3' : '#999' }}>
+                    AP {unit.ap}/{unit.maxAp}
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+
+        {mode === 'caravans' && (
+          <div className="panel-card">
+            {myCaravans.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: '#bba98b' }}>
+                尚未派出商隊。點選任一己方都市並切換至「商隊」分頁即可派遣。
+              </div>
+            ) : (
+              myCaravans.map((caravan) => {
+                const target = state.cities[caravan.targetCityId];
+                const home = state.cities[caravan.homeCityId];
+                return (
+                  <div key={caravan.id} className="save-slot-row" style={{ padding: '8px 10px' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: '#f5e5c3' }}>
+                        {caravan.name}
+                      </div>
+                      <div style={{ fontSize: 11, color: '#bba98b' }}>
+                        {caravan.direction === 'outbound' ? `前往 ${target?.name}` : `返航 ${home?.name}`}
+                        {' · '}貨：{SPECIALTIES[caravan.cargoSpecialtyId]?.name}
+                        <br />
+                        往返 {caravan.tripsCompleted} 趟 · 金{caravan.totalGoldEarned}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => onFocusHex(caravan.col, caravan.row)}
+                        title="追蹤商隊"
+                      >
+                        <Compass size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => onCancelCaravan(caravan.id)}
+                        title="召回解散商隊"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
     </aside>
   );

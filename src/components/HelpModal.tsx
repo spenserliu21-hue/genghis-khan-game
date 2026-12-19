@@ -10,7 +10,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ onClose }) => {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2>遊玩與操作指南（Phase 1–2）</h2>
+          <h2>遊玩與操作指南（3D 歐亞寫實沙盤版）</h2>
           <button type="button" className="btn btn-sm" onClick={onClose}>
             <X size={15} />
           </button>
@@ -18,38 +18,37 @@ export const HelpModal: React.FC<HelpModalProps> = ({ onClose }) => {
 
         <div className="modal-body">
           <div>
-            <strong style={{ color: '#f2cb79' }}>1. 地圖瀏覽操作</strong>
+            <strong style={{ color: '#f2cb79' }}>1. 3D 寫實地形與鏡頭操作（240 × 100）</strong>
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              <li>按住滑鼠左鍵拖曳地圖，或使用鍵盤 <code>WASD</code> / 方向鍵平移視野。</li>
-              <li>滑鼠滾輪可縮放歐亞大陸比例，右下角「迷你地圖」可直接點擊跳轉位置。</li>
-              <li>點擊任意六角格可於左側面板查看地形、都市或部隊情報，左上「網格」按鈕可開關六角格線。</li>
+              <li>預設<strong>全螢幕無網格</strong>呈現歐亞 3D 立體起伏地形、雪峰、河流與海岸線。</li>
+              <li><strong>左鍵拖曳</strong>或 <code>WASD</code> / 方向鍵平移地圖；<strong>右鍵拖曳</strong>或 <code>Q</code> / <code>E</code> 調整旋轉與俯仰角度。</li>
+              <li>滑鼠<strong>滾輪</strong>（或右上 <code>+</code> / <code>-</code>）縮放視角；點擊<strong>重置視角</strong>回到首都；右下迷你地圖可點擊跳轉。</li>
             </ul>
           </div>
 
           <div>
-            <strong style={{ color: '#f2cb79' }}>2. 部隊移動與工作隊建設</strong>
+            <strong style={{ color: '#f2cb79' }}>2. 點選指令選單與行軍網格</strong>
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              <li>點選我方部隊（或從左側「部隊」分頁選擇），地圖會以亮框標示本季可到達的格位。</li>
-              <li>直接點擊亮框格位即可行軍移動（沿街道移動每格僅需 0.5 行動力）。</li>
-              <li>選取「工作隊」後，在左側面板可執行：<strong>修築街道、拆除街道、開墾農田、建設牧場、建立村落、建造市場、興建學堂</strong>，或於空地<strong>築造新都市</strong>（須與現有都市間隔 3 格以上）。</li>
+              <li><strong>點選目標才顯示選單</strong>：點擊都市、部隊或陸地格位，左側會彈出精簡指令卡（可按 <code>×</code>、<code>Esc</code> 或點擊海洋關閉）。</li>
+              <li>上方工具列提供 <strong>都市 / 部隊 / 商隊</strong> 快速清單按鈕，隨時可切換焦點。</li>
+              <li>選取我方部隊時，3D 地形上會自動投射<strong>可達綠色六角格網格</strong>與路徑預覽光帶，點擊即可行軍。</li>
             </ul>
           </div>
 
           <div>
-            <strong style={{ color: '#f2cb79' }}>3. 都市內政與季節循環</strong>
+            <strong style={{ color: '#f2cb79' }}>3. 工作隊建設、內政與季節循環</strong>
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              <li>在己方都市周邊 2 格內建造農田、牧場、村落、市場，會直接反映於每季稅收與糧食預估；河流沿岸農田可享額外 +15 糧食豐收。</li>
-              <li>用街道把兩座都市連通後，會產生額外的商路貿易加成（連通異文化都市加成更高！）。</li>
-              <li>秋季農田產量 +40%；冬季行軍消耗提高、農產減緩。點選右上角「進入下一季」推進時間。</li>
+              <li>選取「工作隊」後可切換「基礎建設 / 文化特色建築」分頁：修築／拆除街道、開墾農田、牧場、村落、市場、學堂或築造新都市。</li>
+              <li>己方都市選單分為「<strong>內政 / 編組 / 商隊</strong>」三個分頁，管理稅率、投資、擴建與徵兵。</li>
+              <li>河流沿岸農田可享額外 +15 糧食豐收；秋季農產 +40%；冬季降雪且行軍與商隊消耗提高。</li>
             </ul>
           </div>
 
           <div>
-            <strong style={{ color: '#f2cb79' }}>4. 跨城商隊、特產品與文化解鎖（Phase 2）</strong>
+            <strong style={{ color: '#f2cb79' }}>4. 跨城商隊、特產品與文化解鎖</strong>
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              <li>每座都市皆產出獨特「特產品」，點選己方都市後可從左側面板選擇出口商品與目的都市派出商隊（優先沿街道與絲路驛站前進）。</li>
-              <li>派往<strong>異文化都市</strong>的商隊可享 +50% 貿易利潤，並在返航時將對方的文化領域（農耕、牧畜、武器、戰術、商業、建築、學術、工藝）帶回母國。</li>
-              <li>文化分數達標後，即可解鎖<strong>絲路驛站、大運河水利、皇家牧馬場、石造要塞</strong>等文化建築，並編組<strong>蒙古弓騎兵、神臂連弩兵、馬穆魯克重騎、西歐重裝騎士、回回霹靂砲</strong>等跨文化精銳兵種。</li>
+              <li>全歐亞擁有 28 種區域特產與動態季節商情，派往<strong>異文化都市</strong>可享 +50% 利潤並帶回文化傳播。</li>
+              <li>文化分數達標後可解鎖絲路驛站、大運河水利、皇家牧馬場、石造要塞與 5 種跨文化特色精銳兵種。</li>
             </ul>
           </div>
         </div>

@@ -3,9 +3,9 @@ import { Scroll } from 'lucide-react';
 import { ChronicleLog } from './components/ChronicleLog';
 import { CultureTradeModal } from './components/CultureTradeModal';
 import { HelpModal } from './components/HelpModal';
-import { HexMapCanvas } from './components/HexMapCanvas';
-import { InspectorPanel } from './components/InspectorPanel';
+import { InspectorPanel, type DrawerMode } from './components/InspectorPanel';
 import { SaveLoadModal } from './components/SaveLoadModal';
+import { ThreeMapCanvas } from './components/ThreeMapCanvas';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBar } from './components/TopBar';
 import { BUILD_ACTIONS } from './data/cultures';
@@ -45,6 +45,7 @@ export const App: React.FC = () => {
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showCultureTradeModal, setShowCultureTradeModal] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<DrawerMode | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [effects, setEffects] = useState<MapFloatingEffect[]>([]);
   const [toast, setToast] = useState<{ text: string; kind: 'info' | 'error' } | null>(null);
@@ -84,6 +85,7 @@ export const App: React.FC = () => {
     playSfx('milestone', soundEnabled);
     const initial = createInitialGameState(factionId);
     setGameState(initial);
+    setDrawerMode(null);
     const capital = Object.values(initial.cities).find((c) => c.factionId === factionId);
     if (capital) {
       focusHex(capital.col, capital.row);
@@ -113,7 +115,17 @@ export const App: React.FC = () => {
         selectedUnitId: playerUnitHere ? playerUnitHere.id : null,
       };
     });
+    setDrawerMode('inspect');
   };
+
+  const handleClearSelection = useCallback(() => {
+    setDrawerMode(null);
+    setGameState((prev) =>
+      prev && (prev.selectedHexKey !== null || prev.selectedUnitId !== null)
+        ? { ...prev, selectedHexKey: null, selectedUnitId: null }
+        : prev
+    );
+  }, []);
 
   const handleMoveUnit = (unitId: string, col: number, row: number) => {
     setGameState((prev) => {
@@ -282,39 +294,51 @@ export const App: React.FC = () => {
             onToggleSound={() => setSoundEnabled((v) => !v)}
             onEndTurn={handleEndTurn}
             onOpenCultureTrade={() => setShowCultureTradeModal(true)}
+            onOpenRoster={(mode) =>
+              setDrawerMode((cur) => (cur === mode ? null : mode))
+            }
             onOpenSaveLoad={() => setShowSaveModal(true)}
             onOpenHelp={() => setShowHelpModal(true)}
-            onReturnTitle={() => setGameState(null)}
+            onReturnTitle={() => {
+              setDrawerMode(null);
+              setGameState(null);
+            }}
             onQuickSave={handleQuickSave}
           />
 
           <div className="main-workspace">
-            <InspectorPanel
-              state={gameState}
-              onSelectUnit={(unitId) =>
-                setGameState((prev) => (prev ? { ...prev, selectedUnitId: unitId } : prev))
-              }
-              onFocusHex={(col, row) => {
-                handleSelectHex(col, row);
-                focusHex(col, row);
-              }}
-              onBuildAction={handleBuildAction}
-              onRecruitUnit={handleRecruitUnit}
-              onInvestCity={handleInvestCity}
-              onSetTaxRate={handleSetTaxRate}
-              onUpgradeCity={handleUpgradeCity}
-              onDispatchCaravan={handleDispatchCaravan}
-              onCancelCaravan={handleCancelCaravan}
-            />
-
             <div className="map-area">
-              <HexMapCanvas
+              <ThreeMapCanvas
                 state={gameState}
                 effects={effects}
                 focusTarget={focusTarget}
                 onSelectHex={handleSelectHex}
+                onClearSelection={handleClearSelection}
                 onMoveUnit={handleMoveUnit}
               />
+
+              {drawerMode && (
+                <InspectorPanel
+                  state={gameState}
+                  mode={drawerMode}
+                  onChangeMode={setDrawerMode}
+                  onClose={handleClearSelection}
+                  onSelectUnit={(unitId) =>
+                    setGameState((prev) => (prev ? { ...prev, selectedUnitId: unitId } : prev))
+                  }
+                  onFocusHex={(col, row) => {
+                    handleSelectHex(col, row);
+                    focusHex(col, row);
+                  }}
+                  onBuildAction={handleBuildAction}
+                  onRecruitUnit={handleRecruitUnit}
+                  onInvestCity={handleInvestCity}
+                  onSetTaxRate={handleSetTaxRate}
+                  onUpgradeCity={handleUpgradeCity}
+                  onDispatchCaravan={handleDispatchCaravan}
+                  onCancelCaravan={handleCancelCaravan}
+                />
+              )}
 
               <ChronicleLog logs={gameState.logs} />
 

@@ -54,14 +54,16 @@ describe('Hex Grid Math', () => {
 });
 
 describe('Initial Eurasian World', () => {
-  it('initializes 100x50 map (5,000 tiles), 6 factions, 19 cities on passable land, and starting units', () => {
-    expect(MAP_COLS).toBe(100);
-    expect(MAP_ROWS).toBe(50);
+  it('initializes 240x100 map (24,000 tiles), 6 factions, 19 cities on passable land, and starting units', () => {
+    expect(MAP_COLS).toBe(240);
+    expect(MAP_ROWS).toBe(100);
 
     const state = createInitialGameState('mongol');
-    expect(Object.keys(state.tiles)).toHaveLength(5000);
+    expect(Object.keys(state.tiles)).toHaveLength(24000);
     expect(Object.keys(state.factions)).toHaveLength(FACTION_SEEDS.length);
     expect(Object.keys(state.cities)).toHaveLength(19);
+    expect(state.selectedHexKey).toBeNull();
+    expect(state.selectedUnitId).toBeNull();
 
     for (const city of Object.values(state.cities)) {
       const tile = state.tiles[hexKey(city.col, city.row)];
@@ -344,7 +346,7 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
 
     // Advance turns until at least 1 round trip finishes
     let sim = disp.state;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 18; i++) {
       sim = endTurn(sim);
       if (sim.caravans[caravanId]?.tripsCompleted >= 1) break;
     }
@@ -527,10 +529,10 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
 
   it('marks Eurasian rivers with irrigation food bonuses and provides art assets for all cultures & factions', () => {
     const state = createInitialGameState('song');
-    expect(EURASIA_RIVERS.length).toBeGreaterThanOrEqual(8);
+    expect(EURASIA_RIVERS.length).toBeGreaterThanOrEqual(10);
 
     const riverTiles = Object.values(state.tiles).filter((t) => t.hasRiver);
-    expect(riverTiles.length).toBeGreaterThan(30);
+    expect(riverTiles.length).toBeGreaterThan(80);
 
     // Compare farm food bonus on a river tile vs non-river tile near a city
     const xiangyang = state.cities.xiangyang;

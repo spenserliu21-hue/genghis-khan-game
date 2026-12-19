@@ -415,49 +415,54 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
 export const SPECIALTY_ORDER = Object.keys(SPECIALTIES) as SpecialtyId[];
 
 /**
- * Resolves authentic regional specialty based on 100x50 Eurasian coordinates & terrain.
+ * Resolves authentic regional specialty based on normalized Eurasian coordinates & terrain.
  */
 export function resolveRegionalSpecialty(
   col: number,
   row: number,
-  terrain: TerrainType
+  terrain: TerrainType,
+  cols = 240,
+  rows = 100
 ): SpecialtyId {
+  const u = col / Math.max(1, cols);
+  const v = row / Math.max(1, rows);
+
   // 1. Far East Islands & Peninsulas
-  if (col >= 90 && row >= 16 && row <= 26) return 'japanese_lacquer';
-  if (col >= 85 && col <= 89 && row >= 16 && row <= 24) return 'korean_ginseng';
+  if (u >= 0.9 && v >= 0.32 && v <= 0.52) return 'japanese_lacquer';
+  if (u >= 0.85 && u < 0.9 && v >= 0.32 && v <= 0.48) return 'korean_ginseng';
 
   // 2. Siberia / Northern Taiga
-  if (row <= 9) return 'siberian_sable';
+  if (v <= 0.19) return 'siberian_sable';
 
   // 3. Southern Asia & Indochina
-  if (col >= 52 && col <= 66 && row >= 30) return 'indian_spices_gems';
-  if (col >= 68 && col <= 82 && row >= 33) return 'southeast_ivory';
+  if (u >= 0.52 && u <= 0.66 && v >= 0.6) return 'indian_spices_gems';
+  if (u >= 0.68 && u <= 0.82 && v >= 0.66) return 'southeast_ivory';
 
   // 4. Arabia & Persia / Levant
-  if (col >= 32 && col <= 47 && row >= 31) return 'arabian_frankincense';
-  if (col >= 40 && col <= 53 && row >= 24 && row <= 31) return 'persian_turquoise';
-  if (col >= 26 && col <= 35 && row >= 30) return 'spices_cotton';
+  if (u >= 0.32 && u <= 0.47 && v >= 0.62) return 'arabian_frankincense';
+  if (u >= 0.4 && u <= 0.535 && v >= 0.46 && v <= 0.62) return 'persian_turquoise';
+  if (u >= 0.26 && u <= 0.35 && v >= 0.6) return 'spices_cotton';
 
   // 5. Europe & Mediterranean
-  if (col <= 15 && row >= 18) return 'iberian_olive_silver';
-  if (col >= 26 && col <= 37 && row <= 18) return 'amber_honey';
-  if (col <= 24 && row >= 19) return 'marble_relics';
-  if (col <= 28 && row <= 18) return 'wine_wool';
-  if (col >= 25 && col <= 37 && row >= 19 && row <= 27) return 'imperial_purple';
+  if (u <= 0.15 && v >= 0.36) return 'iberian_olive_silver';
+  if (u >= 0.26 && u <= 0.37 && v <= 0.36) return 'amber_honey';
+  if (u <= 0.24 && v >= 0.38) return 'marble_relics';
+  if (u <= 0.28 && v <= 0.36) return 'wine_wool';
+  if (u >= 0.25 && u <= 0.37 && v >= 0.38 && v <= 0.54) return 'imperial_purple';
 
   // 6. Central Asia & Silk Road
-  if (col >= 46 && col <= 56 && row >= 19 && row <= 25) return 'samarkand_paper';
-  if (col >= 57 && col <= 67 && row >= 17 && row <= 24) return 'jade_scrolls';
+  if (u >= 0.46 && u <= 0.56 && v >= 0.38 && v < 0.46) return 'samarkand_paper';
+  if (u >= 0.57 && u <= 0.67 && v >= 0.34 && v <= 0.48) return 'jade_scrolls';
 
   // 7. Mongolian Steppe
-  if (col >= 55 && col <= 83 && row >= 10 && row <= 17) {
-    return col >= 74 ? 'furs_dairy' : 'warhorses';
+  if (u >= 0.55 && u <= 0.83 && v >= 0.2 && v <= 0.34) {
+    return u >= 0.74 ? 'furs_dairy' : 'warhorses';
   }
 
   // 8. China Regions
-  if (col >= 68 && col <= 75 && row >= 26 && row <= 33) return 'shu_tea';
-  if (col >= 76 && col <= 88 && row >= 26 && row <= 33) return 'silk_porcelain';
-  if (col >= 73 && col <= 86 && row >= 17 && row <= 25) {
+  if (u >= 0.68 && u <= 0.75 && v >= 0.52 && v <= 0.66) return 'shu_tea';
+  if (u >= 0.76 && u <= 0.88 && v >= 0.52 && v <= 0.66) return 'silk_porcelain';
+  if (u >= 0.73 && u <= 0.86 && v >= 0.34 && v <= 0.5) {
     return terrain === 'hills' ? 'iron_weapons' : 'central_brocade';
   }
 
@@ -585,7 +590,7 @@ export const CARAVAN_COST = {
   gold: 160,
   food: 80,
   maxPerFaction: 6,
-  baseSpeed: 5,
+  baseSpeed: 11,
 } as const;
 
 export type SpecialImprovementType = Extract<

@@ -1,13 +1,16 @@
 import React from 'react';
 import {
   BookOpen,
+  Building2,
   Coins,
   FastForward,
   FolderOpen,
   Home,
   MapPin,
   Save,
+  Shield,
   Sparkles,
+  Truck,
   Users,
   Volume2,
   VolumeX,
@@ -24,6 +27,7 @@ interface TopBarProps {
   onToggleSound: () => void;
   onEndTurn: () => void;
   onOpenCultureTrade: () => void;
+  onOpenRoster: (mode: 'cities' | 'units' | 'caravans') => void;
   onOpenSaveLoad: () => void;
   onOpenHelp: () => void;
   onReturnTitle: () => void;
@@ -36,6 +40,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSound,
   onEndTurn,
   onOpenCultureTrade,
+  onOpenRoster,
   onOpenSaveLoad,
   onOpenHelp,
   onReturnTitle,
@@ -101,6 +106,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span style={{ color: '#755b39' }}>|</span>
           <Users size={14} color="#a9c6e8" />
           <span>{summary.totalPopulation.toLocaleString()}</span>
+        </div>
+
+        <div className="roster-pill-group">
+          <button type="button" className="btn btn-sm" onClick={() => onOpenRoster('cities')} title="開啟我方都市清單">
+            <Building2 size={13} color="#f0c067" />
+            都市 {summary.cityCount}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onOpenRoster('units')} title="開啟我方部隊清單">
+            <Shield size={13} color="#82d1a3" />
+            部隊 {summary.unitCount}
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onOpenRoster('caravans')} title="開啟我方商隊清單">
+            <Truck size={13} color="#ffd670" />
+            商隊 {summary.caravanCount}
+          </button>
         </div>
       </div>
 

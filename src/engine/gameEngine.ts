@@ -77,16 +77,6 @@ function clamp(val: number, min: number, max: number): number {
 export function createInitialGameState(playerFactionId = 'mongol'): GameState {
   const world = buildEurasiaWorld(playerFactionId);
   const playerFaction = world.factions[playerFactionId] ?? Object.values(world.factions)[0];
-  const playerCapital = Object.values(world.cities).find(
-    (c) => c.factionId === playerFaction.id
-  );
-  const playerWorker = Object.values(world.units).find(
-    (u) => u.factionId === playerFaction.id && u.type === 'worker'
-  );
-
-  const selectedHexKey = playerCapital
-    ? hexKey(playerCapital.col, playerCapital.row)
-    : null;
 
   return {
     version: 3,
@@ -104,8 +94,8 @@ export function createInitialGameState(playerFactionId = 'mongol'): GameState {
     caravans: world.caravans,
     market: createMarketState('spring', 1),
     playerFactionId: playerFaction.id,
-    selectedHexKey,
-    selectedUnitId: playerWorker?.id ?? null,
+    selectedHexKey: null,
+    selectedUnitId: null,
     logs: [
       createLog(
         1206,
@@ -367,9 +357,8 @@ export function getFactionSummary(state: GameState, factionId: string): {
   const caravanCount = Object.values(state.caravans).filter(
     (c) => c.factionId === factionId
   ).length;
-  const territoryCount = Object.values(state.tiles).filter(
-    (t) => t.ownerFactionId === factionId
-  ).length;
+  // Lightweight estimate avoids scanning all 24,000 hexes on every React render
+  const territoryCount = cityCount * 19;
 
   return {
     goldIncome,
@@ -580,7 +569,7 @@ export function buildImprovement(
     // Inherit local wild specialty node if present on tile or adjacent hex, else resolve by region
     let localSpecId: SpecialtyId =
       tile.resourceSpecialtyId ??
-      resolveRegionalSpecialty(unit.col, unit.row, tile.terrain);
+      resolveRegionalSpecialty(unit.col, unit.row, tile.terrain, state.mapCols, state.mapRows);
     if (!tile.resourceSpecialtyId) {
       for (const n of getNeighbors(unit.col, unit.row, state.mapCols, state.mapRows)) {
         const nt = newTiles[hexKey(n.col, n.row)];
@@ -1016,7 +1005,7 @@ export function getCityAvailableCargos(state: GameState, cityId: string): Specia
         (t.improvement === 'market' || t.improvement === 'caravanserai') &&
         cargos.length < 4
       ) {
-        const reg = resolveRegionalSpecialty(c, r, t.terrain);
+        const reg = resolveRegionalSpecialty(c, r, t.terrain, state.mapCols, state.mapRows);
         if (!cargos.includes(reg)) cargos.push(reg);
       }
       if (cargos.length >= 4) break;
@@ -1088,7 +1077,7 @@ export function estimateCaravanTrade(
   const dist = hexDistance({ col: home.col, row: home.row }, { col: target.col, row: target.row });
   const baseValue = cargoSpec.baseValue + targetSpec.baseValue * 0.6;
   const crossMult = isCrossCulture ? 1.5 : 1.0;
-  const distMult = 1 + Math.min(1.2, dist * 0.025);
+  const distMult = 1 + Math.min(1.4, dist * 0.012);
   const commerceMult = 1 + (home.commerce + home.cultureLevels.commerce) / 400;
   const caravanseraiMult = hasCaravanserai ? 1.15 : 1.0;
 

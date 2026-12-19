@@ -269,9 +269,9 @@ export function findBestPath(
   const cameFrom = new Map<string, string | null>([[startKey, null]]);
   const closed = new Set<string>();
 
-  // Simple binary min-heap for fast 100x50 A*
+  // Simple binary min-heap for fast 240x100 A*
   const heap: Array<{ key: string; f: number }> = [
-    { key: startKey, f: hexDistance(from, to) * 0.5 },
+    { key: startKey, f: hexDistance(from, to) * 0.505 },
   ];
 
   const pushHeap = (item: { key: string; f: number }) => {
@@ -341,7 +341,7 @@ export function findBestPath(
       if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
         cameFrom.set(nKey, current.key);
         gScore.set(nKey, tentativeG);
-        pushHeap({ key: nKey, f: tentativeG + hexDistance(n, to) * 0.5 });
+        pushHeap({ key: nKey, f: tentativeG + hexDistance(n, to) * 0.505 });
       }
     }
   }
