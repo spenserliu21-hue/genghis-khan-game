@@ -2,6 +2,7 @@ import React from 'react';
 import {
   BookOpen,
   Building2,
+  ClipboardList,
   Coins,
   FastForward,
   FolderOpen,
@@ -27,6 +28,7 @@ interface TopBarProps {
   onToggleSound: () => void;
   onEndTurn: () => void;
   onOpenCultureTrade: () => void;
+  onOpenIntelligence: () => void;
   onOpenGeneralRoster: () => void;
   onOpenTalentDiscovery: () => void;
   onOpenRoster: (mode: 'cities' | 'units' | 'caravans') => void;
@@ -43,6 +45,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSound,
   onEndTurn,
   onOpenCultureTrade,
+  onOpenIntelligence,
   onOpenGeneralRoster,
   onOpenTalentDiscovery,
   onOpenRoster,
@@ -141,6 +144,10 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="top-right">
+        <button type="button" className="btn btn-sm" onClick={onOpenIntelligence} title="情報總覽（全武將／都市／勢力／部隊／寶物可排序報表）">
+          <ClipboardList size={13} color="#f5ce74" />
+          情報
+        </button>
         <button type="button" className="btn btn-sm" onClick={onOpenGeneralRoster} title="開啟 400 位歐亞武將名鑑與血緣">
           <Users size={13} color="#a8ccf5" />
           武將

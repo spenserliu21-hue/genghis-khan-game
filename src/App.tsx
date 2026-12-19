@@ -6,6 +6,7 @@ import { CultureTradeModal } from './components/CultureTradeModal';
 import { GeneralRosterModal } from './components/GeneralRosterModal';
 import { HelpModal } from './components/HelpModal';
 import { InspectorPanel, type DrawerMode } from './components/InspectorPanel';
+import { IntelligenceModal } from './components/IntelligenceModal';
 import { SaveLoadModal } from './components/SaveLoadModal';
 import { TalentDiscoveryModal } from './components/TalentDiscoveryModal';
 import { ThreeMapCanvas } from './components/ThreeMapCanvas';
@@ -67,6 +68,7 @@ export const App: React.FC = () => {
   const [showHelpModal, setShowHelpModal] = useState(false);
   const [showCultureTradeModal, setShowCultureTradeModal] = useState(false);
   const [showGeneralRosterModal, setShowGeneralRosterModal] = useState(false);
+  const [showIntelligenceModal, setShowIntelligenceModal] = useState(false);
   const [talentModalCityId, setTalentModalCityId] = useState<string | null>(null);
   const [showCheatModal, setShowCheatModal] = useState(false);
   const [drawerMode, setDrawerMode] = useState<DrawerMode | null>(null);
@@ -546,6 +548,7 @@ export const App: React.FC = () => {
             onToggleSound={() => setSoundEnabled((v) => !v)}
             onEndTurn={handleEndTurn}
             onOpenCultureTrade={() => setShowCultureTradeModal(true)}
+            onOpenIntelligence={() => setShowIntelligenceModal(true)}
             onOpenGeneralRoster={() => setShowGeneralRosterModal(true)}
             onOpenTalentDiscovery={() => {
               const cap = Object.values(gameState.cities).find(
@@ -641,6 +644,20 @@ export const App: React.FC = () => {
             focusHex(col, row);
           }}
           onCancelCaravan={handleCancelCaravan}
+        />
+      )}
+
+      {showIntelligenceModal && gameState && (
+        <IntelligenceModal
+          state={gameState}
+          onRewardGold={handleRewardGold}
+          onBestowTreasure={handleBestowTreasure}
+          onRecruitWandering={handleRecruitWandering}
+          onFocusHex={(col, row) => {
+            handleSelectHex(col, row);
+            focusHex(col, row);
+          }}
+          onClose={() => setShowIntelligenceModal(false)}
         />
       )}
 

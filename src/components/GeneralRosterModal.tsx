@@ -23,6 +23,7 @@ interface GeneralRosterModalProps {
 }
 
 type RosterTab = 'mine' | 'wandering' | 'unborn' | 'all' | 'deceased' | 'treasures';
+type RosterSortKey = 'total' | 'loyalty' | 'leadership' | 'combat' | 'intellect' | 'politics' | 'age';
 
 export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
   state,
@@ -40,6 +41,8 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
   const [tab, setTab] = useState<RosterTab>('mine');
   const [query, setQuery] = useState('');
   const [factionFilter, setFactionFilter] = useState<string>('all');
+  const [sortKey, setSortKey] = useState<RosterSortKey>('total');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [selectedTreasureByGen, setSelectedTreasureByGen] = useState<Record<string, string>>({});
   const [selectedCityByGen, setSelectedCityByGen] = useState<Record<string, string>>({});
   const [selectedGenByTreasure, setSelectedGenByTreasure] = useState<Record<string, string>>({});
@@ -119,10 +122,32 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
           const bMine = playerCityIds.has(b.cityId) ? 0 : 1;
           if (aMine !== bMine) return aMine - bMine;
         }
-        if (a.isRuler !== b.isRuler) return a.isRuler ? -1 : 1;
-        return b.leadership + b.combat + b.intellect + b.politics - (a.leadership + a.combat + a.intellect + a.politics);
+        const ea = getEffectiveGeneralStats(state, a);
+        const eb = getEffectiveGeneralStats(state, b);
+        const mult = sortDir === 'asc' ? 1 : -1;
+        switch (sortKey) {
+          case 'loyalty':
+            return (a.loyalty - b.loyalty) * mult;
+          case 'leadership':
+            return (ea.leadership - eb.leadership) * mult;
+          case 'combat':
+            return (ea.combat - eb.combat) * mult;
+          case 'intellect':
+            return (ea.intellect - eb.intellect) * mult;
+          case 'politics':
+            return (ea.politics - eb.politics) * mult;
+          case 'age':
+            return (state.year - a.birthYear - (state.year - b.birthYear)) * mult;
+          case 'total':
+          default:
+            return (
+              (ea.leadership + ea.combat + ea.intellect + ea.politics -
+                (eb.leadership + eb.combat + eb.intellect + eb.politics)) *
+              mult
+            );
+        }
       });
-  }, [allGenerals, tab, factionFilter, query, state.playerFactionId, playerCityIds]);
+  }, [allGenerals, tab, factionFilter, query, state, playerCityIds, sortKey, sortDir]);
 
   const visible = filtered.slice(0, 120);
 
@@ -185,6 +210,41 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                 <option key={f.id} value={f.id}>{f.name}</option>
               ))}
             </select>
+            <select
+              className="input-field"
+              value={sortKey}
+              onChange={(e) => setSortKey(e.target.value as RosterSortKey)}
+              title="依能力數值排序"
+            >
+              <option value="total">排序：總合能力</option>
+              <option value="loyalty">排序：忠誠度</option>
+              <option value="leadership">排序：統率</option>
+              <option value="combat">排序：武勇</option>
+              <option value="intellect">排序：智略</option>
+              <option value="politics">排序：政治</option>
+              <option value="age">排序：年齡</option>
+            </select>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+              title="切換升降冪"
+            >
+              {sortDir === 'desc' ? '高→低 ↓' : '低→高 ↑'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ borderColor: '#f0c067', color: '#ffe078' }}
+              onClick={() => {
+                setTab('mine');
+                setSortKey('loyalty');
+                setSortDir('asc');
+              }}
+              title="一鍵排序忠誠最低的武將，方便賞賜！"
+            >
+              <Gift size={13} /> 低忠優先
+            </button>
           </div>
         )}
 

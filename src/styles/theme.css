@@ -1974,3 +1974,141 @@ select {
   border: 1px solid #7fc1f0;
   color: #cfe9fc;
 }
+
+/* === Intelligence Ledger (情報總覽) === */
+.modal-intel {
+  width: min(1240px, 96vw) !important;
+  max-width: 1240px !important;
+  height: min(86vh, 860px);
+  display: flex;
+  flex-direction: column;
+}
+
+.sub-tabs-5 {
+  grid-template-columns: repeat(5, 1fr) !important;
+}
+
+@media (max-width: 720px) {
+  .sub-tabs-5 {
+    grid-template-columns: repeat(3, 1fr) !important;
+  }
+}
+
+.intel-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 18px 0;
+}
+
+.intel-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 8px;
+  border: 1px solid rgba(199, 154, 75, 0.28);
+  background: rgba(14, 10, 7, 0.72);
+}
+
+.intel-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.intel-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #2b2117;
+  color: #e6d5b8;
+  font-weight: 700;
+  text-align: left;
+  padding: 8px 9px;
+  border-bottom: 1.5px solid rgba(199, 154, 75, 0.5);
+  user-select: none;
+}
+
+.intel-table thead th.num,
+.intel-table tbody td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.intel-table thead th.th-sortable {
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.intel-table thead th.th-sortable:hover {
+  background: #3a2d20;
+  color: #ffe39a;
+}
+
+.intel-table thead th.is-sorted {
+  color: #ffe078;
+  background: #3f3020;
+}
+
+.intel-table tbody td {
+  padding: 6px 9px;
+  border-bottom: 1px solid rgba(199, 154, 75, 0.12);
+  color: #efe4ce;
+}
+
+.intel-table tbody tr:hover td {
+  background: rgba(217, 167, 78, 0.1);
+}
+
+.intel-table tbody tr.intel-row-mine td {
+  background: rgba(217, 167, 78, 0.06);
+}
+
+.intel-table .sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #1d1610;
+}
+
+.intel-table thead th.sticky-col {
+  z-index: 4;
+  background: #2b2117;
+}
+
+.intel-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.intel-mini-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  object-fit: cover;
+  border: 1px solid rgba(199, 154, 75, 0.45);
+  flex-shrink: 0;
+}
+
+.intel-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #ffd982;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline dotted rgba(255, 217, 130, 0.5);
+}
+
+.intel-link-btn:hover {
+  color: #fff2c6;
+}
+
+.intel-muted {
+  color: #b7a588;
+  font-size: 11.5px;
+}

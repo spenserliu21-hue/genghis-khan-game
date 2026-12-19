@@ -124,6 +124,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onLevyCityEmergency,
 }) => {
   const [cityTab, setCityTab] = useState<'domestic' | 'personnel' | 'recruit' | 'trade'>('domestic');
+  const [genSort, setGenSort] = useState<'loyalty' | 'leadership' | 'combat' | 'intellect' | 'politics'>('loyalty');
   const [selectedTreasureByGen, setSelectedTreasureByGen] = useState<Record<string, string>>({});
   const [selectedCityByGen, setSelectedCityByGen] = useState<Record<string, string>>({});
   const [buildTab, setBuildTab] = useState<'base' | 'special'>('base');
@@ -678,6 +679,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             (t) => !t.holderGeneralId
           );
           const otherCities = myCities.filter((c) => c.id !== tileCity.id);
+          const sortedCityGenerals = [...cityGenerals].sort((a, b) =>
+            genSort === 'loyalty' ? a.loyalty - b.loyalty : b[genSort] - a[genSort]
+          );
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {onAppointGovernor && (
@@ -702,11 +706,31 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               )}
 
               <div className="inspector-generals-box">
-                <div style={{ fontSize: 11, color: '#bba98b', marginBottom: 5 }}>
-                  駐城武將（{cityGenerals.length} 位）· 國庫寶物 {vaultTreasures.length} 件
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, flexWrap: 'wrap', gap: 4 }}>
+                  <span style={{ fontSize: 11, color: '#bba98b' }}>
+                    駐城武將（{cityGenerals.length} 位）· 寶物 {vaultTreasures.length} 件
+                  </span>
+                  <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
+                    {([
+                      ['loyalty', '忠誠↑'],
+                      ['leadership', '統↓'],
+                      ['combat', '武↓'],
+                      ['intellect', '智↓'],
+                      ['politics', '政↓'],
+                    ] as const).map(([sk, label]) => (
+                      <button
+                        key={sk}
+                        type="button"
+                        className={`btn btn-sm btn-xs ${genSort === sk ? 'btn-primary' : ''}`}
+                        onClick={() => setGenSort(sk)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="inspector-general-list" style={{ gap: 7 }}>
-                  {cityGenerals.map((g) => {
+                  {sortedCityGenerals.map((g) => {
                     const isGov = tileCity.governorGeneralId === g.id;
                     const pickedTr = selectedTreasureByGen[g.id] ?? vaultTreasures[0]?.id ?? '';
                     const pickedDest = selectedCityByGen[g.id] ?? otherCities[0]?.id ?? '';
