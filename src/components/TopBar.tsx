@@ -63,17 +63,24 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="top-bar">
       <div className="top-left">
-        <div className="season-badge" onClick={onSecretSeasonClick}>
+        <div
+          className="season-badge"
+          onClick={onSecretSeasonClick}
+          title={`第 ${state.turn} 季 · ${state.lifespanMode === 'historical' ? '史實壽命' : '架空長壽'}`}
+        >
           <span>
-            {state.year} 年 {SEASON_LABELS[state.season]}
+            {state.year}年{SEASON_LABELS[state.season]}
           </span>
-          <span style={{ fontSize: 11, color: '#bba98b', fontWeight: 400 }}>
-            第 {state.turn} 季 · {state.lifespanMode === 'historical' ? '史實壽命' : '架空長壽'}
+          <span className="hide-compact" style={{ fontSize: 11, color: '#bba98b', fontWeight: 400 }}>
+            第{state.turn}季
           </span>
         </div>
 
         {faction && (
-          <div className="faction-banner">
+          <div
+            className="faction-banner"
+            title={`${faction.name} · 君主：${faction.rulerName}（${culture?.shortName ?? ''}）`}
+          >
             {portraitSrc && (
               <img
                 className="ruler-avatar"
@@ -86,11 +93,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
             <span
               className="faction-dot"
-              style={{ backgroundColor: faction.color, width: 10, height: 10 }}
+              style={{ backgroundColor: faction.color, width: 10, height: 10, flexShrink: 0 }}
             />
             <strong>{faction.name}</strong>
-            <span style={{ color: '#bba98b', fontSize: 12 }}>
-              {faction.rulerName} · {culture?.shortName}
+            <span className="hide-compact" style={{ color: '#bba98b', fontSize: 12 }}>
+              {faction.rulerName}
             </span>
           </div>
         )}
@@ -98,45 +105,45 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       <div className="top-center">
         <div className="stat-chip" title="國庫金錢（每季都市歲入，不含商隊單趟抵達收益）">
-          <Coins size={15} color="#e5b95c" />
+          <Coins size={14} color="#e5b95c" />
           <strong>{faction?.gold.toLocaleString() ?? 0}</strong>
           <span className="delta">+{summary.goldIncome}</span>
         </div>
 
         <div className="stat-chip" title="國庫糧草（每季預估收入）">
-          <Wheat size={15} color="#9cd177" />
+          <Wheat size={14} color="#9cd177" />
           <strong>{faction?.food.toLocaleString() ?? 0}</strong>
           <span className="delta">+{summary.foodIncome}</span>
         </div>
 
-        <div className="stat-chip" title="支配都市與領土總人口">
-          <MapPin size={14} color="#f0c067" />
-          <span>{summary.cityCount} 城</span>
+        <div className="stat-chip hide-compact" title="支配都市與領土總人口">
+          <MapPin size={13} color="#f0c067" />
+          <span>{summary.cityCount}城</span>
           <span style={{ color: '#755b39' }}>|</span>
-          <Users size={14} color="#a9c6e8" />
+          <Users size={13} color="#a9c6e8" />
           <span>{summary.totalPopulation.toLocaleString()}</span>
         </div>
 
         <div className="roster-pill-group">
           <button type="button" className="btn btn-sm" onClick={() => onOpenRoster('cities')} title="開啟我方都市清單">
             <Building2 size={13} color="#f0c067" />
-            都市 {summary.cityCount}
+            <span>{summary.cityCount}</span>
           </button>
           <button type="button" className="btn btn-sm" onClick={() => onOpenRoster('units')} title="開啟我方部隊清單">
             <Shield size={13} color="#82d1a3" />
-            部隊 {summary.unitCount}
+            <span>{summary.unitCount}</span>
           </button>
           <button type="button" className="btn btn-sm" onClick={() => onOpenRoster('caravans')} title="開啟我方商隊清單">
             <Truck size={13} color="#ffd670" />
-            商隊 {summary.caravanCount}
+            <span>{summary.caravanCount}</span>
           </button>
         </div>
       </div>
 
       <div className="top-right">
         <button type="button" className="btn btn-sm" onClick={onOpenGeneralRoster} title="開啟 400 位歐亞武將名鑑與血緣">
-          <Users size={14} color="#a8ccf5" />
-          武將名鑑
+          <Users size={13} color="#a8ccf5" />
+          武將
         </button>
         <button
           type="button"
@@ -144,37 +151,34 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onOpenTalentDiscovery}
           title={canDiscoverTalent ? '本年度尚可舉賢發掘 1 位新武將！' : '本年度已舉賢，明年春季重置'}
         >
-          <Sparkles size={14} color={canDiscoverTalent ? '#ffe078' : '#9c8a6e'} />
-          舉賢{canDiscoverTalent ? ' (1)' : ''}
+          <Sparkles size={13} color={canDiscoverTalent ? '#ffe078' : '#9c8a6e'} />
+          舉賢{canDiscoverTalent ? '(1)' : ''}
         </button>
-        <button type="button" className="btn btn-sm" onClick={onOpenCultureTrade}>
-          <Sparkles size={14} color="#f0c067" />
-          文化商隊 ({summary.caravanCount})
+        <button type="button" className="btn btn-sm" onClick={onOpenCultureTrade} title="文化與商隊總覽">
+          <Sparkles size={13} color="#f0c067" />
+          商隊
         </button>
         <button
           type="button"
-          className="btn btn-sm"
+          className="btn btn-sm btn-icon"
           onClick={onToggleSound}
           title={soundEnabled ? '關閉遊戲音效' : '開啟遊戲音效'}
         >
           {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
         </button>
-        <button type="button" className="btn btn-sm" onClick={onQuickSave} title="快速存檔至自動槽">
+        <button type="button" className="btn btn-sm btn-icon" onClick={onQuickSave} title="快速存檔至自動槽">
           <Save size={14} />
-          快存
         </button>
-        <button type="button" className="btn btn-sm" onClick={onOpenSaveLoad}>
+        <button type="button" className="btn btn-sm btn-icon" onClick={onOpenSaveLoad} title="存讀檔管理">
           <FolderOpen size={14} />
-          存讀檔
         </button>
-        <button type="button" className="btn btn-sm" onClick={onOpenHelp}>
+        <button type="button" className="btn btn-sm btn-icon" onClick={onOpenHelp} title="遊戲說明">
           <BookOpen size={14} />
-          說明
         </button>
-        <button type="button" className="btn btn-sm" onClick={onReturnTitle} title="回到主選單">
+        <button type="button" className="btn btn-sm btn-icon" onClick={onReturnTitle} title="回到主選單">
           <Home size={14} />
         </button>
-        <button type="button" className="btn btn-primary" onClick={onEndTurn}>
+        <button type="button" className="btn btn-primary btn-next-turn" onClick={onEndTurn}>
           <FastForward size={15} />
           進入下一季
         </button>

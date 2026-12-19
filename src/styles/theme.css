@@ -63,15 +63,17 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   border: 1px solid var(--border-bronze);
   background: linear-gradient(180deg, #3c2f22 0%, #292017 100%);
   color: var(--text-light);
-  padding: 7px 13px;
+  padding: 6px 12px;
   border-radius: 6px;
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease;
 }
 
@@ -328,15 +330,17 @@ select {
 }
 
 .top-bar {
-  height: 54px;
+  min-height: 50px;
+  height: auto;
   flex-shrink: 0;
+  flex-wrap: wrap;
   background: linear-gradient(180deg, #2b2218 0%, #1d1610 100%);
   border-bottom: 1px solid var(--border-bronze);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
-  gap: 12px;
+  padding: 6px 12px;
+  gap: 6px 10px;
   z-index: 20;
 }
 
@@ -345,43 +349,65 @@ select {
 .top-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-icon {
+  padding: 5px 7px;
+}
+
+.btn-next-turn {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+@media (max-width: 1480px) {
+  .hide-compact {
+    display: none !important;
+  }
 }
 
 .season-badge {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 11px;
+  gap: 6px;
+  padding: 4px 10px;
   border-radius: 7px;
   border: 1px solid var(--border-gold);
   background: rgba(217, 167, 78, 0.12);
   font-family: var(--font-serif);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: #f6dfad;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .faction-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
+  gap: 6px;
+  padding: 4px 9px;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 13px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .stat-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 4px 8px;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.26);
   border: 1px solid rgba(117, 91, 57, 0.55);
-  font-size: 13px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .stat-chip .delta {
@@ -434,7 +460,8 @@ select {
 
 .map-hint-bar {
   position: absolute;
-  top: 12px;
+  top: auto;
+  bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
   padding: 5px 12px;
