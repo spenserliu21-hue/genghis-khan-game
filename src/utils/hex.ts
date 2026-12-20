@@ -397,3 +397,117 @@ export function findBestPath(
 
   return [];
 }
+
+/**
+ * Weighted A* strictly over passable land hexes owned by `factionId` or unowned.
+ * Never crosses ocean, mountains, enemy territory, or maritime ferry sea-lanes.
+ * Prefers low-cost terrain and existing roads/cities/caravanserais (cost 0.5).
+ */
+export function findRoadBuildPath(
+  state: GameState,
+  from: HexCoord,
+  to: HexCoord,
+  factionId: string
+): HexCoord[] {
+  const startKey = hexKey(from.col, from.row);
+  const goalKey = hexKey(to.col, to.row);
+
+  const isBuildableTile = (tile: HexTile | undefined): boolean => {
+    if (!tile) return false;
+    if (tile.terrain === 'ocean' || tile.terrain === 'mountain') return false;
+    if (tile.ownerFactionId && tile.ownerFactionId !== factionId) return false;
+    if (tile.cityId && state.cities[tile.cityId]?.factionId !== factionId) return false;
+    return true;
+  };
+
+  const startTile = state.tiles[startKey];
+  const goalTile = state.tiles[goalKey];
+  if (!isBuildableTile(startTile) || !isBuildableTile(goalTile)) {
+    return [];
+  }
+  if (startKey === goalKey) return [{ col: from.col, row: from.row }];
+
+  const gScore = new Map<string, number>([[startKey, 0]]);
+  const cameFrom = new Map<string, string | null>([[startKey, null]]);
+  const closed = new Set<string>();
+  const heap: Array<{ key: string; f: number }> = [
+    { key: startKey, f: hexDistance(from, to) * 0.5 },
+  ];
+
+  const pushHeap = (item: { key: string; f: number }) => {
+    heap.push(item);
+    let idx = heap.length - 1;
+    while (idx > 0) {
+      const parentIdx = (idx - 1) >> 1;
+      if (heap[parentIdx].f <= heap[idx].f) break;
+      const tmp = heap[parentIdx];
+      heap[parentIdx] = heap[idx];
+      heap[idx] = tmp;
+      idx = parentIdx;
+    }
+  };
+
+  const popHeap = () => {
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (heap.length > 0) {
+      heap[0] = last;
+      let idx = 0;
+      while (true) {
+        const left = idx * 2 + 1;
+        const right = idx * 2 + 2;
+        let smallest = idx;
+        if (left < heap.length && heap[left].f < heap[smallest].f) smallest = left;
+        if (right < heap.length && heap[right].f < heap[smallest].f) smallest = right;
+        if (smallest === idx) break;
+        const tmp = heap[idx];
+        heap[idx] = heap[smallest];
+        heap[smallest] = tmp;
+        idx = smallest;
+      }
+    }
+    return top;
+  };
+
+  while (heap.length > 0) {
+    const current = popHeap();
+    if (current.key === goalKey) {
+      const path: HexCoord[] = [];
+      let cursor: string | null = goalKey;
+      while (cursor) {
+        path.unshift(parseHexKey(cursor));
+        cursor = cameFrom.get(cursor) ?? null;
+      }
+      return path;
+    }
+
+    if (closed.has(current.key)) continue;
+    closed.add(current.key);
+
+    const curG = gScore.get(current.key) ?? Infinity;
+    const { col, row } = parseHexKey(current.key);
+    const neighbors = getNeighbors(col, row, state.mapCols, state.mapRows);
+
+    for (const n of neighbors) {
+      const nKey = hexKey(n.col, n.row);
+      if (closed.has(nKey)) continue;
+      const nt = state.tiles[nKey];
+      if (!isBuildableTile(nt)) continue;
+
+      const stepCost =
+        nt.hasRoad || nt.cityId !== null || nt.improvement === 'caravanserai'
+          ? 0.5
+          : getMoveCost(nt, 'spring');
+      if (!Number.isFinite(stepCost)) continue;
+
+      const tentativeG = curG + stepCost;
+      if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
+        cameFrom.set(nKey, current.key);
+        gScore.set(nKey, tentativeG);
+        pushHeap({ key: nKey, f: tentativeG + hexDistance(n, to) * 0.5 });
+      }
+    }
+  }
+
+  return [];
+}

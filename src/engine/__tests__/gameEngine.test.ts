@@ -7,6 +7,7 @@ import { TRAIT_LIST, TREASURE_SEEDS } from '../../data/treasures';
 import type { CustomGeneralDraft } from '../../types/game';
 import {
   findBestPath,
+  findRoadBuildPath,
   getNeighbors,
   getReachableHexes,
   hexDistance,
@@ -19,18 +20,21 @@ import {
   applyCheatAction,
   appointAdvisor,
   appointGovernor,
+  assignRoadBuildPlan,
   bestowTreasureToGeneral,
   buildImprovement,
   calculateCityPreview,
   canPerformBuildAction,
   canRecruitUnit,
   cancelCaravan,
+  cancelRoadBuildPlan,
   createInitialGameState,
   discoverNewGeneral,
   dismissGeneral,
   dispatchCaravan,
   endTurn,
   estimateCaravanTrade,
+  expandRoadWaypoints,
   findRoadConnectedCities,
   getCityAvailableCargos,
   getEffectiveGeneralStats,
@@ -996,5 +1000,112 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
     expect(dismissed.state.generals.subutai.status).toBe('wandering');
     expect(dismissed.state.generals.subutai.factionId).toBeNull();
     expect(dismissed.state.factions.mongol.advisorGeneralId).toBeNull();
+  });
+
+  it('supports multi-waypoint road planning, pioneer discount, multi-turn auto-paving & cancellation', () => {
+    let state = createInitialGameState('mongol');
+    state = {
+      ...state,
+      factions: {
+        ...state.factions,
+        mongol: { ...state.factions.mongol, gold: 5000, food: 5000 },
+      },
+    };
+
+    const worker = Object.values(state.units).find(
+      (u) => u.factionId === 'mongol' && u.type === 'worker'
+    )!;
+    expect(worker).toBeDefined();
+
+    // Place worker in open unroaded steppe near Karakorum (using guaranteed clear neighbors)
+    const startCol = state.cities.karakorum.col;
+    const startRow = state.cities.karakorum.row + 4;
+    const newTiles = { ...state.tiles };
+    for (let r = startRow - 1; r <= startRow + 3; r++) {
+      for (let c = startCol - 1; c <= startCol + 8; c++) {
+        const k = hexKey(c, r);
+        if (newTiles[k]) {
+          newTiles[k] = {
+            ...newTiles[k],
+            terrain: 'steppe',
+            hasRoad: false,
+            cityId: null,
+            ownerFactionId: null,
+          };
+        }
+      }
+    }
+    state = {
+      ...state,
+      tiles: newTiles,
+      units: {
+        ...state.units,
+        [worker.id]: { ...worker, col: startCol, row: startRow, ap: 6, maxAp: 6 },
+      },
+    };
+
+    // Waypoint bends L-shape: (startCol, startRow) -> (startCol+4, startRow) -> (startCol+4, startRow+2)
+    const wp1 = { col: startCol + 4, row: startRow };
+    const wp2 = { col: startCol + 4, row: startRow + 2 };
+
+    // findRoadBuildPath refuses ocean tiles (never uses ferry links)
+    const oceanTile = Object.values(state.tiles).find((t) => t.terrain === 'ocean')!;
+    expect(
+      findRoadBuildPath(state, { col: startCol, row: startRow }, { col: oceanTile.col, row: oceanTile.row }, 'mongol')
+    ).toHaveLength(0);
+
+    const regularPreview = expandRoadWaypoints(state, 'mongol', [
+      { col: startCol, row: startRow },
+      wp1,
+      wp2,
+    ]);
+    expect(regularPreview.valid).toBe(true);
+    expect(regularPreview.newRoadCount).toBeGreaterThanOrEqual(7);
+    expect(regularPreview.goldPerHex).toBe(50);
+
+    // Give subutai the '開拓' trait -> 15% discount (42g / 12f per hex) + faster speed
+    state = {
+      ...state,
+      generals: {
+        ...state.generals,
+        subutai: {
+          ...state.generals.subutai,
+          traits: ['開拓'],
+        },
+      },
+    };
+    const pioneerPreview = expandRoadWaypoints(
+      state,
+      'mongol',
+      [{ col: startCol, row: startRow }, wp1, wp2],
+      'subutai'
+    );
+    expect(pioneerPreview.valid).toBe(true);
+    expect(pioneerPreview.goldPerHex).toBe(42);
+    expect(pioneerPreview.foodPerHex).toBe(12);
+    expect(pioneerPreview.goldCost).toBeLessThan(regularPreview.goldCost);
+
+    // Assign plan -> immediately starts paving in current turn
+    const assigned = assignRoadBuildPlan(state, worker.id, [wp1, wp2], 'subutai');
+    expect(assigned.ok).toBe(true);
+    expect(assigned.state.tiles[hexKey(startCol, startRow)].hasRoad).toBe(true);
+
+    // Advance turns until multi-turn plan completes and clears roadPlan
+    let sim = assigned.state;
+    for (let i = 0; i < 6; i++) {
+      if (!sim.units[worker.id]?.roadPlan) break;
+      sim = endTurn(sim);
+    }
+    expect(sim.units[worker.id].roadPlan).toBeNull();
+    expect(sim.tiles[hexKey(wp1.col, wp1.row)].hasRoad).toBe(true);
+    expect(sim.tiles[hexKey(wp2.col, wp2.row)].hasRoad).toBe(true);
+
+    // Test cancellation mid-plan
+    const wp3 = { col: startCol + 8, row: startRow + 2 };
+    const longPlan = assignRoadBuildPlan(sim, worker.id, [wp3]);
+    expect(longPlan.ok).toBe(true);
+    const cancelled = cancelRoadBuildPlan(longPlan.state, worker.id);
+    expect(cancelled.ok).toBe(true);
+    expect(cancelled.state.units[worker.id].roadPlan).toBeNull();
   });
 });

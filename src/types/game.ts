@@ -294,6 +294,12 @@ export interface NewGameOptions {
   customFaction?: CustomFactionDraft;
 }
 
+export interface RoadBuildPlan {
+  path: Array<{ col: number; row: number }>;
+  nextIndex: number;
+  generalId?: string;
+}
+
 export interface Unit {
   id: string;
   name: string;
@@ -305,6 +311,7 @@ export interface Unit {
   ap: number;
   maxAp: number;
   strength: number;
+  roadPlan?: RoadBuildPlan | null;
 }
 
 export interface Caravan {

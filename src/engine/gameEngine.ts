@@ -45,6 +45,7 @@ import type {
 } from '../types/game';
 import {
   findBestPath,
+  findRoadBuildPath,
   getMoveCost,
   getNeighbors,
   getReachableHexes,
@@ -675,6 +676,7 @@ export function moveUnit(
     col: targetCol,
     row: targetRow,
     ap: newAp,
+    roadPlan: null,
   };
 
   return {
@@ -2340,7 +2342,7 @@ export function endTurn(state: GameState): GameState {
     'economy'
   );
 
-  const nextState: GameState = {
+  let nextState: GameState = {
     ...working,
     year: nextYear,
     season: nextSeason,
@@ -2352,10 +2354,388 @@ export function endTurn(state: GameState): GameState {
     logs: appendLog(working.logs, logEntry),
   };
 
+  // 6. Auto-advance active Work Corps road-paving plans using fresh seasonal AP
+  for (const unit of Object.values(nextState.units)) {
+    if (unit.type === 'worker' && unit.roadPlan && unit.roadPlan.path.length > 0) {
+      nextState = advanceSingleWorkerRoadPlan(nextState, unit.id);
+    }
+  }
+
   if (nextSeason === 'spring') {
     return processYearlyLifecycle(nextState, nextYear);
   }
   return nextState;
+}
+
+// --- Multi-Waypoint Automatic Road Construction (《信長之野望・天道》式規劃鋪設街道) ---
+
+export const AUTO_ROAD_GOLD_PER_HEX = 50;
+export const AUTO_ROAD_FOOD_PER_HEX = 15;
+
+export interface RoadPlanPreview {
+  valid: boolean;
+  error?: string;
+  path: Array<{ col: number; row: number }>;
+  newRoadCount: number;
+  goldCost: number;
+  foodCost: number;
+  goldPerHex: number;
+  foodPerHex: number;
+  speedMult: number;
+  estimatedTurns: number;
+}
+
+function getRoadSupervisionParams(
+  state: GameState,
+  factionId: string,
+  generalId?: string
+): { goldPerHex: number; foodPerHex: number; speedMult: number; general: General | null } {
+  const gen = generalId ? state.generals[generalId] : null;
+  const validGen =
+    gen && gen.status === 'active' && gen.factionId === factionId ? gen : null;
+  const hasPioneer = Boolean(validGen?.traits.includes('開拓'));
+  const goldPerHex = hasPioneer ? 42 : AUTO_ROAD_GOLD_PER_HEX;
+  const foodPerHex = hasPioneer ? 12 : AUTO_ROAD_FOOD_PER_HEX;
+  const isFast =
+    Boolean(validGen) &&
+    (hasPioneer ||
+      (validGen!.leadership + validGen!.politics >= 150));
+  const speedMult = isFast ? 0.72 : 1.0;
+  return { goldPerHex, foodPerHex, speedMult, general: validGen };
+}
+
+export function expandRoadWaypoints(
+  state: GameState,
+  factionId: string,
+  waypoints: Array<{ col: number; row: number }>,
+  generalId?: string
+): RoadPlanPreview {
+  const sup = getRoadSupervisionParams(state, factionId, generalId);
+  if (waypoints.length < 2) {
+    return {
+      valid: false,
+      error: '請於地圖點選至少 1 個途徑或終點地格。',
+      path: waypoints.map((p) => ({ col: p.col, row: p.row })),
+      newRoadCount: 0,
+      goldCost: 0,
+      foodCost: 0,
+      goldPerHex: sup.goldPerHex,
+      foodPerHex: sup.foodPerHex,
+      speedMult: sup.speedMult,
+      estimatedTurns: 0,
+    };
+  }
+
+  const fullPath: Array<{ col: number; row: number }> = [];
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const seg = findRoadBuildPath(state, waypoints[i], waypoints[i + 1], factionId);
+    if (seg.length === 0) {
+      return {
+        valid: false,
+        error: `第 ${i + 1} 段無法連線（街道不可跨海、翻越山脈或進入他國領土）。`,
+        path: [],
+        newRoadCount: 0,
+        goldCost: 0,
+        foodCost: 0,
+        goldPerHex: sup.goldPerHex,
+        foodPerHex: sup.foodPerHex,
+        speedMult: sup.speedMult,
+        estimatedTurns: 0,
+      };
+    }
+    for (const pt of seg) {
+      const prev = fullPath[fullPath.length - 1];
+      if (!prev || prev.col !== pt.col || prev.row !== pt.row) {
+        fullPath.push({ col: pt.col, row: pt.row });
+      }
+    }
+  }
+
+  const seenNew = new Set<string>();
+  let totalAp = 0;
+  for (let i = 0; i < fullPath.length; i++) {
+    const pt = fullPath[i];
+    const key = hexKey(pt.col, pt.row);
+    const tile = state.tiles[key];
+    if (!tile) continue;
+    const needsRoad = !tile.hasRoad && !tile.cityId;
+    if (needsRoad && !seenNew.has(key)) {
+      seenNew.add(key);
+      totalAp += Math.max(
+        0.5,
+        (getMoveCost(tile, state.season) * 0.65 + 0.45) * sup.speedMult
+      );
+    } else if (i > 0) {
+      totalAp += 0.5;
+    }
+  }
+
+  const newRoadCount = seenNew.size;
+  const estimatedTurns = newRoadCount > 0 ? Math.max(1, Math.ceil(totalAp / 6)) : 0;
+
+  return {
+    valid: true,
+    path: fullPath,
+    newRoadCount,
+    goldCost: newRoadCount * sup.goldPerHex,
+    foodCost: newRoadCount * sup.foodPerHex,
+    goldPerHex: sup.goldPerHex,
+    foodPerHex: sup.foodPerHex,
+    speedMult: sup.speedMult,
+    estimatedTurns,
+  };
+}
+
+function advanceSingleWorkerRoadPlan(state: GameState, unitId: string): GameState {
+  const unit = state.units[unitId];
+  if (!unit || unit.type !== 'worker' || !unit.roadPlan || unit.roadPlan.path.length === 0) {
+    return state;
+  }
+
+  const faction = state.factions[unit.factionId];
+  if (!faction) return state;
+
+  const sup = getRoadSupervisionParams(state, unit.factionId, unit.roadPlan.generalId);
+  const newTiles = { ...state.tiles };
+  const newFactions = { ...state.factions };
+  const newUnits = { ...state.units };
+  let logs = state.logs;
+
+  let curCol = unit.col;
+  let curRow = unit.row;
+  let curAp = unit.ap;
+  let curGold = faction.gold;
+  let curFood = faction.food;
+  let nextIndex = unit.roadPlan.nextIndex;
+  const path = unit.roadPlan.path;
+  let stepsDone = 0;
+  let pavedCount = 0;
+  let cancelled = false;
+  let pausedShortage = false;
+
+  while (curAp >= 0.4 && nextIndex < path.length) {
+    const pt = path[nextIndex];
+    const tKey = hexKey(pt.col, pt.row);
+    const tile = newTiles[tKey];
+    const blocked =
+      !tile ||
+      tile.terrain === 'ocean' ||
+      tile.terrain === 'mountain' ||
+      (tile.ownerFactionId !== null && tile.ownerFactionId !== unit.factionId) ||
+      (tile.cityId !== null && state.cities[tile.cityId]?.factionId !== unit.factionId);
+
+    if (blocked) {
+      cancelled = true;
+      logs = appendLog(
+        logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${unit.name}」的自動鋪路工程受阻（${pt.col}, ${pt.row} 無法通行或已屬他國），已中止。`,
+          'build'
+        )
+      );
+      break;
+    }
+
+    const needsRoad = !tile.hasRoad && !tile.cityId;
+    const stepApCost = needsRoad
+      ? Math.max(
+          0.5,
+          Math.round((getMoveCost(tile, state.season) * 0.65 + 0.45) * sup.speedMult * 100) / 100
+        )
+      : 0.5;
+
+    const canForceFirstStep = stepsDone === 0 && curAp >= 0.5;
+    if (!canForceFirstStep && curAp < stepApCost) {
+      break;
+    }
+
+    if (needsRoad && (curGold < sup.goldPerHex || curFood < sup.foodPerHex)) {
+      pausedShortage = true;
+      logs = appendLog(
+        logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${unit.name}」暫停自動鋪路：資源不足（每格需 金${sup.goldPerHex} / 糧${sup.foodPerHex}），補足後將於下季自動續鋪。`,
+          'economy'
+        )
+      );
+      break;
+    }
+
+    if (needsRoad) {
+      curGold -= sup.goldPerHex;
+      curFood -= sup.foodPerHex;
+      newTiles[tKey] = {
+        ...tile,
+        hasRoad: true,
+        ownerFactionId: tile.ownerFactionId ?? unit.factionId,
+      };
+      pavedCount++;
+    } else if (tile.ownerFactionId === null && TERRAINS[tile.terrain].passable) {
+      newTiles[tKey] = { ...tile, ownerFactionId: unit.factionId };
+    }
+
+    curCol = pt.col;
+    curRow = pt.row;
+    curAp = Math.max(0, Math.round((curAp - stepApCost) * 100) / 100);
+    nextIndex++;
+    stepsDone++;
+  }
+
+  newFactions[faction.id] = {
+    ...faction,
+    gold: curGold,
+    food: curFood,
+  };
+
+  if (cancelled) {
+    newUnits[unit.id] = {
+      ...unit,
+      col: curCol,
+      row: curRow,
+      ap: curAp,
+      roadPlan: null,
+    };
+  } else if (nextIndex >= path.length) {
+    newUnits[unit.id] = {
+      ...unit,
+      col: curCol,
+      row: curRow,
+      ap: curAp,
+      roadPlan: null,
+    };
+    logs = appendLog(
+      logs,
+      createLog(
+        state.year,
+        state.season,
+        `「${unit.name}」已完成規劃街道鋪設（本季新鋪 ${pavedCount} 格），抵達終點 (${curCol}, ${curRow})！`,
+        'milestone'
+      )
+    );
+  } else {
+    newUnits[unit.id] = {
+      ...unit,
+      col: curCol,
+      row: curRow,
+      ap: curAp,
+      roadPlan: {
+        ...unit.roadPlan,
+        nextIndex,
+      },
+    };
+    if (pavedCount > 0 && !pausedShortage) {
+      const rem = path.length - nextIndex;
+      logs = appendLog(
+        logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${unit.name}」本季自動鋪設街道 ${pavedCount} 格（剩餘 ${rem} 格路徑）。`,
+          'build'
+        )
+      );
+    }
+  }
+
+  return {
+    ...state,
+    tiles: newTiles,
+    factions: newFactions,
+    units: newUnits,
+    logs,
+  };
+}
+
+export function assignRoadBuildPlan(
+  state: GameState,
+  unitId: string,
+  waypoints: Array<{ col: number; row: number }>,
+  generalId?: string
+): ActionResult {
+  const unit = state.units[unitId];
+  if (!unit) return { state, ok: false, error: '找不到指定部隊。' };
+  if (unit.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '無法指揮其他勢力的部隊。' };
+  }
+  if (unit.type !== 'worker') {
+    return { state, ok: false, error: '僅工作隊可規劃鋪設街道。' };
+  }
+
+  const fullWaypoints = [{ col: unit.col, row: unit.row }, ...waypoints];
+  const expanded = expandRoadWaypoints(state, unit.factionId, fullWaypoints, generalId);
+  if (!expanded.valid) {
+    return { state, ok: false, error: expanded.error ?? '路徑規劃失敗。' };
+  }
+  if (expanded.newRoadCount === 0) {
+    return { state, ok: false, error: '所選路線皆已建有街道或都市，無需重複鋪設。' };
+  }
+
+  const startTile = state.tiles[hexKey(unit.col, unit.row)];
+  const startNeedsRoad = Boolean(startTile && !startTile.hasRoad && !startTile.cityId);
+  const startIdx = startNeedsRoad ? 0 : 1;
+
+  const sup = getRoadSupervisionParams(state, unit.factionId, generalId);
+  const supLabel = sup.general ? `（督造：${sup.general.name}）` : '（無督造武將，穩步鋪設）';
+  const faction = state.factions[unit.factionId];
+
+  const plannedState: GameState = {
+    ...state,
+    units: {
+      ...state.units,
+      [unit.id]: {
+        ...unit,
+        roadPlan: {
+          path: expanded.path,
+          nextIndex: startIdx,
+          generalId: sup.general?.id,
+        },
+      },
+    },
+    logs: appendLog(
+      state.logs,
+      createLog(
+        state.year,
+        state.season,
+        `${faction?.name ?? '我軍'}下達「${unit.name}」街道鋪設工程${supLabel}：共需新鋪 ${expanded.newRoadCount} 格，預估總費 金${expanded.goldCost} / 糧${expanded.foodCost}（約 ${expanded.estimatedTurns} 季）。`,
+        'milestone'
+      )
+    ),
+  };
+
+  return {
+    ok: true,
+    state: advanceSingleWorkerRoadPlan(plannedState, unit.id),
+  };
+}
+
+export function cancelRoadBuildPlan(state: GameState, unitId: string): ActionResult {
+  const unit = state.units[unitId];
+  if (!unit) return { state, ok: false, error: '找不到指定部隊。' };
+  if (unit.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '無法指揮其他勢力的部隊。' };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      units: {
+        ...state.units,
+        [unit.id]: {
+          ...unit,
+          roadPlan: null,
+        },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(state.year, state.season, `已中止「${unit.name}」的自動鋪路工程。`, 'info')
+      ),
+    },
+  };
 }
 
 // --- Personnel & Domestic Commands (人事指令) ---

@@ -24,16 +24,27 @@ import type {
   Unit,
 } from '../types/game';
 import {
+  findRoadBuildPath,
   getNeighbors,
   getReachableHexes,
+  hexDistance,
   hexKey,
   reconstructPath,
 } from '../utils/hex';
+
+export interface RoadPlanDraftOverlay {
+  unitId: string;
+  waypoints: Array<{ col: number; row: number }>;
+  previewPath: Array<{ col: number; row: number }>;
+  newRoadCount: number;
+}
 
 interface ThreeMapCanvasProps {
   state: GameState;
   effects: MapFloatingEffect[];
   focusTarget: { col: number; row: number; nonce: number } | null;
+  roadPlanDraft?: RoadPlanDraftOverlay | null;
+  onAddRoadWaypoint?: (col: number, row: number) => void;
   onSelectHex: (col: number, row: number) => void;
   onClearSelection?: () => void;
   onMoveUnit: (unitId: string, col: number, row: number) => void;
@@ -1516,6 +1527,8 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   state,
   effects,
   focusTarget,
+  roadPlanDraft,
+  onAddRoadWaypoint,
   onSelectHex,
   onClearSelection,
   onMoveUnit,
@@ -1547,6 +1560,10 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   onClearSelectionRef.current = onClearSelection;
   const onMoveUnitRef = useRef(onMoveUnit);
   onMoveUnitRef.current = onMoveUnit;
+  const roadPlanDraftRef = useRef(roadPlanDraft ?? null);
+  roadPlanDraftRef.current = roadPlanDraft ?? null;
+  const onAddRoadWaypointRef = useRef(onAddRoadWaypoint);
+  onAddRoadWaypointRef.current = onAddRoadWaypoint;
   const reliefScaleRef = useRef(MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale);
   reliefScaleRef.current = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
 
@@ -1579,6 +1596,8 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     routesGroup: THREE.Group;
     commandGridGroup: THREE.Group;
     pathPreviewGroup: THREE.Group;
+    roadPlanGroup: THREE.Group;
+    roadHoverGroup: THREE.Group;
     selectionRing: THREE.Mesh;
     sampler: ReturnType<typeof createBakedHeightSampler>;
     maxTexSize: number;
@@ -1804,11 +1823,15 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     const routesGroup = new THREE.Group();
     const commandGridGroup = new THREE.Group();
     const pathPreviewGroup = new THREE.Group();
+    const roadPlanGroup = new THREE.Group();
+    const roadHoverGroup = new THREE.Group();
     scene.add(
       forestsGroup,
       improvementsGroup,
       routesGroup,
       commandGridGroup,
+      roadPlanGroup,
+      roadHoverGroup,
       pathPreviewGroup,
       citiesGroup,
       unitsGroup,
@@ -1901,6 +1924,8 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       routesGroup,
       commandGridGroup,
       pathPreviewGroup,
+      roadPlanGroup,
+      roadHoverGroup,
       selectionRing,
       sampler: heightSampler,
       maxTexSize,
@@ -1931,9 +1956,70 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       return { wx: hits[0].point.x, wz: hits[0].point.z };
     };
 
+    const rebuildRoadHoverPreview = (targetHex: { col: number; row: number } | null) => {
+      disposeObject3D(roadHoverGroup);
+      roadHoverGroup.clear();
+      const draft = roadPlanDraftRef.current;
+      if (!draft || !targetHex) return;
+      const curState = stateRef.current;
+      const unit = curState.units[draft.unitId];
+      if (!unit) return;
+      const anchor =
+        draft.waypoints.length > 0
+          ? draft.waypoints[draft.waypoints.length - 1]
+          : { col: unit.col, row: unit.row };
+      if (anchor.col === targetHex.col && anchor.row === targetHex.row) return;
+
+      const tTile = curState.tiles[hexKey(targetHex.col, targetHex.row)];
+      const blocked =
+        !tTile ||
+        tTile.terrain === 'ocean' ||
+        tTile.terrain === 'mountain' ||
+        (tTile.ownerFactionId !== null && tTile.ownerFactionId !== unit.factionId);
+
+      const rs = reliefScaleRef.current;
+      let seg: Array<{ col: number; row: number }> = [];
+      if (!blocked && hexDistance(anchor, targetHex) <= 22) {
+        seg = findRoadBuildPath(curState, anchor, targetHex, unit.factionId);
+      }
+
+      const pts =
+        seg.length >= 2
+          ? seg.map((p) => {
+              const w = hexToWorld(p.col, p.row, curState.mapCols, curState.mapRows);
+              const y = Math.max(WATER_Y + 0.28, heightSampler.sampleWorldY(w.wx, w.wz, rs) + 0.44);
+              return new THREE.Vector3(w.wx, y, w.wz);
+            })
+          : [anchor, targetHex].map((p) => {
+              const w = hexToWorld(p.col, p.row, curState.mapCols, curState.mapRows);
+              const y = Math.max(WATER_Y + 0.35, heightSampler.sampleWorldY(w.wx, w.wz, rs) + 0.65);
+              return new THREE.Vector3(w.wx, y, w.wz);
+            });
+
+      const lineColor = blocked || seg.length === 0 && hexDistance(anchor, targetHex) <= 22 ? '#ff6f61' : '#fff08a';
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      const lineMat = new THREE.LineBasicMaterial({
+        color: lineColor,
+        transparent: true,
+        opacity: 0.88,
+      });
+      const line = new THREE.Line(lineGeo, lineMat);
+      line.renderOrder = 18;
+      roadHoverGroup.add(line);
+
+      const tip = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 10, 10),
+        new THREE.MeshBasicMaterial({ color: lineColor, transparent: true, opacity: 0.9 })
+      );
+      tip.position.copy(pts[pts.length - 1]);
+      tip.renderOrder = 19;
+      roadHoverGroup.add(tip);
+    };
+
     const rebuildPathPreview = (targetKey: string | null) => {
       disposeObject3D(pathPreviewGroup);
       pathPreviewGroup.clear();
+      if (roadPlanDraftRef.current) return;
       if (!targetKey || !reachableRef.current.has(targetKey)) return;
       const curState = stateRef.current;
       const path = reconstructPath(reachableRef.current, targetKey);
@@ -2003,6 +2089,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           if (hoverHexRef.current !== null) {
             hoverHexRef.current = null;
             rebuildPathPreview(null);
+            rebuildRoadHoverPreview(null);
           }
           return;
         }
@@ -2014,7 +2101,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         }
         if (hoverHexRef.current !== key) {
           hoverHexRef.current = key;
-          rebuildPathPreview(key);
+          if (roadPlanDraftRef.current) {
+            rebuildPathPreview(null);
+            rebuildRoadHoverPreview(hx);
+          } else {
+            rebuildRoadHoverPreview(null);
+            rebuildPathPreview(key);
+          }
         }
       }
     };
@@ -2034,6 +2127,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const curState = stateRef.current;
       const tile = curState.tiles[key];
       if (!tile) return;
+
+      if (roadPlanDraftRef.current) {
+        if (tile.terrain !== 'ocean') {
+          onAddRoadWaypointRef.current?.(hx.col, hx.row);
+        }
+        return;
+      }
 
       if (tile.terrain === 'ocean' && !tile.cityId) {
         onClearSelectionRef.current?.();
@@ -2531,7 +2631,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     disposeObject3D(api.pathPreviewGroup);
     api.pathPreviewGroup.clear();
 
-    if (!selectedUnit || reachable.size <= 1) return;
+    if (roadPlanDraft || !selectedUnit || reachable.size <= 1) return;
 
     const hexRadiusX = (WORLD_W / state.mapCols) * 0.55;
     const hexRadiusZ = (WORLD_D / state.mapRows) * 0.62;
@@ -2594,7 +2694,167 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       lines.renderOrder = 12;
       api.commandGridGroup.add(lines);
     }
-  }, [selectedUnit, reachable, state.mapCols, state.mapRows, state.mapStyle]);
+  }, [selectedUnit, reachable, roadPlanDraft, state.mapCols, state.mapRows, state.mapStyle]);
+
+  // Render glowing golden road planning draft & active ongoing multi-turn road construction plans
+  useEffect(() => {
+    const api = threeRef.current;
+    if (!api) return;
+    const rs = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
+    disposeObject3D(api.roadPlanGroup);
+    api.roadPlanGroup.clear();
+    if (!roadPlanDraft) {
+      disposeObject3D(api.roadHoverGroup);
+      api.roadHoverGroup.clear();
+    }
+
+    const hexRadiusX = (WORLD_W / state.mapCols) * 0.52;
+    const hexRadiusZ = (WORLD_D / state.mapRows) * 0.58;
+    const hexShape = new THREE.Shape();
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI / 180) * (60 * i - 30);
+      const px = Math.cos(ang) * hexRadiusX;
+      const pz = Math.sin(ang) * hexRadiusZ;
+      if (i === 0) hexShape.moveTo(px, -pz);
+      else hexShape.lineTo(px, -pz);
+    }
+    hexShape.closePath();
+    const padGeo = new THREE.ShapeGeometry(hexShape);
+    padGeo.rotateX(-Math.PI / 2);
+
+    const newPadMat = new THREE.MeshBasicMaterial({
+      color: '#ffd83b',
+      transparent: true,
+      opacity: 0.58,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const existingPadMat = new THREE.MeshBasicMaterial({
+      color: '#ffe994',
+      transparent: true,
+      opacity: 0.3,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const activePadMat = new THREE.MeshBasicMaterial({
+      color: '#f5b041',
+      transparent: true,
+      opacity: 0.44,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+
+    // 1. Ongoing active unit road plans (visible even outside planning mode)
+    for (const unit of Object.values(state.units)) {
+      if (unit.type !== 'worker' || !unit.roadPlan || unit.roadPlan.path.length === 0) continue;
+      if (roadPlanDraft && roadPlanDraft.unitId === unit.id) continue;
+      const rem = unit.roadPlan.path.slice(unit.roadPlan.nextIndex);
+      if (rem.length === 0) continue;
+
+      const pts: THREE.Vector3[] = [];
+      const curW = hexToWorld(unit.col, unit.row, state.mapCols, state.mapRows);
+      pts.push(new THREE.Vector3(curW.wx, Math.max(WATER_Y + 0.24, api.sampler.sampleWorldY(curW.wx, curW.wz, rs) + 0.38), curW.wz));
+
+      for (const p of rem) {
+        const w = hexToWorld(p.col, p.row, state.mapCols, state.mapRows);
+        const wy = Math.max(WATER_Y + 0.22, api.sampler.sampleWorldY(w.wx, w.wz, rs) + 0.3);
+        const tile = state.tiles[hexKey(p.col, p.row)];
+        if (tile && !tile.hasRoad && !tile.cityId) {
+          const pad = new THREE.Mesh(padGeo, activePadMat);
+          pad.position.set(w.wx, wy, w.wz);
+          pad.scale.setScalar(0.82);
+          pad.renderOrder = 12;
+          api.roadPlanGroup.add(pad);
+        }
+        pts.push(new THREE.Vector3(w.wx, wy + 0.08, w.wz));
+      }
+
+      if (pts.length >= 2) {
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const tubeGeo = new THREE.TubeGeometry(curve, Math.max(8, pts.length * 2), 0.14, 5, false);
+        const tubeMat = new THREE.MeshBasicMaterial({
+          color: '#ffbf3f',
+          transparent: true,
+          opacity: 0.72,
+        });
+        const tube = new THREE.Mesh(tubeGeo, tubeMat);
+        tube.renderOrder = 13;
+        api.roadPlanGroup.add(tube);
+      }
+
+      const endPt = rem[rem.length - 1];
+      const ew = hexToWorld(endPt.col, endPt.row, state.mapCols, state.mapRows);
+      const ey = Math.max(WATER_Y + 0.24, api.sampler.sampleWorldY(ew.wx, ew.wz, rs) + 1.55);
+      const badge = createTextSprite('工終', {
+        bg: 'rgba(130, 82, 12, 0.92)',
+        border: '#ffd84d',
+        color: '#fff8de',
+        fontSize: 22,
+        scale: 0.56,
+      });
+      badge.position.set(ew.wx, ey, ew.wz);
+      api.roadPlanGroup.add(badge);
+    }
+
+    // 2. Interactive draft preview path (bright glowing Tendou-style yellow road ribbon + waypoint pins)
+    if (roadPlanDraft) {
+      const worker = state.units[roadPlanDraft.unitId];
+      if (worker) {
+        const preview = roadPlanDraft.previewPath;
+        if (preview.length > 0) {
+          const pts: THREE.Vector3[] = [];
+          const seen = new Set<string>();
+          for (const p of preview) {
+            const k = hexKey(p.col, p.row);
+            const w = hexToWorld(p.col, p.row, state.mapCols, state.mapRows);
+            const wy = Math.max(WATER_Y + 0.22, api.sampler.sampleWorldY(w.wx, w.wz, rs) + 0.34);
+            if (!seen.has(k)) {
+              seen.add(k);
+              const tile = state.tiles[k];
+              const needsRoad = Boolean(tile && !tile.hasRoad && !tile.cityId);
+              const pad = new THREE.Mesh(padGeo, needsRoad ? newPadMat : existingPadMat);
+              pad.position.set(w.wx, wy, w.wz);
+              pad.renderOrder = 14;
+              api.roadPlanGroup.add(pad);
+            }
+            pts.push(new THREE.Vector3(w.wx, wy + 0.14, w.wz));
+          }
+
+          if (pts.length >= 2) {
+            const curve = new THREE.CatmullRomCurve3(pts);
+            const tubeGeo = new THREE.TubeGeometry(curve, Math.max(12, pts.length * 3), 0.28, 6, false);
+            const tubeMat = new THREE.MeshBasicMaterial({
+              color: '#fff06a',
+              transparent: true,
+              opacity: 0.94,
+            });
+            const tube = new THREE.Mesh(tubeGeo, tubeMat);
+            tube.renderOrder = 15;
+            api.roadPlanGroup.add(tube);
+          }
+        }
+
+        // Waypoint markers: 起, 1, 2, ..., 終
+        const allMarks = [{ col: worker.col, row: worker.row }, ...roadPlanDraft.waypoints];
+        allMarks.forEach((wp, idx) => {
+          const isStart = idx === 0;
+          const isEnd = idx === allMarks.length - 1 && allMarks.length > 1;
+          const label = isStart ? '起' : isEnd ? '終' : String(idx);
+          const w = hexToWorld(wp.col, wp.row, state.mapCols, state.mapRows);
+          const wy = Math.max(WATER_Y + 0.24, api.sampler.sampleWorldY(w.wx, w.wz, rs) + 1.9);
+          const pin = createTextSprite(label, {
+            bg: isStart ? '#2471a3' : isEnd ? '#c0392b' : '#b9770e',
+            border: '#fff2a6',
+            color: '#fffdf0',
+            fontSize: 26,
+            scale: 0.65,
+          });
+          pin.position.set(w.wx, wy, w.wz);
+          api.roadPlanGroup.add(pin);
+        });
+      }
+    }
+  }, [roadPlanDraft, state.units, state.tiles, state.mapCols, state.mapRows, state.mapStyle]);
 
   // Update Selection Ring position
   useEffect(() => {
@@ -2702,7 +2962,12 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
               : ''}
           </span>
           {hoverSpec && <span style={{ color: hoverSpec.color }}>特產：{hoverSpec.name}</span>}
-          {selectedUnit && reachable.has(hexKey(hoverInfo.col, hoverInfo.row)) && (
+          {roadPlanDraft && (
+            <span style={{ color: '#ffe866' }}>
+              左鍵點擊加入街道途徑／終點
+            </span>
+          )}
+          {!roadPlanDraft && selectedUnit && reachable.has(hexKey(hoverInfo.col, hoverInfo.row)) && (
             <span style={{ color: '#82f0b8' }}>
               左鍵點擊移動至此（消耗 AP {reachable.get(hexKey(hoverInfo.col, hoverInfo.row))?.cost}）
             </span>
@@ -2794,7 +3059,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         </div>
       </div>
 
-      {selectedUnit && (
+      {roadPlanDraft ? (
+        <div className="command-mode-banner road-plan-banner">
+          <span>
+            街道規劃模式：左鍵依序點選途徑與終點（已選 <strong>{roadPlanDraft.waypoints.length}</strong> 個路徑點，需新鋪 <strong>{roadPlanDraft.newRoadCount}</strong> 格）· 右鍵可旋轉視角 · ESC 取消
+          </span>
+        </div>
+      ) : selectedUnit && (
         <div className="command-mode-banner">
           <span>
             正在指揮：<strong>{selectedUnit.name}</strong>（AP {selectedUnit.ap}/{selectedUnit.maxAp}）

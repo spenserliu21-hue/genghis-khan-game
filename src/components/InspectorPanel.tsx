@@ -5,6 +5,7 @@ import {
   Hammer,
   MapPin,
   Pickaxe,
+  Route,
   Shield,
   Sparkles,
   Trash2,
@@ -42,6 +43,7 @@ import {
   RELIEF_GOLD_COST,
   REWARD_GOLD_COST,
   WANDERING_RECRUIT_COST,
+  type RoadPlanPreview,
 } from '../engine/gameEngine';
 import type {
   BuildActionType,
@@ -80,6 +82,19 @@ interface InspectorPanelProps {
   onAppointGovernor?: (cityId: string, generalId: string | null) => void;
   onReliefCity?: (cityId: string) => void;
   onLevyCityEmergency?: (cityId: string, resource: 'gold' | 'food') => void;
+  roadPlanDraft?: {
+    unitId: string;
+    waypoints: Array<{ col: number; row: number }>;
+    generalId: string;
+  } | null;
+  roadPlanPreview?: RoadPlanPreview | null;
+  onStartRoadPlan?: (unitId: string) => void;
+  onUndoRoadWaypoint?: () => void;
+  onResetRoadWaypoints?: () => void;
+  onChangeRoadPlanGeneral?: (generalId: string) => void;
+  onConfirmRoadPlan?: () => void;
+  onCancelRoadPlanDraft?: () => void;
+  onAbortActiveRoadPlan?: (unitId: string) => void;
 }
 
 const BASE_BUILD_ACTIONS: BuildActionType[] = [
@@ -122,6 +137,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onAppointGovernor,
   onReliefCity,
   onLevyCityEmergency,
+  roadPlanDraft,
+  roadPlanPreview,
+  onStartRoadPlan,
+  onUndoRoadWaypoint,
+  onResetRoadWaypoints,
+  onChangeRoadPlanGeneral,
+  onConfirmRoadPlan,
+  onCancelRoadPlanDraft,
+  onAbortActiveRoadPlan,
 }) => {
   const [cityTab, setCityTab] = useState<'domestic' | 'personnel' | 'recruit' | 'trade'>('domestic');
   const [genSort, setGenSort] = useState<'loyalty' | 'leadership' | 'combat' | 'intellect' | 'politics'>('loyalty');
@@ -257,8 +281,169 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               )}
             </div>
 
-            {activeUnit.type === 'worker' && (
+            {activeUnit.type === 'worker' && (() => {
+              const isPlanningThis = roadPlanDraft?.unitId === activeUnit.id;
+              const activePlan = activeUnit.roadPlan;
+              const remainingCount = activePlan
+                ? activePlan.path
+                    .slice(activePlan.nextIndex)
+                    .filter((p) => {
+                      const t = state.tiles[`${p.col},${p.row}`];
+                      return t && !t.hasRoad && !t.cityId;
+                    }).length
+                : 0;
+              const activeSupGen = activePlan?.generalId
+                ? state.generals[activePlan.generalId]
+                : null;
+              const myActiveGenerals = Object.values(state.generals)
+                .filter((g) => g.factionId === state.playerFactionId && g.status === 'active')
+                .sort((a, b) => {
+                  const aP = a.traits.includes('開拓') ? 1 : 0;
+                  const bP = b.traits.includes('開拓') ? 1 : 0;
+                  return bP - aP || (b.leadership + b.politics) - (a.leadership + a.politics);
+                });
+
+              return (
               <>
+                {activePlan && !isPlanningThis && (
+                  <div className="road-plan-active-box">
+                    <div>
+                      <div style={{ fontWeight: 700, color: '#ffd86b' }}>
+                        自動鋪路工程進行中
+                      </div>
+                      <div>
+                        剩餘 <strong>{remainingCount}</strong> 格待鋪設
+                        {activeSupGen ? ` · 督造：${activeSupGen.name}` : ' · 無督造武將'}
+                      </div>
+                    </div>
+                    {onAbortActiveRoadPlan && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-xs"
+                        onClick={() => onAbortActiveRoadPlan(activeUnit.id)}
+                      >
+                        中止工程
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!isPlanningThis ? (
+                  onStartRoadPlan && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      style={{ width: '100%' }}
+                      onClick={() => onStartRoadPlan(activeUnit.id)}
+                    >
+                      <Route size={14} />
+                      規劃鋪設街道（連續自動鋪路）
+                    </button>
+                  )
+                ) : (
+                  <div className="road-plan-box">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 12.5, color: '#ffe375' }}>
+                        <Route size={13} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                        街道連續鋪設規劃（天道式）
+                      </strong>
+                    </div>
+                    <div style={{ fontSize: 11, color: '#e8d7b5', lineHeight: 1.45 }}>
+                      依序點擊地圖加入途徑點（可自由轉彎），最後一點為終點。確認後將跨季自動鋪路。
+                    </div>
+
+                    <label style={{ fontSize: 11, color: '#d8c298', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      <span>督造武將（可選，統＋政≥150 加速，「開拓」再省 15% 費用）</span>
+                      <select
+                        className="input-field"
+                        value={roadPlanDraft?.generalId ?? ''}
+                        onChange={(e) => onChangeRoadPlanGeneral?.(e.target.value)}
+                      >
+                        <option value="">（不指派武將，照常緩慢鋪設）</option>
+                        {myActiveGenerals.map((g) => {
+                          const hasPioneer = g.traits.includes('開拓');
+                          const isFast = hasPioneer || g.leadership + g.politics >= 150;
+                          return (
+                            <option key={g.id} value={g.id}>
+                              {g.name}（統{g.leadership}/政{g.politics}）
+                              {hasPioneer ? ' [開拓·省15%+速]' : isFast ? ' [加速]' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+
+                    <div className="kv-grid">
+                      <div className="kv-item">
+                        <span>路徑點 / 新鋪格</span>
+                        <strong>
+                          {roadPlanDraft?.waypoints.length ?? 0} 點 / {roadPlanPreview?.newRoadCount ?? 0} 格
+                        </strong>
+                      </div>
+                      <div className="kv-item">
+                        <span>預估工期</span>
+                        <strong>
+                          {roadPlanPreview?.valid && roadPlanPreview.newRoadCount > 0
+                            ? `約 ${roadPlanPreview.estimatedTurns} 季`
+                            : '—'}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {roadPlanPreview?.valid && roadPlanPreview.newRoadCount > 0 ? (
+                      <div style={{ fontSize: 11.5, color: '#ffe89c' }}>
+                        預估總費：金 <strong>{roadPlanPreview.goldCost}</strong>（{roadPlanPreview.goldPerHex}/格） · 糧 <strong>{roadPlanPreview.foodCost}</strong>（{roadPlanPreview.foodPerHex}/格）
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 11, color: '#f5a599' }}>
+                        {roadPlanDraft && roadPlanDraft.waypoints.length === 0
+                          ? '請直接左鍵點擊 3D 地圖選擇第一個途徑點或終點。'
+                          : roadPlanPreview?.error ?? '所選路徑皆已鋪有街道，無需重複鋪設。'}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ flex: 1 }}
+                        disabled={!roadPlanDraft || roadPlanDraft.waypoints.length === 0}
+                        onClick={() => onUndoRoadWaypoint?.()}
+                      >
+                        撤銷一點
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ flex: 1 }}
+                        disabled={!roadPlanDraft || roadPlanDraft.waypoints.length === 0}
+                        onClick={() => onResetRoadWaypoints?.()}
+                      >
+                        重設起點
+                      </button>
+                    </div>
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ flex: 1.5 }}
+                        disabled={!roadPlanPreview?.valid || (roadPlanPreview?.newRoadCount ?? 0) === 0}
+                        onClick={() => onConfirmRoadPlan?.()}
+                      >
+                        決定・開始自動鋪設
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ flex: 0.9 }}
+                        onClick={() => onCancelRoadPlanDraft?.()}
+                      >
+                        取消規劃
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="sub-tabs">
                   <button
                     type="button"
@@ -344,7 +529,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </div>
                 )}
               </>
-            )}
+              );
+            })()}
           </>
         )}
       </div>

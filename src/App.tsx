@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Scroll } from 'lucide-react';
 import { CheatConsoleModal } from './components/CheatConsoleModal';
 import { ChronicleLog } from './components/ChronicleLog';
@@ -18,14 +18,17 @@ import {
   applyCheatAction,
   appointAdvisor,
   appointGovernor,
+  assignRoadBuildPlan,
   bestowTreasureToGeneral,
   buildImprovement,
   cancelCaravan,
+  cancelRoadBuildPlan,
   createInitialGameState,
   discoverNewGeneral,
   dismissGeneral,
   dispatchCaravan,
   endTurn,
+  expandRoadWaypoints,
   investCity,
   levyCityEmergency,
   moveUnit,
@@ -72,6 +75,11 @@ export const App: React.FC = () => {
   const [talentModalCityId, setTalentModalCityId] = useState<string | null>(null);
   const [showCheatModal, setShowCheatModal] = useState(false);
   const [drawerMode, setDrawerMode] = useState<DrawerMode | null>(null);
+  const [roadPlanDraft, setRoadPlanDraft] = useState<{
+    unitId: string;
+    waypoints: Array<{ col: number; row: number }>;
+    generalId: string;
+  } | null>(null);
   const secretClickRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [effects, setEffects] = useState<MapFloatingEffect[]>([]);
@@ -348,6 +356,7 @@ export const App: React.FC = () => {
 
   const handleLoadState = (loaded: GameState) => {
     playSfx('click', soundEnabled);
+    setRoadPlanDraft(null);
     setGameState(loaded);
     const cap = Object.values(loaded.cities).find((c) => c.factionId === loaded.playerFactionId);
     if (cap) {
@@ -357,6 +366,7 @@ export const App: React.FC = () => {
   };
 
   const handleSelectHex = (col: number, row: number) => {
+    setRoadPlanDraft((cur) => (cur ? null : cur));
     setGameState((prev) => {
       if (!prev) return prev;
       const key = hexKey(col, row);
@@ -373,13 +383,107 @@ export const App: React.FC = () => {
   };
 
   const handleClearSelection = useCallback(() => {
-    setDrawerMode(null);
-    setGameState((prev) =>
-      prev && (prev.selectedHexKey !== null || prev.selectedUnitId !== null)
-        ? { ...prev, selectedHexKey: null, selectedUnitId: null }
-        : prev
-    );
+    setRoadPlanDraft((cur) => {
+      if (cur) return null;
+      setDrawerMode(null);
+      setGameState((prev) =>
+        prev && (prev.selectedHexKey !== null || prev.selectedUnitId !== null)
+          ? { ...prev, selectedHexKey: null, selectedUnitId: null }
+          : prev
+      );
+      return null;
+    });
   }, []);
+
+  const roadPlanPreview = useMemo(() => {
+    if (!gameState || !roadPlanDraft) return null;
+    const worker = gameState.units[roadPlanDraft.unitId];
+    if (!worker || worker.type !== 'worker') return null;
+    const fullWaypoints = [{ col: worker.col, row: worker.row }, ...roadPlanDraft.waypoints];
+    return expandRoadWaypoints(
+      gameState,
+      worker.factionId,
+      fullWaypoints,
+      roadPlanDraft.generalId || undefined
+    );
+  }, [gameState, roadPlanDraft]);
+
+  const handleStartRoadPlan = useCallback((unitId: string) => {
+    playSfx('click', soundEnabled);
+    setRoadPlanDraft({ unitId, waypoints: [], generalId: '' });
+    setGameState((prev) => (prev ? { ...prev, selectedUnitId: unitId } : prev));
+  }, [soundEnabled]);
+
+  const handleAddRoadWaypoint = useCallback((col: number, row: number) => {
+    if (!gameState || !roadPlanDraft) return;
+    const worker = gameState.units[roadPlanDraft.unitId];
+    if (!worker) return;
+    const last =
+      roadPlanDraft.waypoints.length > 0
+        ? roadPlanDraft.waypoints[roadPlanDraft.waypoints.length - 1]
+        : { col: worker.col, row: worker.row };
+    if (last.col === col && last.row === row) return;
+
+    const tile = gameState.tiles[hexKey(col, row)];
+    if (!tile || tile.terrain === 'ocean' || tile.terrain === 'mountain') {
+      notify('街道無法鋪設於海洋或高山上。', 'error');
+      return;
+    }
+    if (tile.ownerFactionId && tile.ownerFactionId !== worker.factionId) {
+      notify('無法將街道規劃進入他國領土。', 'error');
+      return;
+    }
+    const check = expandRoadWaypoints(
+      gameState,
+      worker.factionId,
+      [{ col: worker.col, row: worker.row }, ...roadPlanDraft.waypoints, { col, row }],
+      roadPlanDraft.generalId || undefined
+    );
+    if (!check.valid) {
+      notify(check.error ?? '無法連線至此地格。', 'error');
+      return;
+    }
+    playSfx('click', soundEnabled);
+    setRoadPlanDraft((cur) =>
+      cur ? { ...cur, waypoints: [...cur.waypoints, { col, row }] } : cur
+    );
+  }, [gameState, roadPlanDraft, notify, soundEnabled]);
+
+  const handleConfirmRoadPlan = useCallback(() => {
+    if (!roadPlanDraft) return;
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = assignRoadBuildPlan(
+        prev,
+        roadPlanDraft.unitId,
+        roadPlanDraft.waypoints,
+        roadPlanDraft.generalId || undefined
+      );
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+        return res.state;
+      }
+      playSfx('build', soundEnabled);
+      const u = res.state.units[roadPlanDraft.unitId];
+      if (u) pushMapEffect(u.col, u.row, '自動鋪路啟動', '#ffe366');
+      notify('已啟動連續自動鋪路工程，工作隊將於每季自動施工！', 'info');
+      setRoadPlanDraft(null);
+      return res.state;
+    });
+  }, [roadPlanDraft, notify, soundEnabled, pushMapEffect]);
+
+  const handleAbortActiveRoadPlan = useCallback((unitId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = cancelRoadBuildPlan(prev, unitId);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else {
+        playSfx('demolish', soundEnabled);
+        notify('已中止自動鋪路工程。', 'info');
+      }
+      return res.state;
+    });
+  }, [notify, soundEnabled]);
 
   const handleMoveUnit = (unitId: string, col: number, row: number) => {
     setGameState((prev) => {
@@ -563,6 +667,7 @@ export const App: React.FC = () => {
             onOpenHelp={() => setShowHelpModal(true)}
             onReturnTitle={() => {
               setDrawerMode(null);
+              setRoadPlanDraft(null);
               setShowCheatModal(false);
               setGameState(null);
             }}
@@ -576,6 +681,17 @@ export const App: React.FC = () => {
                 state={gameState}
                 effects={effects}
                 focusTarget={focusTarget}
+                roadPlanDraft={
+                  roadPlanDraft && roadPlanPreview
+                    ? {
+                        unitId: roadPlanDraft.unitId,
+                        waypoints: roadPlanDraft.waypoints,
+                        previewPath: roadPlanPreview.path,
+                        newRoadCount: roadPlanPreview.newRoadCount,
+                      }
+                    : null
+                }
+                onAddRoadWaypoint={handleAddRoadWaypoint}
                 onSelectHex={handleSelectHex}
                 onClearSelection={handleClearSelection}
                 onMoveUnit={handleMoveUnit}
@@ -588,9 +704,10 @@ export const App: React.FC = () => {
                   mode={drawerMode}
                   onChangeMode={setDrawerMode}
                   onClose={handleClearSelection}
-                  onSelectUnit={(unitId) =>
-                    setGameState((prev) => (prev ? { ...prev, selectedUnitId: unitId } : prev))
-                  }
+                  onSelectUnit={(unitId) => {
+                    setRoadPlanDraft((cur) => (cur && cur.unitId !== unitId ? null : cur));
+                    setGameState((prev) => (prev ? { ...prev, selectedUnitId: unitId } : prev));
+                  }}
                   onFocusHex={(col, row) => {
                     handleSelectHex(col, row);
                     focusHex(col, row);
@@ -610,6 +727,23 @@ export const App: React.FC = () => {
                   onAppointGovernor={handleAppointGovernor}
                   onReliefCity={handleReliefCity}
                   onLevyCityEmergency={handleLevyCityEmergency}
+                  roadPlanDraft={roadPlanDraft}
+                  roadPlanPreview={roadPlanPreview}
+                  onStartRoadPlan={handleStartRoadPlan}
+                  onUndoRoadWaypoint={() =>
+                    setRoadPlanDraft((cur) =>
+                      cur ? { ...cur, waypoints: cur.waypoints.slice(0, -1) } : cur
+                    )
+                  }
+                  onResetRoadWaypoints={() =>
+                    setRoadPlanDraft((cur) => (cur ? { ...cur, waypoints: [] } : cur))
+                  }
+                  onChangeRoadPlanGeneral={(generalId) =>
+                    setRoadPlanDraft((cur) => (cur ? { ...cur, generalId } : cur))
+                  }
+                  onConfirmRoadPlan={handleConfirmRoadPlan}
+                  onCancelRoadPlanDraft={() => setRoadPlanDraft(null)}
+                  onAbortActiveRoadPlan={handleAbortActiveRoadPlan}
                 />
               )}
 
