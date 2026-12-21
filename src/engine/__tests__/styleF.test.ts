@@ -21,6 +21,30 @@ const styleFFiles = import.meta.glob('/public/assets/improvements/f/*.webp', {
   import: 'default',
 });
 
+// 按文化分版 104 張圖（13 文化 × 8 種設施）；去背 alpha 由
+// scripts/deback-style-f-culture.py 逐張印出驗收（角落 0、中央 255）。
+const styleFCultureFiles = import.meta.glob('/public/assets/improvements/f/*/*.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
+const CULTURE_IDS = [
+  'mongol',
+  'north_chinese',
+  'south_chinese',
+  'islamic',
+  'west_european',
+  'east_european',
+  'byzantine',
+  'egyptian',
+  'indian',
+  'japanese',
+  'southeast',
+  'north_european',
+  'korean',
+] as const;
+
 const SINGLE_TYPES = [
   'pasture',
   'village',
@@ -152,5 +176,53 @@ describe('風格 F · 單棟建築繪畫地形（第 6 種大地圖風格）', (
     expect(getImprovementBoardTextureKey('pasture', '#c98a2c', 'scene', 'mongol')).toBe(
       'pasture|#c98a2c',
     );
+  });
+});
+
+describe('風格 F · 按文化分版（13 文化 × 8 種設施＝104 張）', () => {
+  it('has all 104 culture-specific images on disk (13 cultures × 8 types)', () => {
+    const keys = Object.keys(styleFCultureFiles);
+    expect(keys).toHaveLength(104);
+    for (const culture of CULTURE_IDS) {
+      for (const type of SINGLE_TYPES) {
+        expect(
+          keys.some((k) => k.endsWith(`/improvements/f/${culture}/${type}.webp`)),
+          `${culture}/${type} 缺少文化專屬圖`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('has no farm image in any culture directory (farm is shared only)', () => {
+    const keys = Object.keys(styleFCultureFiles);
+    expect(keys.some((k) => k.endsWith('/farm.webp'))).toBe(false);
+    expect(keys.some((k) => k.includes('/f/farm/'))).toBe(false);
+  });
+
+  it('resolves the per-culture path for every culture; generic stays the fallback', () => {
+    for (const culture of CULTURE_IDS) {
+      expect(getImprovementArtCulturePath('market', culture)).toBe(
+        `/assets/improvements/f/${culture}/market.webp`,
+      );
+      expect(getImprovementArtPath('market', 'single', culture)).toBe(
+        `/assets/improvements/f/${culture}/market.webp`,
+      );
+      // 農田在任何文化下都走共用麥田圖。
+      expect(getImprovementArtPath('farm', 'single', culture)).toBe(
+        '/assets/improvements/farm.webp',
+      );
+    }
+    // 沒有文化 id 時用通用版單棟圖（載入器退回的目標）。
+    expect(getImprovementArtPath('market', 'single')).toBe(
+      '/assets/improvements/f/market.webp',
+    );
+  });
+
+  it('keeps the generic single-building images as the fallback set', () => {
+    const keys = Object.keys(styleFFiles);
+    expect(keys).toHaveLength(8);
+    for (const type of SINGLE_TYPES) {
+      expect(keys.some((k) => k.endsWith(`/improvements/f/${type}.webp`))).toBe(true);
+    }
   });
 });
