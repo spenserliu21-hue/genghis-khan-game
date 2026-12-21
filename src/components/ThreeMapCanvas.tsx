@@ -21,10 +21,12 @@ import {
   removeImprovementArtListener,
 } from '../utils/improvementArt';
 import {
+  IMPROVEMENT_BOARD_BASE_SIZE,
   buildImprovementBoardCanvas,
   getImprovementBoardCenterY,
   getImprovementBoardSize,
   getImprovementBoardTextureKey,
+  getImprovementGroundY,
   isImprovementSelected,
 } from '../utils/improvementBoard';
 import type { ImprovementArtType } from '../utils/improvementBoard';
@@ -34,10 +36,12 @@ import {
   CITY_WALL_HEIGHT,
   CITY_WALL_RADIUS,
   buildCityBoardCanvas,
+  buildSelectionRingCanvas,
   getCityBoardCenterY,
   getCityBoardSize,
   getCityBoardTextureKey,
   getCityLabelY,
+  getSelectionRingSize,
   isCitySelected,
   shouldShowCityBoard,
 } from '../utils/cityBoard';
@@ -738,6 +742,21 @@ function getImprovementBoardTexture(
   return texture;
 }
 
+// 選取環紋理快取：顏色為鍵；環是獨立 Sprite，只在點選立牌時掛上，
+// 圖片紋理本身永遠無邊框（2026-12-21 無縫修正）。
+const selectionRingTextureCache = new Map<string, THREE.CanvasTexture>();
+function getSelectionRingTexture(color: string): THREE.CanvasTexture | null {
+  const cached = selectionRingTextureCache.get(color);
+  if (cached) return cached;
+  const canvas = buildSelectionRingCanvas(color);
+  if (!canvas) return null;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  selectionRingTextureCache.set(color, texture);
+  return texture;
+}
+
 /**
  * Sculpted multi-part 3D miniature models for Work Corps (工作隊), cavalry,
  * infantry squads, war elephants, siege trebuchets, and ocean warships.
@@ -1200,6 +1219,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     roadPlanGroup: THREE.Group;
     roadHoverGroup: THREE.Group;
     selectionRing: THREE.Mesh;
+    hoverRing: THREE.Mesh;
     sampler: ReturnType<typeof createBakedHeightSampler>;
     maxTexSize: number;
     maxAniso: number;
@@ -1526,6 +1546,24 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     selectionRing.renderOrder = 14;
     scene.add(selectionRing);
 
+    // 懸停環：滑過城市／設施格時，在地面圖外緣顯示一圈細白環；
+    // 與六角格選取圈區分：白色、細、不脈衝、只出現在有城市或設施
+    // 的格子；與已選格子重疊時隱藏（該格的選取提示以立牌選取環為主）。
+    // 幾何內外半徑 0.94–1.06，以 scale 對上地面圖半徑（城市 1.25／設施 1.1）。
+    const hoverRingGeo = new THREE.RingGeometry(0.94, 1.06, 32);
+    hoverRingGeo.rotateX(-Math.PI / 2);
+    const hoverRingMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.75,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const hoverRing = new THREE.Mesh(hoverRingGeo, hoverRingMat);
+    hoverRing.visible = false;
+    hoverRing.renderOrder = 13;
+    scene.add(hoverRing);
+
     // Start viewing the full gorgeous Eurasia+Japan panorama so player immediately sees the artwork!
     const cap = Object.values(stateRef.current.cities).find(
       (c) => c.factionId === stateRef.current.playerFactionId
@@ -1559,6 +1597,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       roadPlanGroup,
       roadHoverGroup,
       selectionRing,
+      hoverRing,
       sampler: heightSampler,
       maxTexSize,
       maxAniso,
@@ -1679,6 +1718,35 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       pathPreviewGroup.add(dot);
     };
 
+    // 懸停環：滑過城市／設施格時，在地面圖外緣顯示一圈細白環。
+    // 只出現在有城市或設施的格子；與已選格子重疊時隱藏（該格的
+    // 選取提示以立牌選取環＋六角格選取圈為主，不疊兩種框）。
+    // 直接操作既有 mesh，不觸發 React 重繪、不重建看板。
+    const updateHoverRing = (hx: { col: number; row: number } | null) => {
+      const api = threeRef.current;
+      if (!api) return;
+      if (!hx) {
+        api.hoverRing.visible = false;
+        return;
+      }
+      const curState = stateRef.current;
+      const key = hexKey(hx.col, hx.row);
+      const tile = curState.tiles[key];
+      const isCity = !!tile?.cityId;
+      const isImprovement = !!tile && tile.improvement !== 'none' && !tile.cityId;
+      if (!tile || (!isCity && !isImprovement) || key === curState.selectedHexKey) {
+        api.hoverRing.visible = false;
+        return;
+      }
+      const w = hexToWorld(hx.col, hx.row, curState.mapCols, curState.mapRows);
+      const rs = reliefScaleRef.current;
+      const wy = Math.max(WATER_Y + 0.18, heightSampler.sampleWorldY(w.wx, w.wz, rs) + 0.34);
+      const radius = isCity ? CITY_GROUND_ART_SIZE / 2 : IMPROVEMENT_BOARD_BASE_SIZE / 2;
+      api.hoverRing.position.set(w.wx, wy, w.wz);
+      api.hoverRing.scale.setScalar(radius);
+      api.hoverRing.visible = true;
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       if (e.button === 2) dragMode = 'orbit';
       else if (e.button === 0) dragMode = 'pan';
@@ -1698,6 +1766,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
 
       const rig = camRigRef.current;
       if (dragMode === 'pan') {
+        updateHoverRing(null);
         const panScale = rig.distance * 0.00145;
         const cosY = Math.cos(rig.yaw);
         const sinY = Math.sin(rig.yaw);
@@ -1712,12 +1781,14 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           WORLD_D * 0.44
         );
       } else if (dragMode === 'orbit') {
+        updateHoverRing(null);
         rig.desiredYaw = clamp(rig.desiredYaw - dx * 0.0055, -0.66, 0.66);
         rig.desiredPitch = clamp(rig.desiredPitch + dy * 0.0055, 0.56, 1.38);
       } else {
         const hit = getRaycastHit(e.clientX, e.clientY);
         if (!hit) {
           setHoverInfo(null);
+          updateHoverRing(null);
           if (hoverHexRef.current !== null) {
             hoverHexRef.current = null;
             rebuildPathPreview(null);
@@ -1731,6 +1802,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         if (tile) {
           setHoverInfo({ col: hx.col, row: hx.row, x: e.clientX, y: e.clientY, tile });
         }
+        updateHoverRing(tile ? hx : null);
         if (hoverHexRef.current !== key) {
           hoverHexRef.current = key;
           if (roadPlanDraftRef.current) {
@@ -2165,10 +2237,11 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         api.citiesGroup.add(disc);
       }
 
-      // 點選時彈出大立牌：整張文化圖＋勢力色邊框，Sprite 永遠朝向鏡頭。
-      // 未選取時不彈出，只留城牆＋地面圖；名牌平時在城牆上方再抬高
-      // （CITY_LABEL_BASE_Y，避開鄰格設施看板頂端），點選時移到立牌
-      // 頂端之上固定淨空。
+      // 點選時彈出大立牌：整張文化圖（無邊框）＋獨立細選取環，Sprite
+      // 永遠朝向鏡頭。未選取時不彈出，只留城牆＋地面圖；名牌平時在
+      // 城牆上方再抬高（CITY_LABEL_BASE_Y，避開鄰格設施圖），點選時
+      // 移到立牌頂端之上固定淨空。選取環與地面六角格選取圈不打架：
+      // 一個是立牌外緣的圓環（朝向鏡頭），一個是地面上的六角環。
       let labelY = wy + CITY_LABEL_BASE_Y;
       if (shouldShowCityBoard(selected)) {
         const size = getCityBoardSize(city.scale, true);
@@ -2183,6 +2256,19 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           board.position.set(w.wx, wy + getCityBoardCenterY(size), w.wz);
           board.renderOrder = 20;
           api.citiesGroup.add(board);
+          // 細選取環：套住立牌外緣，只有點選時出現。環紋理共用快取，
+          // 材質標 shared，避免重建時被 disposeObject3D 銷毀。
+          const ringTexture = getSelectionRingTexture(factionColor);
+          if (ringTexture) {
+            const ringSize = getSelectionRingSize(size);
+            const ringMat = new THREE.SpriteMaterial({ map: ringTexture, transparent: true, depthWrite: false });
+            ringMat.userData.shared = true;
+            const ring = new THREE.Sprite(ringMat);
+            ring.scale.set(ringSize, ringSize, 1);
+            ring.position.set(w.wx, wy + getCityBoardCenterY(size), w.wz);
+            ring.renderOrder = 21;
+            api.citiesGroup.add(ring);
+          }
         }
         labelY = wy + getCityLabelY(size, true);
       }
@@ -2199,12 +2285,14 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   }, [state.cities, state.factions, state.mapCols, state.mapRows, state.mapStyle, state.selectedHexKey, cultureArtTick]);
 
   // Sync 3D Improvement Boards
-  // 設施本體＝貼著設施圖的看板（Sprite，永遠朝向鏡頭）＋小石座：
-  // 看板本身就是設施，幾何拼裝模型（createImprovementModel，
-  // 已刪除）不再掛上地圖。點選該設施格子時整面看板放大 2.5 倍
-  //（同一張圖）；取消選取恢復原大小。看板只掛在 improvementsGroup，
-  // 從不進入拾取 raycast（getRaycastHit 只對 terrainMesh 做
-  // intersectObject），放大後也不擋格子點擊。
+  // 設施本體＝一張設施圖平貼在格子地面上（與地同一平面，像城市
+  // 地面文化圖一樣），不再立起來、也不再有小石座：平鋪沒有立牌
+  // 邊緣，去背羽化後的邊緣直接融進地形（2026-12-21 無縫修正）。
+  // 點選該設施格子時，整張圖才以立牌彈出放大 2.5 倍（同一張圖）
+  // ＋一圈細選取環；取消選取時立牌與選取環收起，只留地面圖。
+  // 立牌是 Sprite，只掛在 improvementsGroup，從不進入拾取 raycast
+  //（getRaycastHit 只對 terrainMesh 做 intersectObject），放大後
+  // 也不擋格子點擊。
   useEffect(() => {
     const api = threeRef.current;
     if (!api) return;
@@ -2217,28 +2305,41 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const ownerFaction = tile.ownerFactionId ? state.factions[tile.ownerFactionId] : null;
       const ownerColor = ownerFaction?.color ?? '#c98a2c';
       const selected = isImprovementSelected(state.selectedHexKey, tile.col, tile.row);
-      const size = getImprovementBoardSize(selected);
       const w = hexToWorld(tile.col, tile.row, state.mapCols, state.mapRows);
       const wy = Math.max(WATER_Y + 0.05, api.sampler.sampleWorldY(w.wx, w.wz, rs));
 
-      // 小石座：看板坐在格子上，有「設施」的落點。
-      const base = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.1, 1.2, 0.14, 20),
-        getSharedMat('#d8ceb8', 0.75),
-      );
-      base.position.set(w.wx, wy + 0.07, w.wz);
-      base.castShadow = true;
-      base.receiveShadow = true;
-      api.improvementsGroup.add(base);
-
-      // 設施圖看板本體：整張圖＋擁有者勢力色邊框，Sprite 永遠朝向鏡頭。
-      // 圖片未載入時先用勢力色＋設施名的備援畫布，絕不留空白。
+      // 設施圖本體：整張圖（無邊框）平貼地面；圖片未載入時先用
+      // 勢力色＋設施名的備援畫布，絕不留空白。
       const texture = getImprovementBoardTexture(
         tile.improvement,
         ownerColor,
         IMPROVEMENT_LABELS[tile.improvement],
       );
       if (!texture) continue;
+      const groundMat = new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      // 圖片已就緒的紋理共用快取，標 shared 避免重建時被銷毀；
+      // 備援畫布不共用，重建時由 disposeObject3D 正常銷毀。
+      if (isImprovementArtReady(tile.improvement)) groundMat.userData.shared = true;
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(IMPROVEMENT_BOARD_BASE_SIZE, IMPROVEMENT_BOARD_BASE_SIZE),
+        groundMat,
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.position.set(w.wx, getImprovementGroundY(wy), w.wz);
+      ground.renderOrder = 6;
+      api.improvementsGroup.add(ground);
+
+      // 點選時彈出大立牌：整張圖（無邊框）＋獨立細選取環，Sprite
+      // 永遠朝向鏡頭；未選取時不彈出，只留地面圖。
+      if (!selected) continue;
+      const size = getImprovementBoardSize(true);
       const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
       // 圖片已就緒的紋理共用快取，標 shared 避免重建時被銷毀；
       // 備援畫布不共用，重建時由 disposeObject3D 正常銷毀。
@@ -2248,6 +2349,19 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       board.position.set(w.wx, wy + getImprovementBoardCenterY(size), w.wz);
       board.renderOrder = 19;
       api.improvementsGroup.add(board);
+      // 細選取環：套住立牌外緣，只有點選時出現。環紋理共用快取，
+      // 材質標 shared，避免重建時被 disposeObject3D 銷毀。
+      const ringTexture = getSelectionRingTexture(ownerColor);
+      if (ringTexture) {
+        const ringSize = getSelectionRingSize(size);
+        const ringMat = new THREE.SpriteMaterial({ map: ringTexture, transparent: true, depthWrite: false });
+        ringMat.userData.shared = true;
+        const ring = new THREE.Sprite(ringMat);
+        ring.scale.set(ringSize, ringSize, 1);
+        ring.position.set(w.wx, wy + getImprovementBoardCenterY(size), w.wz);
+        ring.renderOrder = 20;
+        api.improvementsGroup.add(ring);
+      }
     }
   }, [state.tiles, state.factions, state.mapCols, state.mapRows, state.mapStyle, state.selectedHexKey, improvementArtTick]);
 

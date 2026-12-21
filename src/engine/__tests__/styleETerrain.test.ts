@@ -8,7 +8,7 @@ import {
   getCityBoardSize,
   getCityLabelY,
 } from '../../utils/cityBoard';
-import { IMPROVEMENT_BOARD_BASE_SIZE, IMPROVEMENT_BOARD_BASE_LIFT } from '../../utils/improvementBoard';
+import { IMPROVEMENT_GROUND_LIFT } from '../../utils/improvementBoard';
 import {
   CITY_ROAD_END_RADIUS,
   IMPROVEMENT_ROAD_END_RADIUS,
@@ -70,9 +70,9 @@ describe('風格 E · 文化分區繪畫地形（方案 b：合成總貼圖）',
   });
 
   it('keeps the unselected city label above neighbouring improvement boards', () => {
-    // 鄰格設施看板頂端 = 底邊寬 2.2 + 底邊離地 0.35 = 2.55；
-    // 未選取名牌須高於它，否則會被農田等設施圖壓住（2026-12-21 截圖問題）。
-    const improvementTop = IMPROVEMENT_BOARD_BASE_SIZE + IMPROVEMENT_BOARD_BASE_LIFT;
+    // 2026-12-21 無縫修正後，鄰格設施已平鋪地面、頂端只剩離地 0.12；
+    // 未選取名牌 3.1 遠高於它，不會再被農田等設施圖壓住（2026-12-21 截圖問題）。
+    const improvementTop = IMPROVEMENT_GROUND_LIFT;
     expect(CITY_LABEL_BASE_Y).toBeGreaterThan(improvementTop);
     expect(getCityLabelY(0, false)).toBe(CITY_LABEL_BASE_Y);
   });
@@ -116,9 +116,9 @@ describe('道路端點收縮（風格 E 道路接合修正）', () => {
 
   it('converts world-unit radii to overlay px (4096-wide texture)', () => {
     // 4096 / 568.8889 ≈ 7.2 px 每世界單位：城市底環 1.68 → 約 12.1px，
-    // 設施石座 1.2 → 約 8.6px；道路線寬外框約 8.4px，收進去剛好接邊。
+    // 設施平鋪圖外緣 1.1 → 約 7.9px；道路線寬外框約 8.4px，收進去剛好接邊。
     expect(roadPullbackPx(CITY_ROAD_END_RADIUS, 4096, 568.8889)).toBeCloseTo(12.1, 0);
-    expect(roadPullbackPx(IMPROVEMENT_ROAD_END_RADIUS, 4096, 568.8889)).toBeCloseTo(8.6, 0);
+    expect(roadPullbackPx(IMPROVEMENT_ROAD_END_RADIUS, 4096, 568.8889)).toBeCloseTo(7.9, 0);
     expect(roadPullbackPx(1.68, 4096, 0)).toBe(0);
   });
 });

@@ -54,8 +54,9 @@ export const STYLE_E_COMPOSITE_HEIGHT = 1152;
  *
  * 道路本來畫成格心到格心直線，經過城市／設施格時會鑽進石座底下、
  * 看起來從圖下面穿過斷掉；改為在城市格收進城牆底環邊緣
- * （`CITY_ROAD_END_RADIUS`）、在設施格收進小石座邊緣
- * （`IMPROVEMENT_ROAD_END_RADIUS`），道路接到建築地塊邊緣、
+ * （`CITY_ROAD_END_RADIUS`）、在設施格收進平鋪圖外緣
+ * （`IMPROVEMENT_ROAD_END_RADIUS`，2026-12-21 無縫修正後設施
+ * 已無小石座、圖直接平鋪地面），道路接到建築地塊邊緣、
  * 不鑽進建築底下；去背後的立牌透明處則讓出身後的道路。
  * 兩端收縮量各自指定；線段太短（小於兩端收縮量之和）時收至中點、
  * 不反向；零長度線段原樣回傳。
@@ -94,8 +95,8 @@ export function shortenRoadSegment(
 
 /** 城市道路端點收到的半徑（世界單位）：城牆底環外緣 1.68。 */
 export const CITY_ROAD_END_RADIUS = 1.68;
-/** 設施道路端點收到的半徑（世界單位）：小石座外緣 1.2。 */
-export const IMPROVEMENT_ROAD_END_RADIUS = 1.2;
+/** 設施道路端點收到的半徑（世界單位）：平鋪圖外緣 1.1（圖寬 2.2 的一半）。 */
+export const IMPROVEMENT_ROAD_END_RADIUS = 1.1;
 
 /** 世界單位半徑換算成覆蓋貼圖上的 px（覆蓋貼圖寬 texWidth 對應世界寬 worldWidth）。 */
 export function roadPullbackPx(radiusWorldUnits: number, texWidth: number, worldWidth: number): number {

@@ -8,11 +8,14 @@ import {
   CITY_GROUND_ART_SIZE,
   CITY_WALL_HEIGHT,
   CITY_WALL_RADIUS,
+  SELECTION_RING_MARGIN,
   buildCityBoardCanvas,
+  buildSelectionRingCanvas,
   getCityBoardCenterY,
   getCityBoardLabelY,
   getCityBoardSize,
   getCityBoardTextureKey,
+  getSelectionRingSize,
   isCitySelected,
   shouldShowCityBoard,
 } from '../../utils/cityBoard';
@@ -101,6 +104,21 @@ describe('3D city board（文化圖城市本體）', () => {
 
   it('does not throw in a non-browser (node) environment: board canvas is null', () => {
     expect(buildCityBoardCanvas(null, '#c98a2c', '哈拉和林')).toBeNull();
+  });
+
+  it('shows the selection ring only around a selected popup, hugging its edge', () => {
+    // 無縫修正（2026-12-21）：邊框不再烤進看板紋理，改由獨立選取環
+    // Sprite 另外掛上；環邊長＝立牌邊長＋固定餘量，剛好套住外緣。
+    expect(SELECTION_RING_MARGIN).toBeGreaterThan(0);
+    for (const scale of [1, 3, 5]) {
+      const size = getCityBoardSize(scale, true);
+      expect(getSelectionRingSize(size)).toBeCloseTo(size + SELECTION_RING_MARGIN, 9);
+      expect(getSelectionRingSize(size)).toBeGreaterThan(size);
+    }
+  });
+
+  it('does not throw in a non-browser (node) environment: selection ring canvas is null', () => {
+    expect(buildSelectionRingCanvas('#c98a2c')).toBeNull();
   });
 
   it('never raycasts the board: picking only intersects the terrain mesh', () => {

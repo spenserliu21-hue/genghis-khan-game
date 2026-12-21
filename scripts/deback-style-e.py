@@ -8,12 +8,17 @@
 雪地邊緣），去背後的邊緣在遊戲裡看起來像地面自然收邊，而不是
 一張貼紙的白邊。
 
-原圖已備份在 ~/workspace/imagine_media/style-e-backup/originals/，
-檔名不變、直接覆寫；遊戲內立牌邊框同步由方形改為圓形
-（src/utils/cityBoard.ts、improvementBoard.ts），與去背後的圓形
-圖片一致；地面文化徽章本來就是圓形裁切，不受影響。
+2026-12-21 無縫修正：羽化帶加寬（0.90→0.82 起羽化，地面混色帶
+0.80 起、最高混 75%），平鋪在地面上時邊緣漸層更長、更融進地形；
+遊戲內看板邊框已移除（src/utils/cityBoard.ts、improvementBoard.ts
+不再畫邊框圓環），選取提示改由獨立選取環 Sprite 另外掛上。
 
-用法：python3 scripts/deback-style-e.py
+原圖已備份在 ~/workspace/imagine_media/style-e-backup/originals/，
+重跑前務必先從備份還原原圖再跑（已去背的圖再跑會重複混色）；
+檔名不變、直接覆寫；地面文化徽章本來就是圓形裁切，不受影響。
+
+用法：先 cp 備份原圖回 public/assets/cultures/ 與 public/assets/improvements/，
+再 python3 scripts/deback-style-e.py
 """
 from pathlib import Path
 
@@ -22,11 +27,12 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# 圓形羽化：r<=0.90 全不透明，0.90→1.00 線性淡出（半徑以半邊長為 1）
-FEATHER_START = 0.90
-# 地面混色帶：r 在 0.86→1.00 間漸向地面色混，最高混 65%
-GROUND_START = 0.86
-GROUND_MIX = 0.65
+# 圓形羽化：r<=0.82 全不透明，0.82→1.00 線性淡出（半徑以半邊長為 1）
+# 2026-12-21 無縫修正：由 0.90 加寬至 0.82，邊緣漸層更長、更融進地形。
+FEATHER_START = 0.82
+# 地面混色帶：r 在 0.80→1.00 間漸向地面色混，最高混 75%
+GROUND_START = 0.80
+GROUND_MIX = 0.75
 
 # 各圖外圈地面色（取自該文化／設施的地面）
 GROUND_COLORS = {

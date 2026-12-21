@@ -2,19 +2,21 @@ import type { ImprovementType } from '../types/game';
 import { hexKey } from './hex';
 
 /**
- * 3D 地圖設施看板（設施圖設施本體）。
+ * 3D 地圖設施本體（設施圖平鋪地面）。
  *
- * 設施本體不再是程式拼裝的幾何模型，而是一面貼著該設施整張
- * 設施圖的看板（THREE.Sprite，永遠朝向鏡頭）＋小石座，坐在
- * 設施格子上。看板本身就是設施：從地圖上看，農田就是麥田圖、
- * 牧場就是綿羊圖，依此類推；設施名稱在點選後左側資訊面板看，
- * 地圖上不另掛名牌。
+ * 設施本體不再是程式拼裝的幾何模型，也不再是朝向鏡頭的立牌，
+ * 而是一張設施圖平貼在格子地面上（與地同一平面，像城市地面文
+ * 化圖一樣）。從地圖上看，農田就是麥田圖、牧場就是綿羊圖，依此
+ * 類推；設施名稱在點選後左側資訊面板看，地圖上不另掛名牌。
+ * 平鋪沒有立牌邊緣，圖的地面和腳下的地形是同一平面，去背羽化
+ * 後的邊緣直接融進地形（2026-12-21 無縫修正）。
  *
- * 點選某設施格子時，整面看板放大 IMPROVEMENT_BOARD_SELECTED_ZOOM
- * 倍（同一張圖，不另彈第二張）；取消選取恢復原大小。
- * 看板是 Sprite，只掛在 improvementsGroup，從不進入拾取 raycast
- *（ThreeMapCanvas 的 getRaycastHit 只對 terrainMesh 做
- * intersectObject），所以放大後也不會擋住格子點擊。
+ * 點選某設施格子時，整張圖才以立牌形式彈出放大
+ * IMPROVEMENT_BOARD_SELECTED_ZOOM 倍（同一張圖，不另生第二張）
+ * ＋一圈細選取環；取消選取時立牌與選取環收起，只留地面圖。
+ * 立牌是 Sprite，永遠朝向鏡頭；只掛在 improvementsGroup，從不
+ * 進入拾取 raycast（ThreeMapCanvas 的 getRaycastHit 只對
+ * terrainMesh 做 intersectObject），所以放大後也不會擋住格子點擊。
  *
  * 圖片載入前先用擁有者勢力色＋設施名的備援畫布，絕不留空白；
  * 圖片載好後（improvementArtTick 變化）重建效果會換成正式圖。
@@ -22,12 +24,19 @@ import { hexKey } from './hex';
 
 export type ImprovementArtType = Exclude<ImprovementType, 'none'>;
 
-/** 看板底邊寬（世界單位）；設施比城市小一圈。 */
+/** 看板底邊寬（世界單位）；設施比城市小一圈。平鋪地面圖與彈出立牌共用此寬。 */
 export const IMPROVEMENT_BOARD_BASE_SIZE = 2.2;
 /** 點選設施時整體放大倍率（與城市立牌相同）。 */
 export const IMPROVEMENT_BOARD_SELECTED_ZOOM = 2.5;
-/** 看板底部離地高度（世界單位）：底邊略高於地面，避免貼進地形。 */
+/** 彈出立牌底部離地高度（世界單位）：底邊略高於地面，避免貼進地形。 */
 export const IMPROVEMENT_BOARD_BASE_LIFT = 0.35;
+/** 平鋪地面圖離地高度（世界單位）：剛好浮在地形之上、不被地形起伏吃掉邊緣。 */
+export const IMPROVEMENT_GROUND_LIFT = 0.12;
+
+/** 平鋪地面圖的離地 Y：地形中心高度＋LIFT。 */
+export function getImprovementGroundY(wy: number): number {
+  return wy + IMPROVEMENT_GROUND_LIFT;
+}
 
 /** 點選／未選取時的看板邊長。 */
 export function getImprovementBoardSize(selected: boolean): number {
@@ -60,13 +69,15 @@ export function getImprovementBoardTextureKey(
 }
 
 /**
- * 把設施圖畫成一張帶擁有者勢力色邊框的正方形看板畫布（800×800）。
+ * 把設施圖畫成一張正方形看板畫布（800×800），不帶任何邊框。
  * img 為 null（圖片尚未載入）時畫勢力色圓＋設施名備援；
  * 無 document（node 測試環境）時回傳 null。
  *
- * 邊框為圓形（非方形）：設施圖已去背為圓形羽化透明（風格 E，
- * scripts/deback-style-e.py），方形邊框會把去背的角落重新框成
- * 貼紙；圓形邊框與圓形圖片一致。
+ * 無縫原則（2026-12-21 實機回報：看板外圍的邊線看得到）：
+ * 畫布上不畫任何邊框圓環——去背圖本身已是圓形羽化透明，
+ * 任何描邊都會重新框出貼紙邊；選取提示改由獨立的選取環
+ * Sprite（cityBoard.ts 的 buildSelectionRingCanvas）另外掛上，
+ * 只在點選時出現。
  */
 export function buildImprovementBoardCanvas(
   img: HTMLImageElement | null,
@@ -94,16 +105,6 @@ export function buildImprovementBoardCanvas(
     ctx.textBaseline = 'middle';
     ctx.fillText(fallbackLabel, S / 2, S / 2);
   }
-  // 擁有者勢力色圓形邊框＋內側暗線：歸屬一眼可見，圖片本身不染色。
-  ctx.strokeStyle = ownerColor;
-  ctx.lineWidth = 30;
-  ctx.beginPath();
-  ctx.arc(S / 2, S / 2, S / 2 - 15, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(20, 14, 8, 0.55)';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.arc(S / 2, S / 2, S / 2 - 34, 0, Math.PI * 2);
-  ctx.stroke();
+  // 不畫邊框：邊框是 2026-12-21 實機截圖邊線的來源，見上方說明。
   return canvas;
 }

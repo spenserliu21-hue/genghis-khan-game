@@ -5,10 +5,12 @@ import { IMPROVEMENT_LABELS } from '../../data/cultures';
 import {
   IMPROVEMENT_BOARD_BASE_SIZE,
   IMPROVEMENT_BOARD_SELECTED_ZOOM,
+  IMPROVEMENT_GROUND_LIFT,
   buildImprovementBoardCanvas,
   getImprovementBoardCenterY,
   getImprovementBoardSize,
   getImprovementBoardTextureKey,
+  getImprovementGroundY,
   isImprovementSelected,
 } from '../../utils/improvementBoard';
 import type { ImprovementArtType } from '../../utils/improvementBoard';
@@ -58,11 +60,21 @@ describe('3D improvement board（設施圖設施本體）', () => {
   });
 
   it('lifts the board centre above the ground', () => {
+    // 彈出立牌的中心高度：立牌底邊離地，中心在半邊長之上
     const size = getImprovementBoardSize(false);
-    // 看板底邊離地，中心在半邊長之上
     expect(getImprovementBoardCenterY(size)).toBeCloseTo(size / 2 + 0.35, 9);
     const big = getImprovementBoardSize(true);
     expect(getImprovementBoardCenterY(big)).toBeGreaterThan(getImprovementBoardCenterY(size));
+  });
+
+  it('lays the unselected improvement flat on the ground, same footprint as the board', () => {
+    // 無縫修正（2026-12-21）：未選取的設施不再是朝向鏡頭的立牌，
+    // 而是平貼地面的一張圖（與地同一平面），寬度與立牌底邊相同；
+    // 離地高度只夠浮在地形起伏之上、不被吃掉邊緣。
+    expect(IMPROVEMENT_GROUND_LIFT).toBeGreaterThan(0);
+    expect(IMPROVEMENT_GROUND_LIFT).toBeLessThan(0.2);
+    expect(getImprovementGroundY(1.5)).toBeCloseTo(1.5 + IMPROVEMENT_GROUND_LIFT, 9);
+    expect(getImprovementGroundY(0)).toBeCloseTo(IMPROVEMENT_GROUND_LIFT, 9);
   });
 
   it('selects an improvement only when the selected hex is that improvement hex', () => {

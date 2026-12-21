@@ -60,9 +60,10 @@ export function getCityBoardLabelY(size: number): number {
 export const CITY_LABEL_CLEARANCE_ABOVE_BOARD = 0.7;
 /**
  * 未選取時名牌的離地高度（世界單位）：城牆上方再抬高。
- * 取 3.1 是因為鄰格設施看板頂端約 2.55（底邊寬 2.2＋底邊離地
+ * 取 3.1 是因為舊版鄰格設施立牌頂端約 2.55（底邊寬 2.2＋底邊離地
  * 0.35），名牌若只放 2.4 會被鄰格設施圖壓住（2026-12-21 截圖
- * 問題：和林名牌壓到農田圖）；3.1 留出 0.55 淨空。
+ * 問題：和林名牌壓到農田圖）；3.1 留出 0.55 淨空。2026-12-21
+ * 無縫修正後設施已改平鋪（頂端約 0.12），3.1 仍保留、淨空更大。
  */
 export const CITY_LABEL_BASE_Y = 3.1;
 
@@ -74,7 +75,13 @@ export function getCityLabelY(size: number, selected: boolean): number {
   return selected ? getCityBoardLabelY(size) : CITY_LABEL_BASE_Y;
 }
 
-/** 該城市是否被點選（selectedHexKey 對上該城格子）。 */
+/** 選取環相對立牌邊長的放大餘量（世界單位）：環剛好套住立牌外緣。 */
+export const SELECTION_RING_MARGIN = 0.2;
+
+/** 選取環邊長：立牌邊長＋餘量，套住整張立牌圖。 */
+export function getSelectionRingSize(boardSize: number): number {
+  return boardSize + SELECTION_RING_MARGIN;
+}
 export function isCitySelected(
   selectedHexKey: string | null,
   col: number,
@@ -90,13 +97,15 @@ export function getCityBoardTextureKey(culture: CultureId, factionColor: string)
 }
 
 /**
- * 把文化圖畫成一張帶勢力色邊框的正方形看板畫布（800×800）。
+ * 把文化圖畫成一張正方形看板畫布（800×800），不帶任何邊框。
  * img 為 null（圖片尚未載入）時畫勢力色圓＋城市名備援；
  * 無 document（node 測試環境）時回傳 null。
  *
- * 邊框為圓形（非方形）：文化圖已去背為圓形羽化透明（風格 E，
- * scripts/deback-style-e.py），方形邊框會把去背的角落重新框成
- * 貼紙；圓形邊框與圓形圖片、地面圓形徽章一致。
+ * 無縫原則（2026-12-21 實機回報：看板外圍的邊線看得到）：
+ * 畫布上不畫任何邊框圓環——去背圖本身已是圓形羽化透明，
+ * 任何描邊都會重新框出貼紙邊；選取提示改由獨立的選取環
+ * Sprite（buildSelectionRingCanvas）另外掛上，只在點選時出現。
+ * 地面文化徽章本來就是圓形裁切，不受影響。
  */
 export function buildCityBoardCanvas(
   img: HTMLImageElement | null,
@@ -124,16 +133,27 @@ export function buildCityBoardCanvas(
     ctx.textBaseline = 'middle';
     ctx.fillText(fallbackLabel, S / 2, S / 2);
   }
-  // 勢力色圓形邊框＋內側暗線：勢力歸屬一眼可見，圖片本身不染色。
-  ctx.strokeStyle = factionColor;
-  ctx.lineWidth = 30;
+  // 不畫邊框：邊框是 2026-12-21 實機截圖邊線的來源，見上方說明。
+  return canvas;
+}
+
+/**
+ * 選取環畫布（256×256，透明底＋一圈細環）：只在點選城市／設施
+ * 立牌時，另外以 Sprite 掛在立牌外緣當作選取提示。環本身不帶
+ * 圖片、不進紋理快取鍵，圖片紋理永遠無邊框；無 document 時回傳 null。
+ */
+export function buildSelectionRingCanvas(color: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 10;
   ctx.beginPath();
-  ctx.arc(S / 2, S / 2, S / 2 - 15, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(20, 14, 8, 0.55)';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.arc(S / 2, S / 2, S / 2 - 34, 0, Math.PI * 2);
+  ctx.arc(S / 2, S / 2, S / 2 - 6, 0, Math.PI * 2);
   ctx.stroke();
   return canvas;
 }
