@@ -12,6 +12,7 @@ import { MAP_STYLE_ORDER, MAP_STYLES } from '../data/assets';
 import { CULTURES, IMPROVEMENT_LABELS, TERRAINS, UNIT_COSTS } from '../data/cultures';
 import { decodeBakedElevation } from '../data/eurasiaBakedData';
 import { SPECIALTIES } from '../data/trade';
+import { getMoveEncounter, type MoveEncounter } from '../engine/gameEngine';
 import { getCultureArtMedallion, preloadCultureArt, removeCultureArtListener } from '../utils/cultureArt';
 import type {
   Caravan,
@@ -1896,6 +1897,21 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   const reachableRef = useRef(reachable);
   reachableRef.current = reachable;
 
+  const attackableTargets = useMemo(() => {
+    const map = new Map<string, MoveEncounter>();
+    if (!selectedUnit || selectedUnit.type === 'worker') return map;
+    for (const n of getNeighbors(selectedUnit.col, selectedUnit.row, state.mapCols, state.mapRows)) {
+      const enc = getMoveEncounter(state, selectedUnit.id, n.col, n.row);
+      if (enc) {
+        map.set(hexKey(n.col, n.row), enc);
+      }
+    }
+    return map;
+  }, [state, selectedUnit]);
+
+  const attackableRef = useRef(attackableTargets);
+  attackableRef.current = attackableTargets;
+
   const hoverHexRef = useRef<string | null>(null);
 
   const heightSampler = useMemo(
@@ -2427,7 +2443,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         selUnit &&
         selUnit.factionId === curState.playerFactionId &&
         !(selUnit.col === hx.col && selUnit.row === hx.row) &&
-        reachableRef.current.has(key)
+        (reachableRef.current.has(key) || attackableRef.current.has(key))
       ) {
         onMoveUnitRef.current(selUnit.id, hx.col, hx.row);
         rebuildPathPreview(null);
@@ -2928,7 +2944,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     disposeObject3D(api.pathPreviewGroup);
     api.pathPreviewGroup.clear();
 
-    if (roadPlanDraft || !selectedUnit || reachable.size <= 1) return;
+    if (roadPlanDraft || !selectedUnit || (reachable.size <= 1 && attackableTargets.size === 0)) return;
 
     const hexRadiusX = (WORLD_W / state.mapCols) * 0.55;
     const hexRadiusZ = (WORLD_D / state.mapRows) * 0.62;
@@ -2991,7 +3007,49 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       lines.renderOrder = 12;
       api.commandGridGroup.add(lines);
     }
-  }, [selectedUnit, reachable, roadPlanDraft, state.mapCols, state.mapRows, state.mapStyle]);
+
+    if (attackableTargets.size > 0) {
+      const atkFillMat = new THREE.MeshBasicMaterial({
+        color: '#ff5a4e',
+        transparent: true,
+        opacity: 0.38,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const atkBorderMat = new THREE.LineBasicMaterial({
+        color: '#ff9c8a',
+        transparent: true,
+        opacity: 0.95,
+      });
+      const atkBorderVertices: number[] = [];
+      for (const key of attackableTargets.keys()) {
+        const [cStr, rStr] = key.split(',');
+        const c = Number(cStr);
+        const r = Number(rStr);
+        const w = hexToWorld(c, r, state.mapCols, state.mapRows);
+        const wy = Math.max(WATER_Y + 0.17, api.sampler.sampleWorldY(w.wx, w.wz, rs) + 0.31);
+
+        const tileMesh = new THREE.Mesh(sharedFillGeo, atkFillMat);
+        tileMesh.position.set(w.wx, wy, w.wz);
+        tileMesh.renderOrder = 12;
+        api.commandGridGroup.add(tileMesh);
+
+        for (let i = 0; i < 6; i++) {
+          const a = hexPoints[i];
+          const b = hexPoints[(i + 1) % 6];
+          atkBorderVertices.push(w.wx + a[0], wy + 0.025, w.wz + a[1]);
+          atkBorderVertices.push(w.wx + b[0], wy + 0.025, w.wz + b[1]);
+        }
+      }
+      if (atkBorderVertices.length > 0) {
+        const atkLineGeo = new THREE.BufferGeometry();
+        atkLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(atkBorderVertices, 3));
+        const atkLines = new THREE.LineSegments(atkLineGeo, atkBorderMat);
+        atkLines.renderOrder = 13;
+        api.commandGridGroup.add(atkLines);
+      }
+    }
+  }, [selectedUnit, reachable, attackableTargets, roadPlanDraft, state.mapCols, state.mapRows, state.mapStyle]);
 
   // Render glowing golden road planning draft & active ongoing multi-turn road construction plans
   useEffect(() => {
@@ -3264,11 +3322,30 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
               左鍵點擊加入街道途徑／終點
             </span>
           )}
-          {!roadPlanDraft && selectedUnit && reachable.has(hexKey(hoverInfo.col, hoverInfo.row)) && (
-            <span style={{ color: '#82f0b8' }}>
-              左鍵點擊移動至此（消耗 AP {reachable.get(hexKey(hoverInfo.col, hoverInfo.row))?.cost}）
-            </span>
-          )}
+          {!roadPlanDraft && selectedUnit && (() => {
+            const hKey = hexKey(hoverInfo.col, hoverInfo.row);
+            const enc = attackableTargets.get(hKey);
+            if (enc) {
+              if (enc.blockedReason) {
+                return <span style={{ color: '#f5a599' }}>無法攻擊：{enc.blockedReason}</span>;
+              }
+              return (
+                <span style={{ color: '#ff9c8a', fontWeight: 700 }}>
+                  {enc.targetUnitId
+                    ? `⚔ 左鍵點擊開戰（${enc.kind === 'siege' ? '攻城戰' : '野戰'}）`
+                    : `⚑ 左鍵點擊直接佔領空城「${enc.cityName ?? ''}」`}
+                </span>
+              );
+            }
+            if (reachable.has(hKey)) {
+              return (
+                <span style={{ color: '#82f0b8' }}>
+                  左鍵點擊移動至此（消耗 AP {reachable.get(hKey)?.cost}）
+                </span>
+              );
+            }
+            return null;
+          })()}
         </div>
       )}
 

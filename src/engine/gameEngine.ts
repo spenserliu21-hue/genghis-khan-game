@@ -7256,12 +7256,51 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
         spawn = nb ?? { col: city.col, row: city.row };
       }
 
+      const busyIds = getBusyGeneralIds(state);
+      const cityIdle = findIdleGeneralsAtCity(state, city.id)[0];
+      const factionIdle =
+        cityIdle ??
+        Object.values(state.generals).find(
+          (g) => g.status === 'active' && g.factionId === faction.id && !busyIds.has(g.id)
+        );
+      let nextGenerals = state.generals;
+      let leader = factionIdle;
+      if (!leader) {
+        const cheatGenId = `cheat_gen_${Date.now()}_${entitySeq++}`;
+        leader = {
+          id: cheatGenId,
+          name: `特派校尉${entitySeq}`,
+          factionId: faction.id,
+          cityId: city.id,
+          homeCityId: city.id,
+          regionTag: faction.regionTag ?? 'chinese',
+          gender: 'male',
+          birthYear: state.year - 25,
+          deathYear: state.year + 50,
+          role: 'general',
+          status: 'active',
+          leadership: 80,
+          combat: 80,
+          intellect: 75,
+          politics: 75,
+          loyalty: 100,
+          isRuler: false,
+          title: '特派校尉',
+          aptitudes: { cavalry: 'A', archery: 'A', infantry: 'A', siege: 'A', naval: 'A' },
+          traits: [],
+          portraitUrl: CUSTOM_PORTRAITS[0].url,
+          treasureIds: [],
+        };
+        nextGenerals = { ...state.generals, [cheatGenId]: leader };
+      }
+
       const unitId = `unit_cheat_${Date.now()}_${entitySeq++}`;
       const newUnit = {
         id: unitId,
         name: `[密]${city.name}${spec.label}`,
         type: action.unitType,
         factionId: faction.id,
+        generalId: leader.id,
         homeCityId: city.id,
         col: spawn.col,
         row: spawn.row,
@@ -7273,6 +7312,7 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
         ok: true,
         state: {
           ...state,
+          generals: nextGenerals,
           units: { ...state.units, [unitId]: newUnit },
           selectedHexKey: hexKey(spawn.col, spawn.row),
           selectedUnitId: unitId,
@@ -7281,7 +7321,7 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
             createLog(
               state.year,
               state.season,
-              `[測試密技] 於「${city.name}」周邊免費生成部隊「${newUnit.name}」。`,
+              `[測試密技] 於「${city.name}」周邊免費生成部隊「${newUnit.name}」（帶隊：${leader.name}）。`,
               'milestone'
             )
           ),
