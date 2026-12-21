@@ -61,8 +61,12 @@ export function getImprovementBoardTextureKey(
 
 /**
  * 把設施圖畫成一張帶擁有者勢力色邊框的正方形看板畫布（800×800）。
- * img 為 null（圖片尚未載入）時畫勢力色底＋設施名備援；
+ * img 為 null（圖片尚未載入）時畫勢力色圓＋設施名備援；
  * 無 document（node 測試環境）時回傳 null。
+ *
+ * 邊框為圓形（非方形）：設施圖已去背為圓形羽化透明（風格 E，
+ * scripts/deback-style-e.py），方形邊框會把去背的角落重新框成
+ * 貼紙；圓形邊框與圓形圖片一致。
  */
 export function buildImprovementBoardCanvas(
   img: HTMLImageElement | null,
@@ -79,21 +83,27 @@ export function buildImprovementBoardCanvas(
   if (img) {
     ctx.drawImage(img, 0, 0, S, S);
   } else {
-    // 圖片尚未載入：勢力色底＋設施名，絕不留空白。
+    // 圖片尚未載入：勢力色圓＋設施名，絕不留空白。
     ctx.fillStyle = ownerColor;
-    ctx.fillRect(0, 0, S, S);
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#fff6df';
     ctx.font = '700 110px "Noto Serif TC", "Microsoft JhengHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(fallbackLabel, S / 2, S / 2);
   }
-  // 擁有者勢力色邊框＋內側暗線：歸屬一眼可見，圖片本身不染色。
+  // 擁有者勢力色圓形邊框＋內側暗線：歸屬一眼可見，圖片本身不染色。
   ctx.strokeStyle = ownerColor;
   ctx.lineWidth = 30;
-  ctx.strokeRect(15, 15, S - 30, S - 30);
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 15, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.strokeStyle = 'rgba(20, 14, 8, 0.55)';
   ctx.lineWidth = 6;
-  ctx.strokeRect(34, 34, S - 68, S - 68);
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 34, 0, Math.PI * 2);
+  ctx.stroke();
   return canvas;
 }

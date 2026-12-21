@@ -53,7 +53,25 @@ export function getCityBoardCenterY(size: number): number {
 
 /** 名牌離地高度：永遠在彈出立牌頂端之上 0.7。 */
 export function getCityBoardLabelY(size: number): number {
-  return size + CITY_BOARD_BASE_LIFT + 0.7;
+  return size + CITY_BOARD_BASE_LIFT + CITY_LABEL_CLEARANCE_ABOVE_BOARD;
+}
+
+/** 名牌與立牌頂端之間的固定淨空（世界單位）。 */
+export const CITY_LABEL_CLEARANCE_ABOVE_BOARD = 0.7;
+/**
+ * 未選取時名牌的離地高度（世界單位）：城牆上方再抬高。
+ * 取 3.1 是因為鄰格設施看板頂端約 2.55（底邊寬 2.2＋底邊離地
+ * 0.35），名牌若只放 2.4 會被鄰格設施圖壓住（2026-12-21 截圖
+ * 問題：和林名牌壓到農田圖）；3.1 留出 0.55 淨空。
+ */
+export const CITY_LABEL_BASE_Y = 3.1;
+
+/**
+ * 名牌離地高度（世界單位）：點選時在放大立牌頂端之上固定淨空，
+ * 立牌彈出跟著抬高、不壓圖；未選取時為 CITY_LABEL_BASE_Y。
+ */
+export function getCityLabelY(size: number, selected: boolean): number {
+  return selected ? getCityBoardLabelY(size) : CITY_LABEL_BASE_Y;
 }
 
 /** 該城市是否被點選（selectedHexKey 對上該城格子）。 */
@@ -73,8 +91,12 @@ export function getCityBoardTextureKey(culture: CultureId, factionColor: string)
 
 /**
  * 把文化圖畫成一張帶勢力色邊框的正方形看板畫布（800×800）。
- * img 為 null（圖片尚未載入）時畫勢力色底＋城市名備援；
+ * img 為 null（圖片尚未載入）時畫勢力色圓＋城市名備援；
  * 無 document（node 測試環境）時回傳 null。
+ *
+ * 邊框為圓形（非方形）：文化圖已去背為圓形羽化透明（風格 E，
+ * scripts/deback-style-e.py），方形邊框會把去背的角落重新框成
+ * 貼紙；圓形邊框與圓形圖片、地面圓形徽章一致。
  */
 export function buildCityBoardCanvas(
   img: HTMLImageElement | null,
@@ -91,21 +113,27 @@ export function buildCityBoardCanvas(
   if (img) {
     ctx.drawImage(img, 0, 0, S, S);
   } else {
-    // 圖片尚未載入：勢力色底＋城市名，絕不留空白。
+    // 圖片尚未載入：勢力色圓＋城市名，絕不留空白。
     ctx.fillStyle = factionColor;
-    ctx.fillRect(0, 0, S, S);
+    ctx.beginPath();
+    ctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#fff6df';
     ctx.font = '700 110px "Noto Serif TC", "Microsoft JhengHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(fallbackLabel, S / 2, S / 2);
   }
-  // 勢力色邊框＋內側暗線：勢力歸屬一眼可見，圖片本身不染色。
+  // 勢力色圓形邊框＋內側暗線：勢力歸屬一眼可見，圖片本身不染色。
   ctx.strokeStyle = factionColor;
   ctx.lineWidth = 30;
-  ctx.strokeRect(15, 15, S - 30, S - 30);
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 15, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.strokeStyle = 'rgba(20, 14, 8, 0.55)';
   ctx.lineWidth = 6;
-  ctx.strokeRect(34, 34, S - 68, S - 68);
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 34, 0, Math.PI * 2);
+  ctx.stroke();
   return canvas;
 }

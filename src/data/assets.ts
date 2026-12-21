@@ -211,7 +211,7 @@ export interface MapStyleDef {
   waterTint: string;
 }
 
-export const MAP_STYLE_ORDER: MapStyleId[] = ['style_a', 'style_b', 'style_c', 'style_d'];
+export const MAP_STYLE_ORDER: MapStyleId[] = ['style_a', 'style_b', 'style_c', 'style_d', 'style_e'];
 
 export const MAP_STYLES: Record<MapStyleId, MapStyleDef> = {
   style_a: {
@@ -257,5 +257,16 @@ export const MAP_STYLES: Record<MapStyleId, MapStyleDef> = {
     fogColor: '#6a5d4a',
     bgColor: '#3f372d',
     waterTint: '#113c59',
+  },
+  style_e: {
+    id: 'style_e',
+    name: '風格 E · 文化分區繪畫地形',
+    shortName: 'E 分區',
+    subtitle: '十三文化圈各有地形質感、暖陽繪畫筆觸與柔和分區過渡',
+    texturePath: '/assets/maps/eurasia_style_e.jpg',
+    reliefScale: 1.0,
+    fogColor: '#a8b89a',
+    bgColor: '#7d9b7a',
+    waterTint: '#2f7d8c',
   },
 };

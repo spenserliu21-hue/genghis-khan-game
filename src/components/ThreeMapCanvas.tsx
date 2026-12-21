@@ -30,16 +30,23 @@ import {
 import type { ImprovementArtType } from '../utils/improvementBoard';
 import {
   CITY_GROUND_ART_SIZE,
+  CITY_LABEL_BASE_Y,
   CITY_WALL_HEIGHT,
   CITY_WALL_RADIUS,
   buildCityBoardCanvas,
   getCityBoardCenterY,
-  getCityBoardLabelY,
   getCityBoardSize,
   getCityBoardTextureKey,
+  getCityLabelY,
   isCitySelected,
   shouldShowCityBoard,
 } from '../utils/cityBoard';
+import {
+  CITY_ROAD_END_RADIUS,
+  IMPROVEMENT_ROAD_END_RADIUS,
+  roadPullbackPx,
+  shortenRoadSegment,
+} from '../utils/styleETerrain';
 import type {
   Caravan,
   City,
@@ -499,10 +506,22 @@ function buildSmoothOverlayTexture(
   }
 
   // 2. Crisp double-bordered stone overland roads
+  // 道路端點收到城市／設施地塊邊緣（風格 E 接合修正）：格心到格心的
+  // 直線經過城市／設施格時會鑽進石座底下、看起來從圖下面穿過斷掉；
+  // 改為在城市格收到城牆底環邊緣、在設施格收到小石座邊緣，道路接到
+  // 建築地塊邊緣、不鑽進建築底下（去背後立牌透明處另讓出身後道路）。
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const roadPairs: Array<{ ax: number; ay: number; bx: number; by: number }> = [];
+  const roadPull = (tile: HexTile): number => {
+    const radius = tile.cityId
+      ? CITY_ROAD_END_RADIUS
+      : tile.improvement !== 'none'
+        ? IMPROVEMENT_ROAD_END_RADIUS
+        : 0;
+    return radius === 0 ? 0 : roadPullbackPx(radius, tw, WORLD_W);
+  };
   for (const tile of Object.values(state.tiles)) {
     if (!tile.hasRoad && !tile.cityId && tile.improvement !== 'caravanserai') continue;
     const pA = toCanvas(tile.col, tile.row);
@@ -511,7 +530,8 @@ function buildSmoothOverlayTexture(
       const nt = state.tiles[hexKey(n.col, n.row)];
       if (!nt || (!nt.hasRoad && !nt.cityId && nt.improvement !== 'caravanserai')) continue;
       const pB = toCanvas(n.col, n.row);
-      roadPairs.push({ ax: pA.x, ay: pA.y, bx: pB.x, by: pB.y });
+      const seg = shortenRoadSegment(pA.x, pA.y, pB.x, pB.y, roadPull(tile), roadPull(nt));
+      roadPairs.push({ ax: seg.ax, ay: seg.ay, bx: seg.bx, by: seg.by });
     }
   }
 
@@ -2146,9 +2166,10 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       }
 
       // 點選時彈出大立牌：整張文化圖＋勢力色邊框，Sprite 永遠朝向鏡頭。
-      // 未選取時不彈出，只留城牆＋地面圖；名牌平時在城牆上方，點選時
-      // 移到立牌頂端之上。
-      let labelY = wy + 2.4;
+      // 未選取時不彈出，只留城牆＋地面圖；名牌平時在城牆上方再抬高
+      // （CITY_LABEL_BASE_Y，避開鄰格設施看板頂端），點選時移到立牌
+      // 頂端之上固定淨空。
+      let labelY = wy + CITY_LABEL_BASE_Y;
       if (shouldShowCityBoard(selected)) {
         const size = getCityBoardSize(city.scale, true);
         const texture = getCityBoardTexture(city.culture, factionColor, city.name);
@@ -2163,7 +2184,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           board.renderOrder = 20;
           api.citiesGroup.add(board);
         }
-        labelY = wy + getCityBoardLabelY(size);
+        labelY = wy + getCityLabelY(size, true);
       }
 
       const label = createTextSprite(`${city.name} Lv.${city.scale}`, {
