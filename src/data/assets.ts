@@ -27,6 +27,34 @@ export const CITY_BANNERS: Record<CultureId, string> = {
 };
 
 /**
+ * 9 種可建設施的 3D 等距寫實風格圖（一種一張，先不做每種乘上
+ * 13 文化圈的變體）。來源：2026-12-20 生成的設施／建築加道路圖
+ *（~/workspace/imagine_media/）人工辨認後裁切、縮放至 800px，
+ * 存入 public/assets/improvements/，檔名即設施 id；要塞圖為
+ * 2026-12-21 依同一風格新生成。3D 地圖設施看板（見
+ * src/utils/improvementBoard.ts）取自此表。
+ * 農田取雙格圖左半（麥田）、牧場取雙格圖左半（綿羊）、村落取
+ * 單格村落圖、市場取雙格圖左半（攤位）、學堂取雙格圖左半
+ *（希臘神殿）、絲路驛站取雙格圖右半（庭院駱駝）、大運河水利
+ * 取雙格圖右半（水車運河）、皇家牧馬場取雙格圖右半（馬廄）、
+ * 石造要塞取新生成的要塞圖。
+ */
+export const IMPROVEMENT_ART: Record<
+  Exclude<import('../types/game').ImprovementType, 'none'>,
+  string
+> = {
+  farm: '/assets/improvements/farm.webp',
+  pasture: '/assets/improvements/pasture.webp',
+  village: '/assets/improvements/village.webp',
+  market: '/assets/improvements/market.webp',
+  academy: '/assets/improvements/academy.webp',
+  caravanserai: '/assets/improvements/caravanserai.webp',
+  irrigation_canal: '/assets/improvements/irrigation_canal.webp',
+  horse_breeding: '/assets/improvements/horse_breeding.webp',
+  citadel: '/assets/improvements/citadel.webp',
+};
+
+/**
  * 34 則事件配圖（Phase 3C 劇場）。
  * 歷史事件 EV-01～EV-22、季節奇遇 SE-01～SE-12 各一張，寫實歷史油畫風、
  * 寬 800px webp，存入 public/assets/events/，檔名即事件 id。

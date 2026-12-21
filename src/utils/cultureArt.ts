@@ -4,10 +4,11 @@ import type { CultureId } from '../types/game';
 /**
  * 文化圈 3D 貼圖載入與圓形徽章快取（Phase 3B-14）。
  *
- * - 2D 地圖（HexMapCanvas）與 3D 地圖（ThreeMapCanvas）共用同一份
- *   圖片快取：圖片載入成功後，兩邊都用圓形裁切的徽章版；
- *   載入中或載入失敗時，回傳 null，呼叫端回退到既有的程式繪製
- *   圖示／3D 模型，絕不讓地圖空白或報錯。
+ * - 2D 地圖（HexMapCanvas）用圓形裁切的徽章版；
+ * - 3D 地圖（ThreeMapCanvas）的城市本體用整張圖做看板
+ *   （見 src/utils/cityBoard.ts），不再掛小圓形徽章。
+ * 兩邊共用同一份圖片快取；載入中或載入失敗時，回傳 null，
+ * 呼叫端回退到備援畫面，絕不讓地圖空白或報錯。
  * - 測試環境（node，無 Image）下所有查詢皆回傳 null，不拋錯。
  */
 
