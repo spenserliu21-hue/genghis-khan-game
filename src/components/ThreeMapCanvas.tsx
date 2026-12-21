@@ -15,11 +15,16 @@ import { SPECIALTIES } from '../data/trade';
 import { getMoveEncounter, type MoveEncounter } from '../engine/gameEngine';
 import { getCultureArtImage, getCultureArtMedallion, isCultureArtReady, preloadCultureArt, removeCultureArtListener } from '../utils/cultureArt';
 import {
+  ensureImprovementArt,
   getImprovementArtImage,
+  getImprovementArtVariant,
+  getImprovementCultureId,
   isImprovementArtReady,
   preloadImprovementArt,
   removeImprovementArtListener,
 } from '../utils/improvementArt';
+import type { ImprovementArtVariant } from '../utils/improvementArt';
+import { getCultureAt } from '../utils/cultureMap';
 import {
   IMPROVEMENT_BOARD_BASE_SIZE,
   buildImprovementBoardCanvas,
@@ -728,9 +733,11 @@ function getImprovementBoardTexture(
   type: ImprovementArtType,
   ownerColor: string,
   fallbackLabel: string,
+  variant: ImprovementArtVariant = 'scene',
+  cultureId?: CultureId,
 ): THREE.CanvasTexture | null {
-  const img = getImprovementArtImage(type);
-  const key = getImprovementBoardTextureKey(type, ownerColor);
+  const img = getImprovementArtImage(type, variant, cultureId);
+  const key = getImprovementBoardTextureKey(type, ownerColor, variant, cultureId);
   const cached = improvementBoardTextureCache.get(key);
   if (cached) return cached;
   const canvas = buildImprovementBoardCanvas(img, ownerColor, fallbackLabel);
@@ -1297,11 +1304,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     return () => removeCultureArtListener(bump);
   }, []);
 
-  // 預載 9 種設施 3D 貼圖；任一種載入完成／失敗即 bump tick，
+  // 預載 9 種設施 3D 貼圖（場景版與風格 F 單棟版兩組都預載，
+  // 切換風格時不用等）；任一種載入完成／失敗即 bump tick，
   // 觸發下方設施同步 effect 重建設施看板
   useEffect(() => {
     const bump = () => setImprovementArtTick((t) => t + 1);
-    preloadImprovementArt(bump);
+    preloadImprovementArt(bump, 'scene');
+    preloadImprovementArt(bump, 'single');
     return () => removeImprovementArtListener(bump);
   }, []);
 
@@ -2297,6 +2306,9 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     const api = threeRef.current;
     if (!api) return;
     const rs = MAP_STYLES[state.mapStyle ?? 'style_a'].reliefScale;
+    // 設施圖版本按風格切換：風格 F 用單棟圖，其餘用場景圖。
+    // 本 effect 已依賴 state.mapStyle，切換風格時重建看板。
+    const artVariant = getImprovementArtVariant(state.mapStyle ?? 'style_a');
     disposeObject3D(api.improvementsGroup);
     api.improvementsGroup.clear();
 
@@ -2308,12 +2320,25 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const w = hexToWorld(tile.col, tile.row, state.mapCols, state.mapRows);
       const wy = Math.max(WATER_Y + 0.05, api.sampler.sampleWorldY(w.wx, w.wz, rs));
 
+      // 該格文化圈（Voronoi 分區，getCultureAt）：風格 F 單棟圖按文化
+      // 分版的擴充口——有專屬圖時用該文化圖，沒有時載入器自動退回
+      // 通用版；農田不列入分版（getImprovementCultureId 排除）。
+      // 本輪還沒有任何文化專屬圖，全部走通用版，行為與基礎版相同；
+      // ensure 先觸發載入（專屬圖／通用版），載好後 tick 會重建看板。
+      const tileCulture = getImprovementCultureId(
+        tile.improvement,
+        getCultureAt(state.cities, tile.col, tile.row),
+      );
+      ensureImprovementArt(tile.improvement, artVariant, tileCulture);
+
       // 設施圖本體：整張圖（無邊框）平貼地面；圖片未載入時先用
       // 勢力色＋設施名的備援畫布，絕不留空白。
       const texture = getImprovementBoardTexture(
         tile.improvement,
         ownerColor,
         IMPROVEMENT_LABELS[tile.improvement],
+        artVariant,
+        tileCulture,
       );
       if (!texture) continue;
       const groundMat = new THREE.MeshBasicMaterial({
@@ -2326,7 +2351,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       });
       // 圖片已就緒的紋理共用快取，標 shared 避免重建時被銷毀；
       // 備援畫布不共用，重建時由 disposeObject3D 正常銷毀。
-      if (isImprovementArtReady(tile.improvement)) groundMat.userData.shared = true;
+      if (isImprovementArtReady(tile.improvement, artVariant, tileCulture)) groundMat.userData.shared = true;
       const ground = new THREE.Mesh(
         new THREE.PlaneGeometry(IMPROVEMENT_BOARD_BASE_SIZE, IMPROVEMENT_BOARD_BASE_SIZE),
         groundMat,
@@ -2343,7 +2368,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
       // 圖片已就緒的紋理共用快取，標 shared 避免重建時被銷毀；
       // 備援畫布不共用，重建時由 disposeObject3D 正常銷毀。
-      if (isImprovementArtReady(tile.improvement)) mat.userData.shared = true;
+      if (isImprovementArtReady(tile.improvement, artVariant, tileCulture)) mat.userData.shared = true;
       const board = new THREE.Sprite(mat);
       board.scale.set(size, size, 1);
       board.position.set(w.wx, wy + getImprovementBoardCenterY(size), w.wz);

@@ -55,6 +55,29 @@ export const IMPROVEMENT_ART: Record<
 };
 
 /**
+ * 風格 F 專用設施貼圖（第 6 種地圖風格，2026-12-21 v9 追加）：
+ * 除農田外的 8 種設施改為「一棟大型建築物代表」的單棟圖
+ *（`public/assets/improvements/f/*.webp`，已去背羽化）；
+ * 農田維持現有麥田圖，風格 F 的 farm 直接沿用共用的 farm.webp。
+ * A–E 風格仍用上方的 IMPROVEMENT_ART（場景式設施圖）；
+ * 只有選風格 F 時才用這組圖（見 improvementArt.ts 的 variant）。
+ */
+export const IMPROVEMENT_ART_STYLE_F: Record<
+  Exclude<import('../types/game').ImprovementType, 'none'>,
+  string
+> = {
+  farm: '/assets/improvements/farm.webp',
+  pasture: '/assets/improvements/f/pasture.webp',
+  village: '/assets/improvements/f/village.webp',
+  market: '/assets/improvements/f/market.webp',
+  academy: '/assets/improvements/f/academy.webp',
+  caravanserai: '/assets/improvements/f/caravanserai.webp',
+  irrigation_canal: '/assets/improvements/f/irrigation_canal.webp',
+  horse_breeding: '/assets/improvements/f/horse_breeding.webp',
+  citadel: '/assets/improvements/f/citadel.webp',
+};
+
+/**
  * 34 則事件配圖（Phase 3C 劇場）。
  * 歷史事件 EV-01～EV-22、季節奇遇 SE-01～SE-12 各一張，寫實歷史油畫風、
  * 寬 800px webp，存入 public/assets/events/，檔名即事件 id。
@@ -211,7 +234,7 @@ export interface MapStyleDef {
   waterTint: string;
 }
 
-export const MAP_STYLE_ORDER: MapStyleId[] = ['style_a', 'style_b', 'style_c', 'style_d', 'style_e'];
+export const MAP_STYLE_ORDER: MapStyleId[] = ['style_a', 'style_b', 'style_c', 'style_d', 'style_e', 'style_f'];
 
 export const MAP_STYLES: Record<MapStyleId, MapStyleDef> = {
   style_a: {
@@ -263,6 +286,17 @@ export const MAP_STYLES: Record<MapStyleId, MapStyleDef> = {
     name: '風格 E · 文化分區繪畫地形',
     shortName: 'E 分區',
     subtitle: '十三文化圈各有地形質感、暖陽繪畫筆觸與柔和分區過渡',
+    texturePath: '/assets/maps/eurasia_style_e.jpg',
+    reliefScale: 1.0,
+    fogColor: '#a8b89a',
+    bgColor: '#7d9b7a',
+    waterTint: '#2f7d8c',
+  },
+  style_f: {
+    id: 'style_f',
+    name: '風格 F · 單棟建築繪畫地形',
+    shortName: 'F 單棟',
+    subtitle: '地形與風格 E 相同十三文化圈，設施改為一棟大型建築代表',
     texturePath: '/assets/maps/eurasia_style_e.jpg',
     reliefScale: 1.0,
     fogColor: '#a8b89a',

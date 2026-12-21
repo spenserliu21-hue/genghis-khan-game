@@ -1,5 +1,5 @@
-import { IMPROVEMENT_ART } from '../data/assets';
-import type { ImprovementType } from '../types/game';
+import { IMPROVEMENT_ART, IMPROVEMENT_ART_STYLE_F } from '../data/assets';
+import type { CultureId, ImprovementType, MapStyleId } from '../types/game';
 
 /**
  * 設施 3D 貼圖載入快取（9 種可建設施）。
@@ -9,9 +9,30 @@ import type { ImprovementType } from '../types/game';
  * 兩邊共用同一份圖片快取；載入中或載入失敗時回傳 null，
  * 呼叫端回退到備援畫面，絕不讓地圖空白或報錯。
  * 測試環境（node，無 Image）下所有查詢皆回傳 null，不拋錯。
+ *
+ * 風格 F（2026-12-21 v9 追加）：設施圖按地圖風格切換。
+ * variant 'scene'（預設，風格 A–E）用 IMPROVEMENT_ART（場景式設施圖）；
+ * variant 'single'（風格 F）用 IMPROVEMENT_ART_STYLE_F（單棟大型
+ * 建築圖；農田沿用共用的 farm.webp）。快取鍵包含 variant，
+ * 兩組圖互不干擾；切換風格時設施同步 effect（已依賴 state.mapStyle）
+ * 會重建看板，預載時兩組都預載、切換無等待。
+ *
+ * 按文化分版擴充口（2026-12-21 使用者追加決定，下一批做）：
+ * 風格 F 的單棟圖預定按文化圈再分 8 種設施 × 13 個文化＝104 張，
+ * 路徑 `public/assets/improvements/f/<文化 id>/<設施>.webp`
+ *（農田除外，永遠用共用麥田圖）。查圖邏輯已留好擴充口：
+ * `getImprovementArtPath(type, 'single', cultureId)` 會先指到該文化
+ * 的專屬圖，載入失敗（檔案不存在）時 `ensureImprovementArt`
+ * 自動退回通用版單棟圖；再失敗才回報 failed、呼叫端用備援畫布。
+ * 下一批只要把 104 張圖放進對應目錄（可選：在掛載預載裡加文化版
+ * 預載），不用改查圖邏輯。`getImprovementCultureId` 是唯一的
+ * 農田排除規則集中處（farm 永遠不帶文化）。
  */
 
 export type ImprovementArtType = Exclude<ImprovementType, 'none'>;
+
+/** 設施圖版本：'scene' 場景式（A–E）、'single' 單棟大型建築（F）。 */
+export type ImprovementArtVariant = 'scene' | 'single';
 
 type ArtStatus = 'loading' | 'ready' | 'failed';
 
@@ -20,7 +41,7 @@ interface ArtEntry {
   status: ArtStatus;
 }
 
-const cache = new Map<ImprovementArtType, ArtEntry>();
+const cache = new Map<string, ArtEntry>();
 const listeners = new Set<() => void>();
 
 function hasImage(): boolean {
@@ -31,28 +52,105 @@ function notify(): void {
   listeners.forEach((fn) => fn());
 }
 
+/** 地圖風格對應的設施圖版本：只有風格 F 用單棟圖，其餘皆場景圖。 */
+export function getImprovementArtVariant(styleId: MapStyleId): ImprovementArtVariant {
+  return styleId === 'style_f' ? 'single' : 'scene';
+}
+
+/**
+ * 該設施在該格文化圈下的文化 id（按文化分版擴充口）：
+ * 農田不列入按文化分版（使用者決定），永遠回傳 undefined、
+ * 用共用麥田圖；其餘設施原樣回傳該格文化圈。
+ */
+export function getImprovementCultureId(
+  type: ImprovementArtType,
+  cultureId?: CultureId,
+): CultureId | undefined {
+  if (type === 'farm') return undefined;
+  return cultureId;
+}
+
+/** 風格 F 某文化圈的專屬單棟圖路徑（下一批 104 張圖的落點）。 */
+export function getImprovementArtCulturePath(
+  type: ImprovementArtType,
+  cultureId: CultureId,
+): string {
+  return `/assets/improvements/f/${cultureId}/${type}.webp`;
+}
+
+/**
+ * 某設施在某版本的圖片路徑（純函式，供測試與除錯）。
+ * 查圖順序：'scene' 版一律用場景圖（文化不影響）；'single' 版
+ * 有文化 id 時先指該文化專屬圖（檔案不存在時載入器自動退回
+ * 通用版，見 ensureImprovementArt），無文化 id 或農田時用通用版。
+ */
+export function getImprovementArtPath(
+  type: ImprovementArtType,
+  variant: ImprovementArtVariant = 'scene',
+  cultureId?: CultureId,
+): string {
+  if (variant === 'single') {
+    const culture = getImprovementCultureId(type, cultureId);
+    if (culture) return getImprovementArtCulturePath(type, culture);
+    return IMPROVEMENT_ART_STYLE_F[type];
+  }
+  return IMPROVEMENT_ART[type];
+}
+
+function cacheKey(
+  type: ImprovementArtType,
+  variant: ImprovementArtVariant,
+  cultureId?: CultureId,
+): string {
+  const culture = getImprovementCultureId(type, cultureId);
+  return `${variant}:${culture ?? 'generic'}:${type}`;
+}
+
 /** 開始載入某設施的貼圖（已載入／載入中者不重複觸發）。 */
-export function ensureImprovementArt(type: ImprovementArtType): void {
-  if (!hasImage() || cache.has(type)) return;
+export function ensureImprovementArt(
+  type: ImprovementArtType,
+  variant: ImprovementArtVariant = 'scene',
+  cultureId?: CultureId,
+): void {
+  if (!hasImage()) return;
+  const key = cacheKey(type, variant, cultureId);
+  if (cache.has(key)) return;
   const img = new Image();
   const entry: ArtEntry = { img, status: 'loading' };
-  cache.set(type, entry);
+  cache.set(key, entry);
+  // 文化專屬圖不存在時退回通用版（只重試一次）：先試專屬圖路徑，
+  // 失敗再試同版本的通用圖；通用圖也失敗才標 failed。
+  const primaryPath = getImprovementArtPath(type, variant, cultureId);
+  const fallbackPath =
+    variant === 'single' && getImprovementCultureId(type, cultureId)
+      ? IMPROVEMENT_ART_STYLE_F[type]
+      : null;
+  let fallbackTried = false;
   img.onload = () => {
     entry.status = 'ready';
     notify();
   };
   img.onerror = () => {
+    if (fallbackPath && !fallbackTried) {
+      fallbackTried = true;
+      img.src = fallbackPath;
+      return;
+    }
     entry.status = 'failed';
     notify();
   };
-  img.src = IMPROVEMENT_ART[type];
+  img.src = primaryPath;
 }
 
 /** 預載全部 9 種設施貼圖；任一張載入完成或失敗時呼叫 onChange（供畫面重繪）。 */
-export function preloadImprovementArt(onChange?: () => void): void {
+export function preloadImprovementArt(
+  onChange?: () => void,
+  variant: ImprovementArtVariant = 'scene',
+  cultureId?: CultureId,
+): void {
   if (onChange) listeners.add(onChange);
   (Object.keys(IMPROVEMENT_ART) as ImprovementArtType[]).forEach((id) =>
-    ensureImprovementArt(id),
+    ensureImprovementArt(id, variant, cultureId),
   );
 }
 
@@ -61,26 +159,41 @@ export function removeImprovementArtListener(onChange: () => void): void {
   listeners.delete(onChange);
 }
 
-export function isImprovementArtReady(type: ImprovementArtType): boolean {
-  return cache.get(type)?.status === 'ready';
+export function isImprovementArtReady(
+  type: ImprovementArtType,
+  variant: ImprovementArtVariant = 'scene',
+  cultureId?: CultureId,
+): boolean {
+  return cache.get(cacheKey(type, variant, cultureId))?.status === 'ready';
 }
 
-export function isImprovementArtFailed(type: ImprovementArtType): boolean {
-  return cache.get(type)?.status === 'failed';
+export function isImprovementArtFailed(
+  type: ImprovementArtType,
+  variant: ImprovementArtVariant = 'scene',
+  cultureId?: CultureId,
+): boolean {
+  return cache.get(cacheKey(type, variant, cultureId))?.status === 'failed';
 }
 
 /** 已載入完成的原始圖片；未完成或失敗時回傳 null（呼叫端用備援）。 */
-export function getImprovementArtImage(type: ImprovementArtType): HTMLImageElement | null {
-  const entry = cache.get(type);
+export function getImprovementArtImage(
+  type: ImprovementArtType,
+  variant: ImprovementArtVariant = 'scene',
+  cultureId?: CultureId,
+): HTMLImageElement | null {
+  const entry = cache.get(cacheKey(type, variant, cultureId));
   if (!entry || entry.status !== 'ready' || !entry.img) return null;
   return entry.img;
 }
 
 /** 供測試／除錯：目前快取狀態一覽。 */
-export function getImprovementArtStatus(): Record<ImprovementArtType, ArtStatus | 'unstarted'> {
+export function getImprovementArtStatus(
+  variant: ImprovementArtVariant = 'scene',
+  cultureId?: CultureId,
+): Record<ImprovementArtType, ArtStatus | 'unstarted'> {
   const out = {} as Record<ImprovementArtType, ArtStatus | 'unstarted'>;
   (Object.keys(IMPROVEMENT_ART) as ImprovementArtType[]).forEach((id) => {
-    out[id] = cache.get(id)?.status ?? 'unstarted';
+    out[id] = cache.get(cacheKey(id, variant, cultureId))?.status ?? 'unstarted';
   });
   return out;
 }

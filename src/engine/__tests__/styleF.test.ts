@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import {
+  IMPROVEMENT_ART,
+  IMPROVEMENT_ART_STYLE_F,
+  MAP_STYLES,
+  MAP_STYLE_ORDER,
+} from '../../data/assets';
+import { getImprovementBoardTextureKey } from '../../utils/improvementBoard';
+import {
+  getImprovementArtCulturePath,
+  getImprovementArtPath,
+  getImprovementArtVariant,
+  getImprovementCultureId,
+} from '../../utils/improvementArt';
+
+// 測試環境不用 node:fs（專案未裝 @types/node，tsc 會報錯），
+// 改用 Vite 的 import.meta.glob 驗證 public/ 下的圖檔確實存在。
+const styleFFiles = import.meta.glob('/public/assets/improvements/f/*.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
+const SINGLE_TYPES = [
+  'pasture',
+  'village',
+  'market',
+  'academy',
+  'caravanserai',
+  'irrigation_canal',
+  'horse_breeding',
+  'citadel',
+] as const;
+
+describe('風格 F · 單棟建築繪畫地形（第 6 種大地圖風格）', () => {
+  it('registers style_f in MAP_STYLES and MAP_STYLE_ORDER (A–E untouched)', () => {
+    expect(MAP_STYLE_ORDER).toEqual([
+      'style_a',
+      'style_b',
+      'style_c',
+      'style_d',
+      'style_e',
+      'style_f',
+    ]);
+    expect(Object.keys(MAP_STYLES)).toHaveLength(6);
+    const def = MAP_STYLES.style_f;
+    expect(def.shortName).toBe('F 單棟');
+    expect(def.reliefScale).toBe(1.0);
+    // 地形底圖沿用風格 E 的 13 區合成總貼圖，只換設施貼圖。
+    expect(def.texturePath).toBe(MAP_STYLES.style_e.texturePath);
+    expect(def.texturePath).toBe('/assets/maps/eurasia_style_e.jpg');
+  });
+
+  it('keeps scene-style IMPROVEMENT_ART for styles A–E (9 types)', () => {
+    expect(Object.keys(IMPROVEMENT_ART)).toHaveLength(9);
+    expect(IMPROVEMENT_ART.pasture).toBe('/assets/improvements/pasture.webp');
+    expect(IMPROVEMENT_ART.citadel).toBe('/assets/improvements/citadel.webp');
+  });
+
+  it('has a style-F art entry for all 9 types; farm reuses the shared wheat field', () => {
+    expect(Object.keys(IMPROVEMENT_ART_STYLE_F)).toHaveLength(9);
+    expect(IMPROVEMENT_ART_STYLE_F.farm).toBe('/assets/improvements/farm.webp');
+    for (const type of SINGLE_TYPES) {
+      expect(IMPROVEMENT_ART_STYLE_F[type]).toBe(`/assets/improvements/f/${type}.webp`);
+    }
+  });
+
+  it('has all 8 single-building images on disk', () => {
+    const keys = Object.keys(styleFFiles);
+    expect(keys).toHaveLength(8);
+    for (const type of SINGLE_TYPES) {
+      expect(
+        keys.some((k) => k.endsWith(`/improvements/f/${type}.webp`)),
+        `${type} 缺少風格 F 單棟圖 /assets/improvements/f/${type}.webp`,
+      ).toBe(true);
+    }
+  });
+
+  it('resolves the facility art variant from the map style', () => {
+    expect(getImprovementArtVariant('style_f')).toBe('single');
+    for (const id of ['style_a', 'style_b', 'style_c', 'style_d', 'style_e'] as const) {
+      expect(getImprovementArtVariant(id)).toBe('scene');
+    }
+  });
+
+  it('resolves the facility art path per variant; farm is shared', () => {
+    expect(getImprovementArtPath('pasture', 'single')).toBe(
+      '/assets/improvements/f/pasture.webp',
+    );
+    expect(getImprovementArtPath('pasture', 'scene')).toBe('/assets/improvements/pasture.webp');
+    expect(getImprovementArtPath('pasture')).toBe('/assets/improvements/pasture.webp');
+    expect(getImprovementArtPath('farm', 'single')).toBe('/assets/improvements/farm.webp');
+    expect(getImprovementArtPath('farm', 'scene')).toBe('/assets/improvements/farm.webp');
+  });
+
+  it('keeps the scene texture key format and separates the single variant key', () => {
+    expect(getImprovementBoardTextureKey('farm', '#c98a2c')).toBe('farm|#c98a2c');
+    expect(getImprovementBoardTextureKey('farm', '#c98a2c', 'scene')).toBe('farm|#c98a2c');
+    expect(getImprovementBoardTextureKey('farm', '#c98a2c', 'single')).toBe(
+      'single|farm|#c98a2c',
+    );
+    expect(getImprovementBoardTextureKey('pasture', '#c98a2c', 'single')).not.toBe(
+      getImprovementBoardTextureKey('pasture', '#c98a2c', 'scene'),
+    );
+  });
+
+  it('resolves the per-culture single-building path (extension hook, no culture art yet)', () => {
+    expect(getImprovementArtCulturePath('pasture', 'mongol')).toBe(
+      '/assets/improvements/f/mongol/pasture.webp',
+    );
+    expect(getImprovementArtCulturePath('citadel', 'egyptian')).toBe(
+      '/assets/improvements/f/egyptian/citadel.webp',
+    );
+    // 有文化 id 時先指專屬圖（檔案不存在時載入器自動退回通用版）。
+    expect(getImprovementArtPath('pasture', 'single', 'mongol')).toBe(
+      '/assets/improvements/f/mongol/pasture.webp',
+    );
+    expect(getImprovementArtPath('pasture', 'single')).toBe(
+      '/assets/improvements/f/pasture.webp',
+    );
+    // 場景版不受文化影響。
+    expect(getImprovementArtPath('pasture', 'scene', 'mongol')).toBe(
+      '/assets/improvements/pasture.webp',
+    );
+  });
+
+  it('excludes farm from per-culture versioning (shared wheat field only)', () => {
+    expect(getImprovementCultureId('farm', 'mongol')).toBeUndefined();
+    expect(getImprovementCultureId('farm')).toBeUndefined();
+    expect(getImprovementCultureId('pasture', 'mongol')).toBe('mongol');
+    expect(getImprovementCultureId('pasture')).toBeUndefined();
+    expect(getImprovementArtPath('farm', 'single', 'mongol')).toBe(
+      '/assets/improvements/farm.webp',
+    );
+    // 農田的看板鍵不帶文化段（呼叫端已用 getImprovementCultureId 排除）。
+    expect(getImprovementBoardTextureKey('farm', '#c98a2c', 'single', undefined)).toBe(
+      'single|farm|#c98a2c',
+    );
+  });
+
+  it('separates the board texture key per culture in the single variant', () => {
+    expect(getImprovementBoardTextureKey('pasture', '#c98a2c', 'single', 'mongol')).toBe(
+      'single|mongol|pasture|#c98a2c',
+    );
+    expect(getImprovementBoardTextureKey('pasture', '#c98a2c', 'single', 'egyptian')).toBe(
+      'single|egyptian|pasture|#c98a2c',
+    );
+    expect(getImprovementBoardTextureKey('pasture', '#c98a2c', 'single', 'mongol')).not.toBe(
+      getImprovementBoardTextureKey('pasture', '#c98a2c', 'single', 'egyptian'),
+    );
+    // 場景版的鍵不受文化影響。
+    expect(getImprovementBoardTextureKey('pasture', '#c98a2c', 'scene', 'mongol')).toBe(
+      'pasture|#c98a2c',
+    );
+  });
+});

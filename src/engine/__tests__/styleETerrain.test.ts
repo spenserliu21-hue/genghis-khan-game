@@ -35,8 +35,8 @@ const mapFiles = import.meta.glob('/public/assets/maps/*.jpg', {
 
 describe('風格 E · 文化分區繪畫地形（方案 b：合成總貼圖）', () => {
   it('registers style_e in MAP_STYLES and MAP_STYLE_ORDER (A–D untouched)', () => {
-    expect(MAP_STYLE_ORDER).toEqual(['style_a', 'style_b', 'style_c', 'style_d', 'style_e']);
-    expect(Object.keys(MAP_STYLES)).toHaveLength(5);
+    expect(MAP_STYLE_ORDER).toEqual(['style_a', 'style_b', 'style_c', 'style_d', 'style_e', 'style_f']);
+    expect(Object.keys(MAP_STYLES)).toHaveLength(6);
     const def = MAP_STYLES.style_e;
     expect(def.texturePath).toBe('/assets/maps/eurasia_style_e.jpg');
     expect(def.reliefScale).toBe(1.0);

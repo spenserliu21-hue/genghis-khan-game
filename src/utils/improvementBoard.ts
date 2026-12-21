@@ -1,5 +1,6 @@
-import type { ImprovementType } from '../types/game';
+import type { CultureId, ImprovementType } from '../types/game';
 import { hexKey } from './hex';
+import type { ImprovementArtVariant } from './improvementArt';
 
 /**
  * 3D 地圖設施本體（設施圖平鋪地面）。
@@ -60,12 +61,23 @@ export function isImprovementSelected(
   return selectedHexKey === hexKey(col, row);
 }
 
-/** 看板紋理快取鍵：設施種類＋擁有者勢力色。 */
+/**
+ * 看板紋理快取鍵：設施種類＋擁有者勢力色；'single' 版本（風格 F）
+ * 另加前綴與場景版區分，'scene'（預設）維持舊鍵格式不變；
+ * 有文化 id 時再加文化段（按文化分版擴充口），同一設施在不同
+ * 文化圈有各自的快取紋理，農田不帶文化（呼叫端已用
+ * getImprovementCultureId 排除）。
+ */
 export function getImprovementBoardTextureKey(
   type: ImprovementArtType,
   ownerColor: string,
+  variant: ImprovementArtVariant = 'scene',
+  cultureId?: CultureId,
 ): string {
-  return `${type}|${ownerColor}`;
+  if (variant === 'scene') return `${type}|${ownerColor}`;
+  return cultureId
+    ? `${variant}|${cultureId}|${type}|${ownerColor}`
+    : `${variant}|${type}|${ownerColor}`;
 }
 
 /**

@@ -43,7 +43,7 @@ export type GeneralStatus = 'active' | 'wandering' | 'unborn' | 'deceased';
 
 export type TalentFocus = 'domestic' | 'military' | 'balanced';
 
-export type MapStyleId = 'style_a' | 'style_b' | 'style_c' | 'style_d' | 'style_e';
+export type MapStyleId = 'style_a' | 'style_b' | 'style_c' | 'style_d' | 'style_e' | 'style_f';
 
 export type TerrainType =
   | 'ocean'
