@@ -77,7 +77,7 @@ export const CustomCreatorModal: React.FC<CustomCreatorModalProps> = ({
   // Faction creator state
   const [factionName, setFactionName] = useState('大明新朝');
   const [factionColorIdx, setFactionColorIdx] = useState(0);
-  const [factionCulture, setFactionCulture] = useState<CultureId>('chinese');
+  const [factionCulture, setFactionCulture] = useState<CultureId>('north_chinese');
   const [factionRegion, setFactionRegion] = useState<RegionTag>('chinese');
   const [rulerId, setRulerId] = useState<string>(customGenerals[0]?.id ?? '');
   const [retainerIds, setRetainerIds] = useState<string[]>([]);

@@ -1100,6 +1100,110 @@ select {
   }
 }
 
+/* 單挑特寫對決動畫（Phase 3B-26）：雙方名牌由兩側滑向中央對峙。 */
+@keyframes duelSlideInLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes duelSlideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.duel-token-left {
+  animation: duelSlideInLeft 0.45s ease-out;
+}
+
+.duel-token-right {
+  animation: duelSlideInRight 0.45s ease-out;
+}
+
+/* 事件劇場動態演出（Phase 3C 劇場）：配圖緩慢推近（Ken Burns）、
+ * 標題與選項依序淡入上浮；純 CSS，不引入動畫框架。 */
+@keyframes eventArtKenBurns {
+  from {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+}
+
+@keyframes eventFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.event-art-wrap {
+  margin: 0 0 14px;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid #8a6d3b;
+}
+
+.event-art-img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  animation: eventArtKenBurns 1.6s ease-out both;
+}
+
+.event-fade-up {
+  animation: eventFadeUp 0.5s ease-out both;
+}
+
+/* 劇場瀏覽器：縮圖格與左右切換（標題畫面 EventTheatreModal）。 */
+.theatre-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 10px;
+}
+
+.theatre-thumb {
+  text-align: left;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid #8a6d3b;
+  background: #2a2118;
+  color: #f3e6c8;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.theatre-thumb.selected {
+  border-color: #f0c067;
+  outline: 2px solid rgba(240, 192, 103, 0.55);
+}
+
+.theatre-thumb img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
 .contextual-header {
   display: flex;
   align-items: center;
@@ -1483,7 +1587,7 @@ select {
   flex-wrap: wrap;
 }
 
-.faction-grid-10 {
+.faction-grid-12 {
   grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)) !important;
 }
 
@@ -1907,6 +2011,18 @@ select {
   background: rgba(88, 152, 224, 0.25);
   border: 1px solid #7fb7f5;
   color: #c7e1ff;
+}
+
+.role-leader {
+  background: rgba(126, 232, 168, 0.18);
+  border: 1px solid #7ee8a8;
+  color: #b9f5cf;
+}
+
+.role-idle {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid #8a7a5f;
+  color: #cbbfa5;
 }
 
 .stat-up {

@@ -2,6 +2,7 @@ import { CUSTOM_PORTRAITS } from '../data/assets';
 import {
   BUILD_ACTIONS,
   CULTURES,
+  IMPROVEMENT_LABELS,
   SEASON_LABELS,
   SEASON_ORDER,
   TERRAINS,
@@ -26,8 +27,10 @@ import type {
   CaravanTradeEstimate,
   City,
   CityIncomePreview,
+  CultureId,
   CultureLevels,
   CustomGeneralDraft,
+  FactionRelation,
   GameState,
   General,
   GeneralGender,
@@ -35,14 +38,18 @@ import type {
   LogEntry,
   MapStyleId,
   NewGameOptions,
+  PendingDaughterChoice,
   RegionTag,
+  RelationStatus,
   Season,
   SpecialtyId,
   TalentFocus,
   TaxRate,
+  Unit,
   UnitAptitudes,
   UnitType,
 } from '../types/game';
+import { clampGeneralLoyalty, DEMOTED_LOYALTY, isLoyaltyExempt } from '../types/game';
 import {
   findBestPath,
   findRoadBuildPath,
@@ -53,6 +60,32 @@ import {
   hexKey,
   parseHexKey,
 } from '../utils/hex';
+import { getCultureAt } from '../utils/cultureMap';
+import { SIEGE_GATE_MAX_HP } from './tacticalBattle';
+import {
+  evaluateHistoricalEvents,
+  getActiveFactionModifierValue,
+  pruneExpiredFactionModifiers,
+} from './historicalEvents';
+import {
+  applyWhiteDisasterApPenalty,
+  evaluateSeasonalEncounters,
+  maybeTriggerTombTreasure,
+  recordMarriageEncounter,
+  royalDebutCounterKey,
+} from './seasonalEncounters';
+import { runAiDiplomacy } from './aiDiplomacy';
+import {
+  applyMentorTraining,
+  checkEndings,
+  decideDaughterRoute,
+  getDebutAge,
+  getFactionCapital,
+  resolveDaughterChoice,
+  updatePeaceCounters,
+  DIPLOMACY_MARRIAGE_PRINCESS_PRESTIGE,
+  DIPLOMACY_MARRIAGE_PRINCESS_VALUE,
+} from './royalFamily';
 
 export interface ActionResult {
   state: GameState;
@@ -128,6 +161,7 @@ export function createInitialGameState(
   options?: NewGameOptions
 ): GameState {
   const lifespanMode = options?.lifespanMode ?? 'historical';
+  const growthMode = options?.growthMode ?? 'normal';
   const customFaction = options?.customFaction;
   const effectivePlayerId = customFaction ? 'custom_player' : playerFactionId;
 
@@ -137,6 +171,19 @@ export function createInitialGameState(
   const cities = { ...world.cities };
   const generals = { ...world.generals };
   const units = { ...world.units };
+
+  // Phase 4（王室傳承）：各勢力補王室欄位預設值（後宮／待嫁公主／繼承次數／
+  // 跨文化商隊趟數／和平季數）；舊存檔由 migrateGameState 補同樣預設值。
+  for (const [id, f] of Object.entries(factions)) {
+    factions[id] = {
+      ...f,
+      harem: f.harem ?? [],
+      princesses: f.princesses ?? [],
+      successionCount: f.successionCount ?? 0,
+      crossCultureCaravanTrips: f.crossCultureCaravanTrips ?? 0,
+      peaceSeasons: f.peaceSeasons ?? 0,
+    };
+  }
 
   // Inject custom generals saved in creator (unless already wired as custom faction members below)
   const customDrafts = options?.customGenerals ?? [];
@@ -221,6 +268,7 @@ export function createInitialGameState(
         specialty: specDef.name,
         cultureLevels: { ...cultureInfo.baseCultureLevels },
         investedThisTurn: false,
+        searchedThisTurn: false,
       };
       cities[newCityId] = capitalCity;
       tiles[key] = {
@@ -264,6 +312,14 @@ export function createInitialGameState(
       isPlayer: true,
       gold: 1200,
       food: 1400,
+      // Phase 3C-3：聲望開局預設 50。
+      prestige: 50,
+      // Phase 4（王室傳承）：自創勢力亦補王室欄位預設值。
+      harem: [],
+      princesses: [],
+      successionCount: 0,
+      crossCultureCaravanTrips: 0,
+      peaceSeasons: 0,
       description: `由${rulerName}於 1206 年創立的新興勢力，自「${capitalCity.name}」崛起逐鹿歐亞！`,
     };
 
@@ -293,36 +349,36 @@ export function createInitialGameState(
       }
     }
 
-    // Spawn starting Worker & Scout units for custom faction
-    const workerId = `unit_custom_worker_${entitySeq++}`;
-    units[workerId] = {
-      id: workerId,
-      name: `${factions[cfId].name.slice(0, 2)}第一工作隊`,
-      type: 'worker',
-      factionId: cfId,
-      col: capitalCity.col,
-      row: capitalCity.row,
-      ap: 6,
-      maxAp: 6,
-      strength: 30,
-    };
-    const neighbor =
-      getNeighbors(capitalCity.col, capitalCity.row, MAP_COLS, MAP_ROWS).find((n) => {
-        const nt = tiles[hexKey(n.col, n.row)];
-        return nt && TERRAINS[nt.terrain].passable;
-      }) ?? { col: capitalCity.col, row: capitalCity.row };
-    const scoutId = `unit_custom_scout_${entitySeq++}`;
-    units[scoutId] = {
-      id: scoutId,
-      name: `${factions[cfId].name.slice(0, 2)}巡邏騎兵`,
-      type: 'scout',
-      factionId: cfId,
-      col: neighbor.col,
-      row: neighbor.row,
-      ap: 9,
-      maxAp: 9,
-      strength: 100,
-    };
+    // Spawn the starting Work Corps for the custom faction — led only.
+    // The worker is led by a retainer stationed in the capital (highest
+    // politics, non-ruler); if no retainer can be assigned, no opening
+    // worker is spawned at all — never an unled one. No opening combat
+    // units (Phase 3B-21).
+    const customLeader = Object.values(generals)
+      .filter(
+        (g) =>
+          g.status === 'active' &&
+          g.factionId === cfId &&
+          g.cityId === capitalCity.id &&
+          !g.isRuler
+      )
+      .sort((a, b) => b.politics - a.politics)[0];
+    if (customLeader) {
+      const workerId = `unit_custom_worker_${entitySeq++}`;
+      units[workerId] = {
+        id: workerId,
+        name: `${factions[cfId].name.slice(0, 2)}第一工作隊`,
+        type: 'worker',
+        factionId: cfId,
+        generalId: customLeader.id,
+        homeCityId: capitalCity.id,
+        col: capitalCity.col,
+        row: capitalCity.row,
+        ap: 6,
+        maxAp: 6,
+        strength: 30,
+      };
+    }
   }
 
   const playerFaction = factions[effectivePlayerId] ?? Object.values(factions)[0];
@@ -332,6 +388,11 @@ export function createInitialGameState(
     started: true,
     mapStyle,
     lifespanMode,
+    // Phase 4（王室傳承）：子嗣成長模式（預設 15 歲成年）與王室／結局欄位。
+    growthMode,
+    pendingDaughterChoice: null,
+    endingsAchieved: [],
+    pendingEnding: null,
     lastTalentDiscoveryYear: 0,
     year: 1206,
     season: 'spring',
@@ -346,9 +407,22 @@ export function createInitialGameState(
     units,
     caravans: world.caravans,
     market: createMarketState('spring', 1),
+    // Phase 3C-1：外交關係層——開局全數中立、關係值 0。
+    relations: buildDefaultRelations(Object.keys(factions)),
+    // Phase 3C-3：歷史事件——開局尚無已觸發事件、無待決事件、無圍困計數。
+    triggeredEvents: [],
+    pendingEvent: null,
+    eventCounters: {},
+    // Phase 3C-4：季節奇遇——開局無待決奇遇、無聯姻／出仕記錄。
+    pendingEncounter: null,
+    encounterCounters: {},
+    // Phase 3C-5：AI 外交提示（本季尚無）與玩家宣戰紀錄（開局尚無）。
+    aiDiplomacyAlerts: [],
+    playerDeclaredWars: {},
     playerFactionId: playerFaction.id,
     selectedHexKey: null,
     selectedUnitId: null,
+    pendingBattle: null,
     logs: [
       createLog(
         1206,
@@ -564,8 +638,14 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
     }
   }
   const govMult = 1 + govBonusPct / 100;
-  const goldIncome = Math.round(goldIncomeRaw * govMult);
-  const foodIncome = Math.round(foodIncomeRaw * govMult);
+  // Phase 3C-3（EV-20 A 田稅減收）：事件田稅修正乘在金收入上。
+  const taxIncomeMult =
+    1 + getActiveFactionModifierValue(state, city.factionId, 'taxIncome');
+  const goldIncome = Math.round(goldIncomeRaw * govMult * taxIncomeMult);
+  // Phase 3C-4（SE-08 邊境疫病）：糧食消耗修正乘在糧食收入上（負值表消耗增加）。
+  const foodIncomeMult =
+    1 + getActiveFactionModifierValue(state, city.factionId, 'foodIncome');
+  const foodIncome = Math.round(foodIncomeRaw * govMult * foodIncomeMult);
 
   const loyaltyFactor = city.loyalty >= 75 ? 1.15 : city.loyalty < 50 ? 0.6 : 1;
   const taxPopMult = city.taxRate === 'low' ? 1.35 : city.taxRate === 'high' ? 0.65 : 1;
@@ -694,6 +774,452 @@ export function moveUnit(
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* Phase 3B-19：大地圖遭遇觸發與攻城都市歸屬                            */
+/* ------------------------------------------------------------------ */
+
+/** 戰鬥部隊（工作隊不參戰，與戰術會話層的 isCombatUnit 同一口徑）。 */
+function isCombatUnitLocal(unit: Unit): boolean {
+  return unit.type !== 'worker';
+}
+
+/**
+ * 攻城守軍：先找站在城格上的同勢力戰鬥部隊，再找鄰接城格的同勢力
+ * 戰鬥部隊；各取兵力最強者。皆無時回傳 null（空城，可直接佔領）。
+ */
+export function findSiegeDefender(state: GameState, city: City): Unit | null {
+  const defenders = Object.values(state.units).filter(
+    (u) => u.factionId === city.factionId && isCombatUnitLocal(u)
+  );
+  const onCity = defenders
+    .filter((u) => u.col === city.col && u.row === city.row)
+    .sort((a, b) => b.strength - a.strength);
+  if (onCity.length > 0) return onCity[0];
+  const adjacent = defenders
+    .filter((u) => hexDistance(u, city) <= 1)
+    .sort((a, b) => b.strength - a.strength);
+  return adjacent[0] ?? null;
+}
+
+export interface MoveEncounter {
+  kind: 'field' | 'siege';
+  /** 目標敵軍 id；null 表示空城（無守軍，可直接佔領，不開戰）。 */
+  targetUnitId: string | null;
+  /** 攻城目標都市 id；野戰為 null。 */
+  targetCityId: string | null;
+  /** 目標所屬勢力 id（Phase 3C-1：攻擊守門與自動宣戰用）。 */
+  targetFactionId: string | null;
+  /** 攻擊被外交守門擋下時的原因（同盟／停戰／附庸）；可攻擊時為 null。 */
+  blockedReason: string | null;
+  cityName: string | null;
+  defenderName: string | null;
+  defenderFactionName: string | null;
+  attackerName: string;
+  /** TR-11 孫子兵法伏擊（Phase 3B-27，(b) 類第 3 項）：守方有參戰部隊的
+   * 帶隊武將持有孫子兵法且擲骰命中時為 true，伏擊方為守方勢力。 */
+  ambush: boolean;
+  ambushFactionId: string | null;
+}
+
+/**
+ * TR-11 孫子兵法伏擊（Phase 3B-27，(b) 類第 3 項）：
+ * - 觸發條件：守方參戰部隊（目標敵軍＋其鄰接同勢力戰鬥部隊，與
+ *   createBattleSession 同口徑）中，有帶隊武將持有孫子兵法（TR-11）。
+ * - 機率 25%（SPEC §3.2「奇襲／埋伏成功率 +25%」；確定性亂數，同一
+ *   種子結果穩定，測試可覆寫種子）。
+ * - 效果見 tacticalBattle.applyAmbush：伏兵方先手、首回合 AP +2，
+ *   對方全軍士氣 -10。
+ */
+export const SUN_TZU_TREASURE_ID = 'TR-11';
+export const AMBUSH_CHANCE = 0.25;
+
+/** 確定性擲骰：mulberry32 取第一個值（與戰術引擎同一亂數族）。 */
+export function ambushRoll(seed: number): boolean {
+  let a = seed >>> 0;
+  a = (a + 0x6d2b79f5) >>> 0;
+  let t = a;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  const roll = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  return roll < AMBUSH_CHANCE;
+}
+
+export function getAmbushForEncounter(
+  state: GameState,
+  attackerUnitId: string,
+  targetUnitId: string,
+  seed: number
+): { ambushed: boolean; ambushFactionId: string | null } {
+  const noAmbush = { ambushed: false, ambushFactionId: null as string | null };
+  const attacker = state.units[attackerUnitId];
+  const target = state.units[targetUnitId];
+  if (!attacker || !target) return noAmbush;
+  if (attacker.factionId === target.factionId) return noAmbush;
+  const defenderIds = [
+    targetUnitId,
+    ...Object.values(state.units)
+      .filter(
+        (u) =>
+          u.id !== targetUnitId &&
+          u.factionId === target.factionId &&
+          isCombatUnitLocal(u) &&
+          hexDistance(target, u) <= 1
+      )
+      .map((u) => u.id),
+  ].slice(0, 4);
+  const hasSunTzu = defenderIds.some((id) => {
+    const unit = state.units[id];
+    const general = unit?.generalId ? state.generals[unit.generalId] : undefined;
+    return (general?.treasureIds ?? []).includes(SUN_TZU_TREASURE_ID);
+  });
+  if (!hasSunTzu) return noAmbush;
+  if (!ambushRoll(seed)) return noAmbush;
+  return { ambushed: true, ambushFactionId: target.factionId };
+}
+
+/* ------------------------------------------------------------------ */
+/* TR-19 雙龍虎符：遠征糧耗（Phase 3B-27，(b) 類第 4 項）               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 遠征糧耗（最小實作）：遊戲原本沒有「部隊每季耗糧」概念，糧食只有勢力
+ * 層級的都市歲入。本項新增：部隊停在非自家領土（所在格 ownerFactionId
+ * 不是自己勢力，含無主地）時，每季耗糧；自家領土內不耗糧。商隊不走
+ * 部隊糧耗（商隊是獨立的 Caravan 紀錄，不在 units 裡）。
+ * - 基準：每支部隊每季 20 糧（本項新增數字，寫進 SPEC §3.2）。
+ * - TR-19 雙龍虎符：帶隊武將持有時，該部隊遠征糧耗 -15%（每季 17 糧；
+ *   SPEC 原有效果數字，使用者 2026-12-20 決定改回 -15%。基準取 20 而
+ *   非 10，是為了讓 -15% 落在整數（20 × 0.85 = 17）；10 的 -15% 是
+ *   8.5 糧，會出現小數糧食）。
+ */
+export const TIGER_TALLY_TREASURE_ID = 'TR-19';
+export const EXPEDITION_FOOD_PER_UNIT = 20;
+export const TIGER_TALLY_DISCOUNT_RATE = 0.15;
+
+export function getUnitExpeditionFoodInfo(
+  state: GameState,
+  unit: Unit
+): { cost: number; abroad: boolean; discounted: boolean } {
+  const tile = state.tiles[hexKey(unit.col, unit.row)];
+  const abroad = tile?.ownerFactionId !== unit.factionId;
+  if (!abroad) return { cost: 0, abroad: false, discounted: false };
+  const general = unit.generalId ? state.generals[unit.generalId] : undefined;
+  const discounted = (general?.treasureIds ?? []).includes(TIGER_TALLY_TREASURE_ID);
+  return {
+    cost: discounted
+      ? Math.round(EXPEDITION_FOOD_PER_UNIT * (1 - TIGER_TALLY_DISCOUNT_RATE))
+      : EXPEDITION_FOOD_PER_UNIT,
+    abroad: true,
+    discounted,
+  };
+}
+
+/** 某勢力本季遠征糧耗總額（供 endTurn 扣除與測試用）。 */
+export function calcExpeditionFoodCost(
+  state: GameState,
+  factionId: string
+): { total: number; unitCount: number; discountedCount: number } {
+  let total = 0;
+  let unitCount = 0;
+  let discountedCount = 0;
+  for (const unit of Object.values(state.units)) {
+    if (unit.factionId !== factionId) continue;
+    const info = getUnitExpeditionFoodInfo(state, unit);
+    if (!info.abroad) continue;
+    total += info.cost;
+    unitCount += 1;
+    if (info.discounted) discountedCount += 1;
+  }
+  return { total, unitCount, discountedCount };
+}
+
+/**
+ * 玩家部隊點選目標格時是否觸發遭遇戰（不移動、不改狀態，純判斷）：
+ * - 目標格有敵方戰鬥部隊 → 野戰；該敵軍站在己方都市格上 → 攻城戰。
+ * - 目標格為敵方都市 → 攻城戰；有守軍時目標為守軍，無守軍時為空城
+ *   （targetUnitId 為 null，確認後直接佔領，不開戰）。
+ * - 其餘情形（空地、友軍格、工作隊、商隊）回傳 null，走正常移動。
+ * 敵方都市格與敵軍格本就被 getReachableHexes 擋下、點了也移不進去，
+ * 故此判斷須在 App 的 handleMoveUnit 呼叫 moveUnit 之前先攔截。
+ */
+export function getMoveEncounter(
+  state: GameState,
+  unitId: string,
+  targetCol: number,
+  targetRow: number
+): MoveEncounter | null {
+  const unit = state.units[unitId];
+  if (!unit || unit.factionId !== state.playerFactionId) return null;
+  if (!isCombatUnitLocal(unit)) return null;
+
+  const enemyUnit = Object.values(state.units).find(
+    (u) =>
+      u.factionId !== unit.factionId &&
+      isCombatUnitLocal(u) &&
+      u.col === targetCol &&
+      u.row === targetRow
+  );
+  if (enemyUnit) {
+    const tile = state.tiles[hexKey(targetCol, targetRow)];
+    const city = tile?.cityId ? state.cities[tile.cityId] : undefined;
+    const isSiege = Boolean(city && city.factionId === enemyUnit.factionId);
+    const ambush = getAmbushForEncounter(
+      state,
+      unit.id,
+      enemyUnit.id,
+      deriveBattleSeed(state, unit.id)
+    );
+    return {
+      kind: isSiege ? 'siege' : 'field',
+      targetUnitId: enemyUnit.id,
+      targetCityId: isSiege ? city!.id : null,
+      targetFactionId: enemyUnit.factionId,
+      blockedReason: getAttackBlockReason(state, unit.factionId, enemyUnit.factionId),
+      cityName: isSiege ? city!.name : null,
+      defenderName: enemyUnit.name,
+      defenderFactionName:
+        state.factions[enemyUnit.factionId]?.name ?? enemyUnit.factionId,
+      attackerName: unit.name,
+      ambush: ambush.ambushed,
+      ambushFactionId: ambush.ambushFactionId,
+    };
+  }
+
+  const city = Object.values(state.cities).find(
+    (c) => c.col === targetCol && c.row === targetRow && c.factionId !== unit.factionId
+  );
+  if (city) {
+    const defender = findSiegeDefender(state, city);
+    const ambush = defender
+      ? getAmbushForEncounter(state, unit.id, defender.id, deriveBattleSeed(state, unit.id))
+      : { ambushed: false, ambushFactionId: null as string | null };
+    return {
+      kind: 'siege',
+      targetUnitId: defender?.id ?? null,
+      targetCityId: city.id,
+      targetFactionId: city.factionId,
+      blockedReason: getAttackBlockReason(state, unit.factionId, city.factionId),
+      cityName: city.name,
+      defenderName: defender?.name ?? null,
+      defenderFactionName: state.factions[city.factionId]?.name ?? city.factionId,
+      attackerName: unit.name,
+      ambush: ambush.ambushed,
+      ambushFactionId: ambush.ambushFactionId,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * 佔領都市（Phase 3B-19 攻城歸屬，空城直接佔領與攻城戰勝利共用）：
+ * - 都市改屬新勢力。
+ * - 太守與駐紮該城的原勢力現役武將改為在野（status 'wandering'、
+ *   factionId null、role 'wandering'，cityId 留在該城），沿用辭官下野
+ *   的既有規則：身上寶物歸入城庫（ownerGeneralId null、cityId 為該城），
+ *   武將 treasureIds 清空；太守職撤除（governorGeneralId null）。
+ * - 原勢力的軍師若在其中，一併清除該勢力的 advisorGeneralId。
+ * - 君主若為太守／駐紮武將亦同樣改為在野（該勢力其餘都市不受影響）。
+ * 不動：都市人口、忠誠、文化等級、規模、稅率；城內未參戰的原勢力
+ * 部隊留在原地（可於下季自行移動離開）。
+ */
+export function captureCity(
+  state: GameState,
+  cityId: string,
+  newFactionId: string
+): ActionResult & { releasedGeneralNames: string[] } {
+  const city = state.cities[cityId];
+  if (!city) return { state, ok: false, error: '找不到指定都市。', releasedGeneralNames: [] };
+  if (city.factionId === newFactionId) {
+    return { state, ok: false, error: '該都市已屬此勢力。', releasedGeneralNames: [] };
+  }
+  const oldFactionId = city.factionId;
+  const newFaction = state.factions[newFactionId];
+  if (!newFaction) {
+    return { state, ok: false, error: '找不到攻佔勢力。', releasedGeneralNames: [] };
+  }
+
+  const newGenerals = { ...state.generals };
+  const newTreasures = { ...state.treasures };
+  const newFactions = { ...state.factions };
+  const releasedGeneralNames: string[] = [];
+
+  const stationed = Object.values(state.generals).filter(
+    (g) =>
+      g.cityId === cityId && g.factionId === oldFactionId && g.status === 'active'
+  );
+  for (const gen of stationed) {
+    for (const tid of gen.treasureIds) {
+      if (newTreasures[tid]) {
+        newTreasures[tid] = { ...newTreasures[tid], ownerGeneralId: null, cityId };
+      }
+    }
+    newGenerals[gen.id] = {
+      ...gen,
+      status: 'wandering',
+      factionId: null,
+      role: 'wandering',
+      treasureIds: [],
+      // Phase 3C 使用者追加決定：君主／一門城陷下野即失去豁免身分，
+      // 忠誠降為 70（DEMOTED_LOYALTY）；一般武將忠誠不變。
+      loyalty: isLoyaltyExempt(gen) ? DEMOTED_LOYALTY : gen.loyalty,
+    };
+    releasedGeneralNames.push(gen.name);
+    const oldFaction = newFactions[oldFactionId];
+    if (oldFaction?.advisorGeneralId === gen.id) {
+      newFactions[oldFactionId] = { ...oldFaction, advisorGeneralId: null };
+    }
+  }
+
+  const newCities = {
+    ...state.cities,
+    [cityId]: { ...city, factionId: newFactionId, governorGeneralId: null },
+  };
+  // 城格地塊的領土歸屬一併改屬，否則地塊仍算原勢力領土。
+  const cityTileKey = hexKey(city.col, city.row);
+  const cityTile = state.tiles[cityTileKey];
+  const newTiles = cityTile
+    ? { ...state.tiles, [cityTileKey]: { ...cityTile, ownerFactionId: newFactionId } }
+    : { ...state.tiles };
+
+  const logText =
+    releasedGeneralNames.length > 0
+      ? `「${city.name}」陷落，改屬「${newFaction.name}」；太守與駐軍武將 ${releasedGeneralNames.join('、')} 下野在野。`
+      : `「${city.name}」陷落，改屬「${newFaction.name}」。`;
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cities: newCities,
+      tiles: newTiles,
+      generals: newGenerals,
+      treasures: newTreasures,
+      factions: newFactions,
+      logs: appendLog(state.logs, createLog(state.year, state.season, logText, 'info')),
+    },
+    releasedGeneralNames,
+  };
+}
+
+/**
+ * 移入剛佔領的都市（Phase 3B-19）：部隊須在城格鄰格、都市已屬該部隊
+ * 勢力。直接寫入城格位置（耗 AP 1），不走尋路——城格上可能還站著
+ * 原勢力的非戰鬥單位（如工作隊），尋路會把該格視為敵軍格而擋下，
+ * 但佔領後的都市格本就可進入；原勢力殘留單位留在原地，下季自行離開。
+ */
+export function occupyCapturedCity(
+  state: GameState,
+  unitId: string,
+  cityId: string
+): ActionResult {
+  const unit = state.units[unitId];
+  const city = state.cities[cityId];
+  if (!unit) return { state, ok: false, error: '找不到指定部隊。' };
+  if (!city) return { state, ok: false, error: '找不到指定都市。' };
+  if (city.factionId !== unit.factionId) {
+    return { state, ok: false, error: '該都市尚未改屬此勢力。' };
+  }
+  if (hexDistance(unit, city) > 1) {
+    return { state, ok: false, error: '部隊不在該都市鄰格，無法移入。' };
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      units: {
+        ...state.units,
+        [unitId]: {
+          ...unit,
+          col: city.col,
+          row: city.row,
+          ap: Math.max(0, Math.round((unit.ap - 1) * 100) / 100),
+        },
+      },
+    },
+  };
+}
+
+/**
+ * AI 行軍：離該部隊最近的敵方目標（敵方戰鬥部隊或敵方都市）。
+ * Phase 3C-1：跳過同盟／停戰期／附庸關係的對象（不得互相攻擊）；
+ * 若該勢力有共同出兵焦點（jointWarTarget，且盟友與目標仍交戰中），
+ * 優先以該目標勢力為敵。
+ */
+export function findNearestEnemyTarget(
+  state: GameState,
+  unit: Unit
+): { kind: 'unit'; unit: Unit } | { kind: 'city'; city: City } | null {
+  // 共同出兵焦點：此勢力任一關係上記的 jointWarTarget，且行軍方與目標仍交戰中。
+  let focusFactionId: string | null = null;
+  for (const [key, rel] of Object.entries(state.relations ?? {})) {
+    if (!rel.jointWarTarget) continue;
+    const [a, b] = key.split('|');
+    if (a !== unit.factionId && b !== unit.factionId) continue;
+    if (getRelation(state, unit.factionId, rel.jointWarTarget).status !== 'war') continue;
+    focusFactionId = rel.jointWarTarget;
+    break;
+  }
+  const isAttackable = (factionId: string): boolean => {
+    if (focusFactionId && factionId !== focusFactionId) return false;
+    return getAttackBlockReason(state, unit.factionId, factionId) === null;
+  };
+  let bestUnit: Unit | null = null;
+  let bestUnitDist = Infinity;
+  for (const other of Object.values(state.units)) {
+    if (other.factionId === unit.factionId || !isCombatUnitLocal(other)) continue;
+    if (!isAttackable(other.factionId)) continue;
+    const d = hexDistance(unit, other);
+    if (d < bestUnitDist) {
+      bestUnitDist = d;
+      bestUnit = other;
+    }
+  }
+  let bestCity: City | null = null;
+  let bestCityDist = Infinity;
+  for (const city of Object.values(state.cities)) {
+    if (city.factionId === unit.factionId) continue;
+    if (!isAttackable(city.factionId)) continue;
+    const d = hexDistance(unit, city);
+    if (d < bestCityDist) {
+      bestCityDist = d;
+      bestCity = city;
+    }
+  }
+  // 等距時先打敵軍再攻城。
+  if (bestUnit && bestUnitDist <= bestCityDist) return { kind: 'unit', unit: bestUnit };
+  if (bestCity) return { kind: 'city', city: bestCity };
+  if (bestUnit) return { kind: 'unit', unit: bestUnit };
+  return null;
+}
+
+/** AI 行軍：可達格中離目標最近的一格（等距取移動耗費較低者）。 */
+function pickStepToward(
+  state: GameState,
+  unit: Unit,
+  target: { col: number; row: number }
+): { col: number; row: number } | null {
+  const reachable = getReachableHexes(state, unit);
+  let best: { col: number; row: number; dist: number; cost: number } | null = null;
+  for (const [key, node] of reachable) {
+    if (key === hexKey(unit.col, unit.row)) continue;
+    const { col, row } = parseHexKey(key);
+    const dist = hexDistance({ col, row }, target);
+    if (!best || dist < best.dist || (dist === best.dist && node.cost < best.cost)) {
+      best = { col, row, dist, cost: node.cost };
+    }
+  }
+  return best ? { col: best.col, row: best.row } : null;
+}
+
+/** 待處理遭遇戰的種子：回合數與部隊 id 衍生，同一觸發結果穩定。 */
+export function deriveBattleSeed(state: GameState, unitId: string): number {
+  let hash = state.turn * 1000003 + 7;
+  for (let i = 0; i < unitId.length; i++) {
+    hash = (hash * 31 + unitId.charCodeAt(i)) >>> 0;
+  }
+  return (hash % 2147483646) + 1;
+}
+
 export function canPerformBuildAction(
   state: GameState,
   unitId: string,
@@ -759,6 +1285,19 @@ export function canPerformBuildAction(
     return { allowed: false, reason: '都市所在地塊無法重複建造設施' };
   }
 
+  // 一格一種：已有其他設施時，須先拆除才能改建（道路與築城除外——道路
+  // 是獨立旗標可與設施共存；築城為消耗性動作，沿用既有行為直接取代該格設施）
+  if (
+    action !== 'new_city' &&
+    tile.improvement !== 'none' &&
+    tile.improvement !== action
+  ) {
+    return {
+      allowed: false,
+      reason: `此格已有${IMPROVEMENT_LABELS[tile.improvement]}，須先拆除才能改建為${def.label}`,
+    };
+  }
+
   if (action === 'new_city') {
     for (const city of Object.values(state.cities)) {
       if (hexDistance({ col: unit.col, row: unit.row }, { col: city.col, row: city.row }) < 3) {
@@ -775,22 +1314,30 @@ export function canPerformBuildAction(
   return { allowed: true };
 }
 
-function pickNewCityName(state: GameState, factionId: string, customName?: string): string {
+/**
+ * 新城自動命名：名池取自該地所屬文化圈（Phase 3B-11：按地圖劃分文化圈），
+ * 不再取自建城勢力的文化圈。玩家自訂城名時直接用玩家輸入的名字。
+ */
+function pickNewCityName(
+  state: GameState,
+  culture: CultureId,
+  customName?: string,
+): string {
   const trimmed = customName?.trim();
   if (trimmed) return trimmed;
-  const faction = state.factions[factionId];
-  const pool = faction ? CULTURES[faction.culture].newCityNames : [];
+  const pool = CULTURES[culture].newCityNames;
   const existingNames = new Set(Object.values(state.cities).map((c) => c.name));
   const candidate = pool.find((n) => !existingNames.has(n));
   if (candidate) return candidate;
-  return `${faction?.name.slice(0, 2) ?? '新'}鎮 ${Object.keys(state.cities).length + 1}`;
+  return `${CULTURES[culture].shortName}鎮 ${Object.keys(state.cities).length + 1}`;
 }
 
 export function buildImprovement(
   state: GameState,
   unitId: string,
   action: BuildActionType,
-  customCityName?: string
+  customCityName?: string,
+  seedOverride?: number
 ): ActionResult {
   const check = canPerformBuildAction(state, unitId, action);
   if (!check.allowed) {
@@ -829,9 +1376,13 @@ export function buildImprovement(
     };
     logText = `${faction.name}拆除了 (${unit.col}, ${unit.row}) 的街道。`;
   } else if (action === 'new_city') {
-    const cityName = pickNewCityName(state, unit.factionId, customCityName);
+    // Phase 3B-11：新城文化按地點決定——建在哪個文化圈裡，就用那個文化圈的
+    // 風格、文化等級與城名池，不再按建城勢力的文化圈。玩家自訂城名時名字用
+    // 玩家輸入的，文化風仍按地點決定。AI 築城走同一條路徑，一併適用。
+    const placeCulture = getCultureAt(state.cities, unit.col, unit.row);
+    const cityName = pickNewCityName(state, placeCulture, customCityName);
     const newCityId = `city_${Date.now()}_${entitySeq++}`;
-    const cultureInfo = CULTURES[faction.culture];
+    const cultureInfo = CULTURES[placeCulture];
 
     // Inherit local wild specialty node if present on tile or adjacent hex, else resolve by region
     let localSpecId: SpecialtyId =
@@ -871,7 +1422,7 @@ export function buildImprovement(
       col: unit.col,
       row: unit.row,
       factionId: unit.factionId,
-      culture: faction.culture,
+      culture: placeCulture,
       scale: 1,
       population: 6500,
       gold: 150,
@@ -886,10 +1437,11 @@ export function buildImprovement(
       specialty: localSpecDef.name,
       cultureLevels: { ...cultureInfo.baseCultureLevels },
       investedThisTurn: false,
+      searchedThisTurn: false,
     };
 
     delete newUnits[unit.id];
-    logText = `${faction.name}築造了新都市「${cityName}」（特產：${localSpecDef.name}），勢力版圖隨之擴張！`;
+    logText = `${faction.name}築造了新都市「${cityName}」（${cultureInfo.name}，特產：${localSpecDef.name}），勢力版圖隨之擴張！`;
   } else {
     newTiles[key] = {
       ...tile,
@@ -918,40 +1470,213 @@ export function buildImprovement(
     };
   }
 
+  const builtState: GameState = {
+    ...state,
+    tiles: newTiles,
+    cities: newCities,
+    units: newUnits,
+    factions: {
+      ...state.factions,
+      [faction.id]: updatedFaction,
+    },
+    selectedUnitId: action === 'new_city' ? null : unit.id,
+    logs: appendLog(
+      state.logs,
+      createLog(
+        state.year,
+        state.season,
+        logText,
+        action === 'new_city' || def.isSpecial ? 'milestone' : 'build'
+      )
+    ),
+  };
+
+  // Phase 3C-4（SE-10 古墓寶物出土）：工作隊完成一處建設時 8% 機率出土寶物；
+  // 拆除街道不算建設完成，不觸發。
+  if (action === 'demolish_road') {
+    return { ok: true, state: builtState };
+  }
+  const tomb = maybeTriggerTombTreasure(builtState, faction.id, unit, seedOverride);
+  return { ok: true, state: tomb.state };
+}
+
+/**
+ * 拆除設施（Demolish Improvement）：一格一種的配套指令——改建前須先拆除。
+ * 條件：工作隊在該格、該格有設施（非都市格）、行動力至少 1。
+ * 效果：該格 improvement 變 'none'、扣行動力 1，不扣金／糧；
+ * 道路是獨立旗標故保留（拆除絲路驛站時其附帶的道路仍在）。
+ * 村落拆除後其圈地仍屬我方（領土不收回）。
+ */
+export function canDemolishImprovement(
+  state: GameState,
+  unitId: string
+): { allowed: boolean; reason?: string } {
+  const unit = state.units[unitId];
+  if (!unit) return { allowed: false, reason: '找不到部隊' };
+  if (unit.type !== 'worker') return { allowed: false, reason: '僅工作隊可拆除設施' };
+  const tile = state.tiles[hexKey(unit.col, unit.row)];
+  if (!tile) return { allowed: false, reason: '無效地形' };
+  if (tile.cityId) return { allowed: false, reason: '都市所在地塊沒有可拆除的設施' };
+  if (tile.improvement === 'none') {
+    return { allowed: false, reason: '此格目前沒有設施可拆除' };
+  }
+  if (tile.ownerFactionId && tile.ownerFactionId !== unit.factionId) {
+    return { allowed: false, reason: '只能拆除我方設施' };
+  }
+  if (unit.ap < 1) {
+    return { allowed: false, reason: `行動力不足（拆除需 AP 1，剩餘 ${unit.ap}）` };
+  }
+  return { allowed: true };
+}
+
+export function demolishImprovement(state: GameState, unitId: string): ActionResult {
+  const check = canDemolishImprovement(state, unitId);
+  if (!check.allowed) {
+    return { state, ok: false, error: check.reason };
+  }
+  const unit = state.units[unitId];
+  const key = hexKey(unit.col, unit.row);
+  const tile = state.tiles[key];
+  const label = IMPROVEMENT_LABELS[tile.improvement];
   return {
     ok: true,
     state: {
       ...state,
-      tiles: newTiles,
-      cities: newCities,
-      units: newUnits,
-      factions: {
-        ...state.factions,
-        [faction.id]: updatedFaction,
+      tiles: {
+        ...state.tiles,
+        [key]: { ...tile, improvement: 'none' },
       },
-      selectedUnitId: action === 'new_city' ? null : unit.id,
+      units: {
+        ...state.units,
+        [unit.id]: { ...unit, ap: Math.max(0, Math.round((unit.ap - 1) * 100) / 100) },
+      },
       logs: appendLog(
         state.logs,
         createLog(
           state.year,
           state.season,
-          logText,
-          action === 'new_city' || def.isSpecial ? 'milestone' : 'build'
+          `${state.factions[unit.factionId]?.name ?? ''}拆除了 (${unit.col}, ${unit.row}) 的${label}，之後可改建其他設施。`,
+          'build'
         )
       ),
     },
   };
 }
 
+/**
+ * 武將忙碌判定：武將若擔任任一都市太守（governorGeneralId）、任一勢力軍師
+ * （advisorGeneralId）、或任一部隊帶隊武將（unit.generalId），即為忙碌，
+ * 不可再被指派執行尋訪、組工作隊、編組戰鬥部隊或發展內政，也不可再被任命為太守／軍師
+ * 或調任他城。唯一例外是內政投資：本城太守本人可直接當執行者（見 investCity）。
+ * 修路督造制已於 Phase 3B-6 移除，不再佔用武將（見 getRoadSupervisionParams）。
+ * 尋訪、商隊與一般建設不受此限——商隊派遣不需武將。
+ */
+/** 一次掃描算出全部忙碌武將（太守／軍師／帶隊），供批量查詢共用，避免逐人重掃 */
+export function getBusyGeneralIds(state: GameState): Set<string> {
+  const busy = new Set<string>();
+  for (const city of Object.values(state.cities)) {
+    if (city.governorGeneralId) busy.add(city.governorGeneralId);
+  }
+  for (const faction of Object.values(state.factions)) {
+    if (faction.advisorGeneralId) busy.add(faction.advisorGeneralId);
+  }
+  for (const unit of Object.values(state.units)) {
+    if (unit.generalId) busy.add(unit.generalId);
+  }
+  return busy;
+}
+
+export function isGeneralBusy(state: GameState, generalId: string): boolean {
+  if (!state.generals[generalId]) return false;
+  return getBusyGeneralIds(state).has(generalId);
+}
+
+/** 武將目前職務：太守／軍師／帶隊／閒置（督造制已移除，故無「督造」職務） */
+export type GeneralDuty = 'governor' | 'advisor' | 'leader' | 'idle';
+
+export const GENERAL_DUTY_LABELS: Record<GeneralDuty, string> = {
+  governor: '太守',
+  advisor: '軍師',
+  leader: '帶隊',
+  idle: '閒置',
+};
+
+export function getGeneralDuty(state: GameState, generalId: string): GeneralDuty {
+  for (const city of Object.values(state.cities)) {
+    if (city.governorGeneralId === generalId) return 'governor';
+  }
+  for (const faction of Object.values(state.factions)) {
+    if (faction.advisorGeneralId === generalId) return 'advisor';
+  }
+  for (const unit of Object.values(state.units)) {
+    if (unit.generalId === generalId) return 'leader';
+  }
+  return 'idle';
+}
+
+/** 查詢某城可指派的閒置武將（現役、同一勢力、駐紮該城、且不忙碌），依有效政治由高至低 */
+export function findIdleGeneralsAtCity(state: GameState, cityId: string): General[] {
+  const city = state.cities[cityId];
+  if (!city) return [];
+  const busy = getBusyGeneralIds(state);
+  return Object.values(state.generals)
+    .filter(
+      (g) =>
+        g.status === 'active' &&
+        g.factionId === city.factionId &&
+        g.cityId === cityId &&
+        !busy.has(g.id)
+    )
+    .map((g) => ({ general: g, politics: getEffectiveGeneralStats(state, g).politics }))
+    .sort((a, b) => b.politics - a.politics)
+    .map((entry) => entry.general);
+}
+
+/** 驗證一項須指派武將的內政／編組命令之執行武將（現役、同一勢力、駐紮該城、不忙碌） */
+function validateExecutor(
+  state: GameState,
+  city: City,
+  executorGeneralId: string | undefined,
+  actionLabel: string
+): { ok: true; general: General } | { ok: false; error: string } {
+  if (!executorGeneralId) {
+    return { ok: false, error: `${actionLabel}須指派武將；此城無可指派的武將時不能執行。` };
+  }
+  const general = state.generals[executorGeneralId];
+  if (
+    !general ||
+    general.status !== 'active' ||
+    general.factionId !== city.factionId ||
+    general.cityId !== city.id
+  ) {
+    return { ok: false, error: `執行武將必須是駐紮於「${city.name}」的我方現役武將。` };
+  }
+  if (isGeneralBusy(state, general.id)) {
+    return { ok: false, error: `「${general.name}」已有職務在身（太守／軍師／帶隊），無法再執行${actionLabel}。` };
+  }
+  return { ok: true, general };
+}
+
 export function canRecruitUnit(
   state: GameState,
   cityId: string,
-  unitType: UnitType
+  unitType: UnitType,
+  executorGeneralId?: string
 ): { allowed: boolean; reason?: string } {
   const city = state.cities[cityId];
   if (!city) return { allowed: false, reason: '找不到指定都市' };
   const faction = state.factions[city.factionId];
   if (!faction) return { allowed: false, reason: '找不到所屬勢力' };
+
+  // 編組部隊須指派武將（工作隊與戰鬥部隊皆然，Phase 3B-16；商隊不走此函式、不需武將）：
+  // 執行武將須駐紮該城且不忙碌
+  const check = validateExecutor(
+    state,
+    city,
+    executorGeneralId,
+    unitType === 'worker' ? '組工作隊' : '編組戰鬥部隊'
+  );
+  if (!check.ok) return { allowed: false, reason: check.error };
 
   const spec = UNIT_COSTS[unitType];
   if (spec.unlockReq) {
@@ -975,12 +1700,66 @@ export function canRecruitUnit(
   return { allowed: true };
 }
 
+/** 斡耳朵（Phase 3B-27，(b) 類第 2 項）：帶隊武將持有斡耳朵特技時，
+ * 招募的戰鬥部隊最大兵力 +15%（SPEC §2.3 原有數字，四捨五入）；
+ * 工作隊不適用，只影響招募時的新部隊，不追溯既有部隊。 */
+export const ORDO_MAX_STRENGTH_BONUS = 0.15;
+
+/**
+ * 君主／一門帶兵加成（Phase 3C 使用者追加決定，2026-12-20，補的數字）：
+ * 君主帶隊最大兵力 +30%、一門 +15%，與斡耳朵 +15% 乘法疊加；
+ * 工作隊不適用，只影響招募時的新部隊，不追溯既有部隊。
+ * 與使用者 2026-12-20「維持兵種固定，武將不影響兵力」的決定不衝突：
+ * 該決定針對武將四維數值不影響兵力，本項是身分（君主／一門）影響
+ * 兵力上限，四維數值本身仍不影響兵力。
+ */
+export const RULER_MAX_STRENGTH_BONUS = 0.3;
+export const ROYAL_MAX_STRENGTH_BONUS = 0.15;
+
+export function getRecruitStrength(
+  state: GameState,
+  unitType: UnitType,
+  executorGeneralId?: string
+): number {
+  return getRecruitStrengthBreakdown(state, unitType, executorGeneralId).strength;
+}
+
+/** 招募兵力與加成來源（供招募介面顯示，如「兵力 150（君主 +30%・斡耳朵 +15%）」）。 */
+export function getRecruitStrengthBreakdown(
+  state: GameState,
+  unitType: UnitType,
+  executorGeneralId?: string
+): { strength: number; sources: string[] } {
+  const spec = UNIT_COSTS[unitType];
+  if (unitType === 'worker' || !executorGeneralId) {
+    return { strength: spec.strength, sources: [] };
+  }
+  const leader = state.generals[executorGeneralId];
+  if (!leader) return { strength: spec.strength, sources: [] };
+  let multiplier = 1;
+  const sources: string[] = [];
+  if (leader.role === 'ruler') {
+    multiplier *= 1 + RULER_MAX_STRENGTH_BONUS;
+    sources.push('君主 +30%');
+  } else if (leader.role === 'royal') {
+    multiplier *= 1 + ROYAL_MAX_STRENGTH_BONUS;
+    sources.push('一門 +15%');
+  }
+  if ((leader.traits ?? []).includes('斡耳朵')) {
+    multiplier *= 1 + ORDO_MAX_STRENGTH_BONUS;
+    sources.push('斡耳朵 +15%');
+  }
+  if (sources.length === 0) return { strength: spec.strength, sources: [] };
+  return { strength: Math.round(spec.strength * multiplier), sources };
+}
+
 export function recruitUnit(
   state: GameState,
   cityId: string,
-  unitType: UnitType
+  unitType: UnitType,
+  executorGeneralId?: string
 ): ActionResult {
-  const check = canRecruitUnit(state, cityId, unitType);
+  const check = canRecruitUnit(state, cityId, unitType, executorGeneralId);
   if (!check.allowed) {
     return { state, ok: false, error: check.reason };
   }
@@ -988,6 +1767,9 @@ export function recruitUnit(
   const city = state.cities[cityId];
   const faction = state.factions[city.factionId];
   const spec = UNIT_COSTS[unitType];
+  // 帶隊武將：成功招募後 unit.generalId 即為執行武將（工作隊與戰鬥部隊皆然，
+  // Phase 3B-16），武將 cityId 維持招募都市
+  const leader = executorGeneralId ? state.generals[executorGeneralId] : undefined;
 
   const occupiedKeys = new Set(
     Object.values(state.units).map((u) => hexKey(u.col, u.row))
@@ -1009,16 +1791,18 @@ export function recruitUnit(
   }
 
   const unitId = `unit_${Date.now()}_${entitySeq++}`;
-  const newUnit = {
+  const newUnit: Unit = {
     id: unitId,
     name: `${city.name}${spec.label}`,
     type: unitType,
     factionId: faction.id,
+    generalId: leader?.id,
+    homeCityId: city.id,
     col: spawn.col,
     row: spawn.row,
     ap: spec.maxAp,
     maxAp: spec.maxAp,
-    strength: spec.strength,
+    strength: getRecruitStrength(state, unitType, executorGeneralId),
   };
 
   const spawnKey = hexKey(spawn.col, spawn.row);
@@ -1052,7 +1836,7 @@ export function recruitUnit(
         createLog(
           state.year,
           state.season,
-          `「${city.name}」編組了新部隊：${newUnit.name}。`,
+          `「${city.name}」編組了新部隊：${newUnit.name}${leader ? `（帶隊：${leader.name}）` : ''}。`,
           spec.unlockReq ? 'milestone' : 'build'
         )
       ),
@@ -1060,10 +1844,98 @@ export function recruitUnit(
   };
 }
 
+/**
+ * 事後指派帶隊武將（Phase 3B-16）：給已有的無將戰鬥部隊指派帶隊武將。
+ * 條件：部隊須為我方戰鬥部隊（工作隊的帶隊武將於組隊時指派，不可事後更換）、
+ * 尚未有帶隊武將、且部隊當下駐紮於我方都市內；武將須為現役、同一勢力、
+ * 駐紮該城且不忙碌（與招募時同一忙碌檢查）。成功後 unit.generalId 即為該武將，
+ * 武將 cityId 維持該城。部隊不在都市內、武將駐紮他城、忙碌、已有帶隊武將皆拒絕。
+ * 帶隊武將戰死／離開後戰鬥部隊怎麼處理，本次不擴範圍（見 PROGRESS.md 待決事項）。
+ */
+export function canAssignUnitLeader(
+  state: GameState,
+  unitId: string,
+  generalId: string | undefined
+): { allowed: boolean; reason?: string } {
+  const unit = state.units[unitId];
+  if (!unit) return { allowed: false, reason: '找不到指定部隊。' };
+  if (unit.factionId !== state.playerFactionId) {
+    return { allowed: false, reason: '無法指派其他勢力的部隊。' };
+  }
+  if (unit.type === 'worker') {
+    return { allowed: false, reason: '工作隊的帶隊武將於組隊時指派，不可事後更換。' };
+  }
+  if (unit.generalId) {
+    return { allowed: false, reason: '該部隊已有帶隊武將。' };
+  }
+  const city = Object.values(state.cities).find(
+    (c) => c.col === unit.col && c.row === unit.row && c.factionId === unit.factionId
+  );
+  if (!city) {
+    return { allowed: false, reason: '部隊須駐紮於我方都市內才能指派帶隊武將。' };
+  }
+  const general = generalId ? state.generals[generalId] : undefined;
+  if (
+    !general ||
+    general.status !== 'active' ||
+    general.factionId !== unit.factionId ||
+    general.cityId !== city.id
+  ) {
+    return { allowed: false, reason: `帶隊武將必須是駐紮於「${city.name}」的我方現役武將。` };
+  }
+  if (isGeneralBusy(state, general.id)) {
+    return { allowed: false, reason: `「${general.name}」已有職務在身（太守／軍師／帶隊），無法帶隊。` };
+  }
+  return { allowed: true };
+}
+
+export function assignUnitLeader(
+  state: GameState,
+  unitId: string,
+  generalId: string | undefined
+): ActionResult {
+  const check = canAssignUnitLeader(state, unitId, generalId);
+  if (!check.allowed) {
+    return { state, ok: false, error: check.reason };
+  }
+  const unit = state.units[unitId];
+  const general = state.generals[generalId!];
+  const city = Object.values(state.cities).find(
+    (c) => c.col === unit.col && c.row === unit.row && c.factionId === unit.factionId
+  )!;
+  return {
+    ok: true,
+    state: {
+      ...state,
+      units: {
+        ...state.units,
+        [unitId]: { ...unit, generalId: general.id },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${unit.name}」指派「${general.name}」為帶隊武將（於「${city.name}」）。`,
+          'build'
+        )
+      ),
+    },
+  };
+}
+
+/**
+ * 發展內政投資：須指派武將執行（必填）。執行武將須為現役、同一勢力、駐紮該城、
+ * 且不忙碌——但本城太守本人可直接當執行者（太守就是執行者，不算忙碌衝突）。
+ * 成長加成改以執行武將計：有效政治 ≥80 或 traits 含「名相」則 +2（太守當執行者時
+ * 同樣適用，原本太守加成的邏輯併入此處）。投資是即時命令，執行後武將仍留在該城，
+ * 不產生持續佔用。商隊派遣不需武將，不受此限。
+ */
 export function investCity(
   state: GameState,
   cityId: string,
-  focus: InvestFocus
+  focus: InvestFocus,
+  executorGeneralId?: string
 ): ActionResult {
   const city = state.cities[cityId];
   if (!city) return { state, ok: false, error: '找不到都市。' };
@@ -1073,6 +1945,23 @@ export function investCity(
   const cost = 120;
   if (city.investedThisTurn) {
     return { state, ok: false, error: '本季此都市已進行過內政投資。' };
+  }
+  // 執行武將驗證：太守本人例外（太守即執行者，不算忙碌衝突）
+  if (!executorGeneralId) {
+    return { state, ok: false, error: '發展內政須指派武將；此城無可指派的武將時不能執行。' };
+  }
+  const executor = state.generals[executorGeneralId];
+  if (
+    !executor ||
+    executor.status !== 'active' ||
+    executor.factionId !== city.factionId ||
+    executor.cityId !== city.id
+  ) {
+    return { state, ok: false, error: `執行武將必須是駐紮於「${city.name}」的我方現役武將。` };
+  }
+  const isGovernorExecutor = city.governorGeneralId === executor.id;
+  if (!isGovernorExecutor && isGeneralBusy(state, executor.id)) {
+    return { ok: false, state, error: `「${executor.name}」已有職務在身（太守／軍師／帶隊），無法再執行發展內政。` };
   }
   if (faction.gold < cost) {
     return { state, ok: false, error: `資金不足（需要 金${cost}）。` };
@@ -1086,14 +1975,9 @@ export function investCity(
   };
 
   let govBonusGrowth = 0;
-  if (city.governorGeneralId) {
-    const gov = state.generals[city.governorGeneralId];
-    if (gov && gov.status === 'active' && gov.factionId === city.factionId) {
-      const effGov = getEffectiveGeneralStats(state, gov);
-      if (gov.traits.includes('名相') || effGov.politics >= 80) {
-        govBonusGrowth = 2;
-      }
-    }
+  const effExecutor = getEffectiveGeneralStats(state, executor);
+  if (executor.traits.includes('名相') || effExecutor.politics >= 80) {
+    govBonusGrowth = 2;
   }
   const growth = 6 + govBonusGrowth;
 
@@ -1141,8 +2025,380 @@ export function investCity(
         createLog(
           state.year,
           state.season,
-          `「${city.name}」投入金 ${cost} 執行${focusLabel}，城市繁榮度提升。`,
+          `「${city.name}」投入金 ${cost}，由「${executor.name}」執行${focusLabel}，城市繁榮度提升。`,
           'economy'
+        )
+      ),
+    },
+  };
+}
+
+export type DisbandUnitResult = ActionResult & {
+  /** 解散後返回的帶隊武將（無帶隊武將時為 undefined） */
+  returnedGeneral?: General;
+  /** 帶隊武將返回的都市（無帶隊武將時為 undefined） */
+  returnedCity?: City;
+};
+
+/**
+ * 解散部隊（主用工作隊，適用所有部隊）：刪除該部隊、取消其道路計畫，不退費。
+ * 若部隊有帶隊武將，該武將回到距離部隊當時位置最近的我方都市（六角格距離，
+ * 平手時首都優先；若無我方都市則回 homeCityId），狀態維持現役、cityId 改為該城，
+ * 並寫編年史。非玩家部隊、不存在的部隊要拒絕。
+ */
+export function disbandUnit(state: GameState, unitId: string): DisbandUnitResult {
+  const unit = state.units[unitId];
+  if (!unit) return { state, ok: false, error: '找不到指定部隊。' };
+  if (unit.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '無法解散其他勢力的部隊。' };
+  }
+
+  const newUnits = { ...state.units };
+  delete newUnits[unitId];
+  const newGenerals = { ...state.generals };
+  let returnedGeneral: General | undefined;
+  let returnedCity: City | undefined;
+  let logText = `「${unit.name}」已解散。`;
+
+  const leader = unit.generalId ? state.generals[unit.generalId] : undefined;
+  if (leader && leader.status === 'active' && leader.factionId === unit.factionId) {
+    const ownCities = Object.values(state.cities).filter((c) => c.factionId === unit.factionId);
+    const capital = ownCities[0];
+    let target: City | undefined;
+    if (ownCities.length > 0) {
+      let bestDistance = Infinity;
+      for (const city of ownCities) {
+        const distance = hexDistance(
+          { col: unit.col, row: unit.row },
+          { col: city.col, row: city.row }
+        );
+        if (distance < bestDistance || (distance === bestDistance && capital && city.id === capital.id)) {
+          bestDistance = distance;
+          target = city;
+        }
+      }
+    } else {
+      target = state.cities[leader.homeCityId];
+    }
+    if (target) {
+      returnedGeneral = { ...leader, cityId: target.id };
+      returnedCity = target;
+      newGenerals[leader.id] = returnedGeneral;
+      logText = `「${unit.name}」已解散，「${leader.name}」返回「${target.name}」。`;
+    }
+  }
+
+  return {
+    ok: true,
+    returnedGeneral,
+    returnedCity,
+    state: {
+      ...state,
+      units: newUnits,
+      generals: newGenerals,
+      selectedUnitId: state.selectedUnitId === unitId ? null : state.selectedUnitId,
+      logs: appendLog(state.logs, createLog(state.year, state.season, logText, 'info')),
+    },
+  };
+}
+
+/**
+ * 無將部隊統一解散（Phase 3B-21，取代 Phase 3B-15 工作隊自動解散與
+ * Phase 3B-16 戰鬥部隊死連結清理——兩套舊規則併為一套）：
+ * 除商隊（不在部隊表內，本來就不配武將）外，任何戰鬥部隊或工作隊在
+ * 任何時刻都不可以是無將狀態。不變量由季末結算強制執行。
+ *
+ * 觸發：部隊沒有帶隊武將（generalId 缺失），或帶隊武將不再是「現役且
+ * 屬於該部隊勢力」——壽終（年度生命週期）、辭官下野、被挖角／投靠他國、
+ * 單挑被俘皆算。只在季末結算（endTurn 武將狀態結算後）全圖掃描；戰鬥
+ * 結束回寫時可傳入 unitIds，只處理本場戰鬥的部隊（例如單挑被俘的敗方
+ * 部隊），不要全圖掃描。傳入 unitIds 時，那些部隊無條件解散（已知其
+ * 帶隊武將在戰鬥中被俘，不論俘虜後續處置為何）。
+ * 解散即刪除部隊，其道路計畫一併取消（道路計畫附在部隊上）。
+ * 人口流向：招募時每支部隊扣 400 人口，解散時加回 400——出發城市
+ * （unit.homeCityId）仍屬該勢力時 +400；已失守／不存在時，改加到離部隊
+ * 最近的自家城市（六角格距離，平手時首都優先，與 disbandUnit 同一規則）；
+ * 連自家城市都沒有時，人口就此散失。加回的人口不另設上限，下一季歲入
+ * 結算時仍按都市規模上限（規模 × 18000）收斂。
+ * 手動 disbandUnit 不走這條路、不加人口。AI 的部隊同樣適用。
+ */
+export const DISBAND_POPULATION_RETURN = 400;
+
+/** 解散時人口返回的都市：出發城市仍屬該勢力者優先，否則最近的自家城市。 */
+function resolveDisbandHomeCity(state: GameState, unit: Unit): City | undefined {
+  const ownCities = Object.values(state.cities).filter((c) => c.factionId === unit.factionId);
+  const home = unit.homeCityId ? state.cities[unit.homeCityId] : undefined;
+  if (home && home.factionId === unit.factionId) return home;
+  if (ownCities.length === 0) return undefined;
+  const capital = ownCities[0];
+  let target = capital;
+  let bestDistance = Infinity;
+  for (const city of ownCities) {
+    const distance = hexDistance(
+      { col: unit.col, row: unit.row },
+      { col: city.col, row: city.row }
+    );
+    if (distance < bestDistance || (distance === bestDistance && city.id === capital.id)) {
+      bestDistance = distance;
+      target = city;
+    }
+  }
+  return target;
+}
+
+export function disbandLeaderlessUnits(state: GameState, onlyUnitIds?: string[]): GameState {
+  const targets = onlyUnitIds
+    ? onlyUnitIds
+        .map((id) => state.units[id])
+        .filter((u): u is Unit => Boolean(u))
+    : Object.values(state.units);
+  const newUnits = { ...state.units };
+  const newCities = { ...state.cities };
+  let logs = state.logs;
+  let selectedUnitId = state.selectedUnitId;
+  let changed = false;
+
+  for (const unit of targets) {
+    // 傳入 unitIds 者為已知無將（戰鬥中帶隊武將被俘），無條件解散；
+    // 全圖掃描時只解散真正無將的部隊。
+    const leader = unit.generalId ? state.generals[unit.generalId] : undefined;
+    const hasLeader = Boolean(
+      leader && leader.status === 'active' && leader.factionId === unit.factionId
+    );
+    if (!onlyUnitIds && hasLeader) continue;
+
+    const reason = !unit.generalId
+      ? '部隊沒有帶隊武將'
+      : !leader
+        ? '帶隊武將已不在'
+        : leader.status === 'deceased'
+          ? `帶隊武將「${leader.name}」已故`
+          : `帶隊武將「${leader.name}」已離開「${state.factions[unit.factionId]?.name ?? '本勢力'}」`;
+
+    delete newUnits[unit.id];
+    if (selectedUnitId === unit.id) selectedUnitId = null;
+    changed = true;
+
+    // 人口加回：以累積中的 newCities 解析，避免同季多支部隊返回同一城時
+    // 互相覆寫（只加回一次）。
+    const home = resolveDisbandHomeCity({ ...state, cities: newCities }, unit);
+    if (home) {
+      newCities[home.id] = {
+        ...home,
+        population: home.population + DISBAND_POPULATION_RETURN,
+      };
+      logs = appendLog(
+        logs,
+        createLog(
+          state.year,
+          state.season,
+          `${reason}，「${unit.name}」就地解散，${DISBAND_POPULATION_RETURN} 人口返回「${home.name}」。`,
+          'info'
+        )
+      );
+    } else {
+      logs = appendLog(
+        logs,
+        createLog(
+          state.year,
+          state.season,
+          `${reason}，「${unit.name}」就地解散，無我方都市可返回，${DISBAND_POPULATION_RETURN} 人口就此散失。`,
+          'info'
+        )
+      );
+    }
+  }
+
+  if (!changed) return state;
+  return { ...state, units: newUnits, cities: newCities, logs, selectedUnitId };
+}
+
+/**
+ * 戰鬥部隊指派帶隊武將（Phase 3B-16）：讓武將真的能帶兵上戰場。
+ *
+ * 背景：此前只有工作隊招募時一定有帶隊武將；戰鬥部隊招募時沒有指派武將的
+ * 機制（recruitUnit 只給工作隊設 generalId），所以戰鬥部隊大多是無將之兵，
+ * 戰術戰場的帶隊加成（統率影響傷害、武勇影響單挑、兵種適性）都吃不到。本函式補上戰鬥部隊的事後指派；
+ * 已有帶隊武將時請用 replaceUnitLeader 更換（Phase 3B-21，不可單獨卸任）。
+ *
+ * 指派條件：部隊須停在我方都市格上；武將須為現役、同一勢力、駐紮於該城、
+ * 且不忙碌（太守／軍師／其他部隊帶隊武將皆算忙碌，與工作隊共用
+ * isGeneralBusy 判定）。不符合時拒絕並說明原因，不扣任何資源。
+ * 成功後 unit.generalId 即為該武將，武將的 cityId 維持該城市（與工作隊
+ * 規則一致），武將即視為忙碌（帶隊），不可再接其他任務。
+ * 工作隊亦可用本函式補指派帶隊武將（例如邊疆聯盟開局留空的隊，須先回城）。
+ */
+function cityAtUnitHex(state: GameState, unit: Unit): City | undefined {
+  const tile = state.tiles[hexKey(unit.col, unit.row)];
+  if (!tile || !tile.cityId) return undefined;
+  const city = state.cities[tile.cityId];
+  if (!city || city.factionId !== unit.factionId) return undefined;
+  return city;
+}
+
+export function canAssignGeneralToUnit(
+  state: GameState,
+  unitId: string,
+  generalId: string
+): { allowed: boolean; reason?: string } {
+  const unit = state.units[unitId];
+  if (!unit) return { allowed: false, reason: '找不到指定部隊' };
+  if (unit.type === 'worker') {
+    return { allowed: false, reason: '工作隊的帶隊武將於組隊時指派，不可事後更換。' };
+  }
+  if (unit.generalId) {
+    const current = state.generals[unit.generalId];
+    return {
+      allowed: false,
+      reason: `「${unit.name}」已有帶隊武將「${current?.name ?? '？'}」，請更換帶隊武將。`,
+    };
+  }
+  const city = cityAtUnitHex(state, unit);
+  if (!city) {
+    return { allowed: false, reason: '部隊須停在我方都市格上才能指派帶隊武將。' };
+  }
+  const general = state.generals[generalId];
+  if (
+    !general ||
+    general.status !== 'active' ||
+    general.factionId !== unit.factionId ||
+    general.cityId !== city.id
+  ) {
+    return {
+      allowed: false,
+      reason: `帶隊武將必須是駐紮於「${city.name}」的我方現役武將。`,
+    };
+  }
+  if (isGeneralBusy(state, general.id)) {
+    const duty = getGeneralDuty(state, general.id);
+    return {
+      allowed: false,
+      reason: `「${general.name}」已有職務在身（${GENERAL_DUTY_LABELS[duty]}），無法再帶隊。`,
+    };
+  }
+  return { allowed: true };
+}
+
+export function assignGeneralToUnit(
+  state: GameState,
+  unitId: string,
+  generalId: string
+): ActionResult {
+  const check = canAssignGeneralToUnit(state, unitId, generalId);
+  if (!check.allowed) return { state, ok: false, error: check.reason };
+  const unit = state.units[unitId]!;
+  const general = state.generals[generalId]!;
+  const city = cityAtUnitHex(state, unit)!;
+  return {
+    ok: true,
+    state: {
+      ...state,
+      units: {
+        ...state.units,
+        [unitId]: { ...unit, generalId: general.id },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `任命「${general.name}」為「${unit.name}」帶隊武將（駐紮「${city.name}」）。`,
+          'info'
+        )
+      ),
+    },
+  };
+}
+
+/**
+ * 更換帶隊武將（Phase 3B-21）：不允許單獨卸任留一支無將部隊，改為新舊交接。
+ * 條件：戰鬥部隊（工作隊帶隊武將於組隊時指派，不可事後更換）；部隊已有
+ * 帶隊武將且現役同勢力；部隊須停在我方都市格上；新武將須為現役、同一勢力、
+ * 駐紮該城且不忙碌；新武將不得與現任相同。成功後舊武將回到部隊所在城市
+ * 恢復閒置，部隊不解散。帶隊武將已不在時不可更換——該部隊將於季末解散。
+ */
+export function canReplaceUnitLeader(
+  state: GameState,
+  unitId: string,
+  newGeneralId: string
+): { allowed: boolean; reason?: string } {
+  const unit = state.units[unitId];
+  if (!unit) return { allowed: false, reason: '找不到指定部隊' };
+  if (unit.type === 'worker') {
+    return { allowed: false, reason: '工作隊的帶隊武將於組隊時指派，不可事後更換。' };
+  }
+  if (!unit.generalId) {
+    return { allowed: false, reason: `「${unit.name}」目前沒有帶隊武將。` };
+  }
+  const current = state.generals[unit.generalId];
+  if (!current || current.status !== 'active' || current.factionId !== unit.factionId) {
+    return {
+      allowed: false,
+      reason: `「${unit.name}」帶隊武將已不在，部隊將於季末解散，無法更換。`,
+    };
+  }
+  if (newGeneralId === unit.generalId) {
+    return {
+      allowed: false,
+      reason: `「${current.name}」已經是「${unit.name}」的帶隊武將。`,
+    };
+  }
+  const city = cityAtUnitHex(state, unit);
+  if (!city) {
+    return { allowed: false, reason: '部隊須停在我方都市格上才能更換帶隊武將。' };
+  }
+  const general = state.generals[newGeneralId];
+  if (
+    !general ||
+    general.status !== 'active' ||
+    general.factionId !== unit.factionId ||
+    general.cityId !== city.id
+  ) {
+    return {
+      allowed: false,
+      reason: `接任武將必須是駐紮於「${city.name}」的我方現役武將。`,
+    };
+  }
+  if (isGeneralBusy(state, general.id)) {
+    const duty = getGeneralDuty(state, general.id);
+    return {
+      allowed: false,
+      reason: `「${general.name}」已有職務在身（${GENERAL_DUTY_LABELS[duty]}），無法接任帶隊。`,
+    };
+  }
+  return { allowed: true };
+}
+
+export function replaceUnitLeader(
+  state: GameState,
+  unitId: string,
+  newGeneralId: string
+): ActionResult {
+  const check = canReplaceUnitLeader(state, unitId, newGeneralId);
+  if (!check.allowed) return { state, ok: false, error: check.reason };
+  const unit = state.units[unitId]!;
+  const current = state.generals[unit.generalId!]!;
+  const incoming = state.generals[newGeneralId]!;
+  const city = cityAtUnitHex(state, unit)!;
+  return {
+    ok: true,
+    state: {
+      ...state,
+      units: {
+        ...state.units,
+        [unitId]: { ...unit, generalId: incoming.id },
+      },
+      generals: {
+        ...state.generals,
+        [current.id]: { ...current, cityId: city.id },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${unit.name}」更換帶隊武將：新任「${incoming.name}」，「${current.name}」回到「${city.name}」恢復閒置。`,
+          'info'
         )
       ),
     },
@@ -1550,12 +2806,23 @@ function advanceCaravans(state: GameState): GameState {
     // Arrived at end of current leg
     if (idx >= path.length - 1) {
       const estimate = estimateCaravanTrade(state, home.id, target.id, cargoSpecialtyId);
-      const legGold = Math.max(
+      let legGold = Math.max(
         60,
         dir === 'outbound'
           ? estimate.estimatedGoldPerTrip
           : Math.round(estimate.estimatedGoldPerTrip * 0.85)
       );
+      // Phase 3C-1 貿易協定：與目的都市所屬勢力有生效中的貿易協定時，
+      // 雙方商隊互相貿易利潤 +15%（雙向皆享，往返兩程皆計）。
+      // Phase 3C-2 切斷商路：該勢力商隊被切斷商路時利潤 -50%；與貿易
+      // 協定 +15% 同時存在時兩者相乘（1.15 × 0.5）。
+      // Phase 3C-3 歷史事件：商隊利潤計時修正（caravanProfit）亦相乘計入。
+      const tradeMult = getTradeBonusMultiplier(state, caravan.factionId, target.factionId);
+      const blockMult = getTradeBlockMultiplier(state, caravan.factionId);
+      const eventMult =
+        1 + getActiveFactionModifierValue(state, caravan.factionId, 'caravanProfit');
+      const combinedMult = tradeMult * blockMult * eventMult;
+      if (combinedMult !== 1) legGold = Math.round(legGold * combinedMult);
 
       // Track supply saturation at destination
       const destId = dir === 'outbound' ? target.id : home.id;
@@ -1595,6 +2862,15 @@ function advanceCaravans(state: GameState): GameState {
       } else {
         // Returned home: apply culture diffusion & increment trips
         tripsCompleted++;
+        // Phase 4（王室傳承）：跨文化商隊交易一趟——
+        // 出發／目的都市文化圈不同時，記一趟（以商隊結算計數為準）。
+        if (home.culture !== target.culture) {
+          const curFaction = newFactions[faction.id];
+          newFactions[faction.id] = {
+            ...curFaction,
+            crossCultureCaravanTrips: (curFaction.crossCultureCaravanTrips ?? 0) + 1,
+          };
+        }
         const updatedHomeLevels: CultureLevels = { ...home.cultureLevels };
         const gainedSummary: string[] = [];
 
@@ -1687,18 +2963,37 @@ function runAiTurn(state: GameState): GameState {
   for (const faction of Object.values(working.factions)) {
     if (faction.id === working.playerFactionId) continue;
 
-    // 1. AI invests in one city if wealthy
+    // 1. AI invests in one city if wealthy — same executor rule as the player:
+    //    governor may execute directly, otherwise an idle general stationed in
+    //    the city; skip the investment if no one can be assigned.
     const myCities = Object.values(working.cities).filter((c) => c.factionId === faction.id);
     if (myCities.length > 0 && working.factions[faction.id].gold >= 300) {
       const targetCity = myCities[working.turn % myCities.length];
       const focus: InvestFocus =
         faction.culture === 'mongol'
           ? 'pasture'
-          : faction.culture === 'islamic'
+          : faction.culture === 'islamic' ||
+              faction.culture === 'indian' ||
+              faction.culture === 'egyptian' ||
+              faction.culture === 'byzantine'
             ? 'commerce'
-            : 'agriculture';
-      const inv = investCity(working, targetCity.id, focus);
-      if (inv.ok) working = inv.state;
+            : faction.culture === 'west_european'
+              ? 'defense'
+              : 'agriculture';
+      const governor = targetCity.governorGeneralId
+        ? working.generals[targetCity.governorGeneralId]
+        : undefined;
+      const aiExecutor =
+        governor &&
+        governor.status === 'active' &&
+        governor.factionId === faction.id &&
+        governor.cityId === targetCity.id
+          ? governor
+          : findIdleGeneralsAtCity(working, targetCity.id)[0];
+      if (aiExecutor) {
+        const inv = investCity(working, targetCity.id, focus, aiExecutor.id);
+        if (inv.ok) working = inv.state;
+      }
     }
 
     // 2. AI dispatches up to 2 cross-culture caravans
@@ -1725,13 +3020,17 @@ function runAiTurn(state: GameState): GameState {
       }
     }
 
-    // 3. Ensure AI has at least 1 worker
+    // 3. Ensure AI has at least 1 worker — same executor rule as the player:
+    //    only recruit a worker when an idle general is stationed in the city.
     const myWorkers = Object.values(working.units).filter(
       (u) => u.factionId === faction.id && u.type === 'worker'
     );
     if (myWorkers.length === 0 && myCities.length > 0 && working.factions[faction.id].gold >= 260) {
-      const rec = recruitUnit(working, myCities[0].id, 'worker');
-      if (rec.ok) working = rec.state;
+      const aiLeader = findIdleGeneralsAtCity(working, myCities[0].id)[0];
+      if (aiLeader) {
+        const rec = recruitUnit(working, myCities[0].id, 'worker', aiLeader.id);
+        if (rec.ok) working = rec.state;
+      }
     }
 
     // 4. AI moves each worker toward an unimproved nearby tile and builds road/farm/pasture
@@ -1784,6 +3083,93 @@ function runAiTurn(state: GameState): GameState {
               working = buildImprovement(working, afterWorker.id, action).state;
             }
           }
+        }
+      }
+    }
+
+    // 5. （Phase 3B-21 已移除）AI 不再為無將戰鬥部隊指派帶隊武將：
+    //    無將部隊於季末統一解散，AI 的部隊一律於招募時即配武將，
+    //    不再產生無將部隊；部隊因武將死亡解散後，AI 下季按既有規則重新招募。
+
+    // 6. AI 戰鬥部隊行軍與遭遇（Phase 3B-19）：每支戰鬥部隊（戰船除外，
+    //    戰船不走陸路行軍）在 AP 耗盡前朝最近敵方目標（敵軍或敵城）行軍；
+    //    鄰接敵軍時記一場待處理遭遇戰（pendingBattle），鄰接敵城時攻城
+    //    （有守軍記遭遇戰、空城直接佔領並移入城格）。每季最多一場待處理
+    //    遭遇戰：已記下時其餘部隊該季原地待命，下季再觸發。待處理戰鬥由
+    //    App 消費：玩家參戰彈戰術戰場 UI，AI 對 AI 自動結算。
+    if (!working.pendingBattle) {
+      const aiCombatUnits = Object.values(working.units).filter(
+        (u) => u.factionId === faction.id && isCombatUnitLocal(u) && u.type !== 'warship'
+      );
+      for (const unit of aiCombatUnits) {
+        if (working.pendingBattle) break;
+        let guard = 0;
+        while (guard++ < 24) {
+          if (working.pendingBattle) break;
+          const cur = working.units[unit.id];
+          if (!cur || cur.ap <= 0) break;
+          const target = findNearestEnemyTarget(working, cur);
+          if (!target) break;
+          if (target.kind === 'unit') {
+            if (hexDistance(cur, target.unit) <= 1) {
+              // Phase 3C-1：攻擊中立對象即自動正式宣戰（同盟／停戰／附庸
+              // 對象已被 findNearestEnemyTarget 跳過，不會走到這裡）。
+              const decl = applyAttackDeclaration(working, faction.id, target.unit.factionId);
+              working = decl.state;
+              const seed = deriveBattleSeed(working, cur.id);
+              const ambush = getAmbushForEncounter(working, cur.id, target.unit.id, seed);
+              working = {
+                ...working,
+                pendingBattle: {
+                  attackerUnitId: cur.id,
+                  targetUnitId: target.unit.id,
+                  targetCityId: null,
+                  seed,
+                  ambush: ambush.ambushed,
+                },
+              };
+              break;
+            }
+          } else if (hexDistance(cur, target.city) <= 1) {
+            const defender = findSiegeDefender(working, target.city);
+            if (!defender) {
+              // 空城：直接佔領並移入城格，不開戰。佔領中立勢力的空城同樣
+              // 是戰爭行為，先自動正式宣戰（Phase 3C-1）。
+              const decl = applyAttackDeclaration(working, faction.id, target.city.factionId);
+              working = decl.state;
+              const cap = captureCity(working, target.city.id, faction.id);
+              if (!cap.ok) break;
+              working = cap.state;
+              const moved = occupyCapturedCity(working, cur.id, target.city.id);
+              if (moved.ok) working = moved.state;
+              break;
+            }
+            const seed = deriveBattleSeed(working, cur.id);
+            const ambush = getAmbushForEncounter(working, cur.id, defender.id, seed);
+            // Phase 3C-1：攻城同樣先結算自動宣戰（中立對象）。
+            const decl = applyAttackDeclaration(working, faction.id, target.city.factionId);
+            working = decl.state;
+            working = {
+              ...working,
+              pendingBattle: {
+                attackerUnitId: cur.id,
+                targetUnitId: defender.id,
+                targetCityId: target.city.id,
+                seed,
+                ambush: ambush.ambushed,
+              },
+            };
+            break;
+          }
+          const step = pickStepToward(
+            working,
+            cur,
+            target.kind === 'unit' ? target.unit : target.city
+          );
+          if (!step) break;
+          const moved = moveUnitInternal(working, cur.id, step.col, step.row);
+          if (!moved.ok) break;
+          working = moved.state;
         }
       }
     }
@@ -1933,8 +3319,10 @@ export function discoverNewGeneral(
     traits.push(pool[Math.floor(rng() * pool.length)]);
   } else {
     const isProdigy = rng() < 0.1;
-    const min = isProdigy ? 82 : 65;
-    const max = isProdigy ? 92 : 86;
+    // 平衡路線：四維 65–86；10% 全能奇才 85–96（SPEC §2.4.3 原有數字；
+    // 先前實作誤寫為 82–92，本批對齊 SPEC）。
+    const min = isProdigy ? 85 : 65;
+    const max = isProdigy ? 96 : 86;
     leadership = randRange(rng, min, max);
     combat = randRange(rng, min, max);
     intellect = randRange(rng, min, max);
@@ -2050,6 +3438,11 @@ export function recruitWanderingGeneral(state: GameState, generalId: string): Ac
           factionId: faction.id,
           loyalty: 82,
           role: gen.role === 'wandering' ? 'general' : gen.role,
+          // Phase 3C 使用者追加決定：歸順他國的流亡君主不再是君主，
+          // 清除 isRuler（否則以一般武將身分仍會被「無法讓君主下野」擋下）。
+          isRuler: gen.role === 'wandering' ? false : gen.isRuler,
+          // 已登庸出仕，不再是「本季剛尋訪到」的在野身分，清除標記
+          foundThisSeason: false,
         },
       },
       logs: appendLog(
@@ -2066,6 +3459,2054 @@ export function recruitWanderingGeneral(state: GameState, generalId: string): Ac
 }
 
 /**
+ * --- 尋訪武將（Search）與在野武將流動（Wandering Migration）---
+ *
+ * 尋訪口徑：尋訪對象是「尚未登場的隱藏人才」，即 status 為 'unborn' 的武將。
+ * 1206 年開局時 417 位武將中有 244 位未登場，但其中 243 位未滿 15 歲、
+ * 仍在父子血緣出仕規則的排程內（滿 15 歲時由每年春季自動出仕），
+ * 若尋訪把他們提前挖出來，會破壞父子出仕劇本；因此尋訪池只收同時
+ * 符合以下三個條件者：
+ *   1. status === 'unborn'；
+ *   2. 當年年齡 >= 12 歲（三年內即將成年，尋訪等於提前發掘）；
+ *   3. 無 fatherId（沒有父子出仕劇本）且不是君主（isRuler）。
+ * 1206 年開局時符合者共 13 位（例如完顏陳和尚、楊妙真、李治、
+ * 腓特烈二世、陳守度、完顏仲德等）；隨年份推進，池子會自然擴大。
+ * 找到後該武將變成在野（status 'wandering'、factionId null），登場城
+ * 就是尋訪的那座城，身分／數值／生卒年一律不動；登庸仍走既有的
+ * recruitWanderingGeneral 流程，尋訪本身不能直接登庸。
+ */
+
+export const SEARCH_GENERAL_COST = 80;
+export const SEARCH_BASE_CHANCE = 35;
+export const SEARCH_MAX_CHANCE = 70;
+/** 在野流動：每季每位在野武將留下來的機率（其餘 75% 按權重遷往他城） */
+export const WANDERING_STAY_CHANCE = 0.25;
+
+export interface SearchGeneralParams {
+  cityId: string;
+  /** 執行尋訪的武將（必填，須為駐紮於該城的我方現役武將）；沒有可指派的武將就不能尋訪 */
+  executorGeneralId: string;
+  seed?: number;
+}
+
+/** 尋訪候選池：符合上述三條件的未登場武將（依名冊順序回傳，保證確定性） */
+export function getSearchableGenerals(state: GameState): General[] {
+  return Object.values(state.generals).filter(
+    (g) =>
+      g.status === 'unborn' &&
+      state.year - g.birthYear >= 12 &&
+      !g.fatherId &&
+      !g.isRuler
+  );
+}
+
+export interface SearchChanceBreakdown {
+  /** 基準 35% */
+  base: number;
+  /** 執行武將的有效智謀（計寶物加成；未指派為 0） */
+  executorIntellect: number;
+  /** 智謀加成：每 10 點 +5% */
+  intellectBonus: number;
+  /** 周邊 2 格內有學堂 +10%，否則 0 */
+  academyBonus: number;
+  /** 君主駐紮於該城 +5%，否則 0 */
+  rulerBonus: number;
+  /** 合計（上限 70%） */
+  total: number;
+}
+
+/**
+ * 尋訪成功率明細（%）：基準 35%
+ *   + 執行武將智謀每 10 點 +5%（智謀 90 → +45%）
+ *   + 都市周邊 2 格內有學堂 +10%
+ *   + 君主駐紮於該城 +5%
+ * 上限 70%。UI 的預估成功率與此共用同一份公式。
+ */
+export function getSearchChanceBreakdown(
+  state: GameState,
+  cityId: string,
+  executorGeneralId?: string
+): SearchChanceBreakdown {
+  const city = state.cities[cityId];
+  if (!city) {
+    return {
+      base: SEARCH_BASE_CHANCE,
+      executorIntellect: 0,
+      intellectBonus: 0,
+      academyBonus: 0,
+      rulerBonus: 0,
+      total: 0,
+    };
+  }
+  let executorIntellect = 0;
+  if (executorGeneralId) {
+    const executor = state.generals[executorGeneralId];
+    if (executor) executorIntellect = getEffectiveGeneralStats(state, executor).intellect;
+  }
+  const intellectBonus = Math.floor(executorIntellect / 10) * 5;
+  const academyBonus =
+    calculateCityPreview(state, cityId).nearbyAcademies > 0 ? 10 : 0;
+  const rulerPresent = Object.values(state.generals).some(
+    (g) =>
+      g.isRuler &&
+      g.factionId === state.playerFactionId &&
+      g.cityId === cityId &&
+      g.status === 'active'
+  );
+  const rulerBonus = rulerPresent ? 5 : 0;
+  const total = clamp(
+    SEARCH_BASE_CHANCE + intellectBonus + academyBonus + rulerBonus,
+    0,
+    SEARCH_MAX_CHANCE
+  );
+  return {
+    base: SEARCH_BASE_CHANCE,
+    executorIntellect,
+    intellectBonus,
+    academyBonus,
+    rulerBonus,
+    total,
+  };
+}
+
+export function calculateSearchChance(
+  state: GameState,
+  cityId: string,
+  executorGeneralId?: string
+): number {
+  return getSearchChanceBreakdown(state, cityId, executorGeneralId).total;
+}
+
+export type SearchGeneralsResult = ActionResult & {
+  general?: General;
+  chance: number;
+  found: boolean;
+};
+
+export function searchGenerals(
+  state: GameState,
+  params: SearchGeneralParams
+): SearchGeneralsResult {
+  const city = state.cities[params.cityId];
+  if (!city) return { state, ok: false, error: '找不到都市。', chance: 0, found: false };
+  if (city.factionId !== state.playerFactionId) {
+    return { state, ok: false, error: '請選擇我方所屬都市進行尋訪。', chance: 0, found: false };
+  }
+  if (city.searchedThisTurn) {
+    return { state, ok: false, error: '本季此都市已執行過尋訪。', chance: 0, found: false };
+  }
+  if (!params.executorGeneralId) {
+    return {
+      state,
+      ok: false,
+      error: '須指派駐紮該城的武將執行尋訪；此城無可指派的武將時不能尋訪。',
+      chance: 0,
+      found: false,
+    };
+  }
+  const executor = state.generals[params.executorGeneralId];
+  if (
+    !executor ||
+    executor.status !== 'active' ||
+    executor.factionId !== state.playerFactionId ||
+    executor.cityId !== city.id
+  ) {
+    return {
+      state,
+      ok: false,
+      error: '執行武將必須是駐紮於該城的我方現役武將。',
+      chance: 0,
+      found: false,
+    };
+  }
+  if (isGeneralBusy(state, executor.id)) {
+    return {
+      state,
+      ok: false,
+      error: `「${executor.name}」已有職務在身（太守／軍師／帶隊），無法執行尋訪。`,
+      chance: 0,
+      found: false,
+    };
+  }
+  const faction = state.factions[state.playerFactionId];
+  if (!faction) return { state, ok: false, error: '找不到玩家勢力。', chance: 0, found: false };
+  if (faction.gold < SEARCH_GENERAL_COST) {
+    return {
+      state,
+      ok: false,
+      error: `資金不足（需 金${SEARCH_GENERAL_COST}）。`,
+      chance: 0,
+      found: false,
+    };
+  }
+  const pool = getSearchableGenerals(state);
+  if (pool.length === 0) {
+    return { state, ok: false, error: '目前已無可尋訪的隱藏人才。', chance: 0, found: false };
+  }
+
+  const chance = calculateSearchChance(state, city.id, params.executorGeneralId);
+  const rng = seededRandom(params.seed ?? Date.now() + state.turn * 997);
+  const found = rng() * 100 < chance;
+  const foundGeneral = found ? pool[Math.floor(rng() * pool.length)] : undefined;
+
+  const newGenerals = { ...state.generals };
+  if (foundGeneral) {
+    newGenerals[foundGeneral.id] = {
+      ...foundGeneral,
+      status: 'wandering',
+      factionId: null,
+      cityId: city.id,
+      // 本季剛尋訪到：當季在野流動跳過此人（見 applyWanderingMigration），季末結算時清除
+      foundThisSeason: true,
+    };
+  }
+
+  return {
+    ok: true,
+    found,
+    chance,
+    general: foundGeneral ? newGenerals[foundGeneral.id] : undefined,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: { ...faction, gold: faction.gold - SEARCH_GENERAL_COST },
+      },
+      cities: {
+        ...state.cities,
+        [city.id]: { ...city, searchedThisTurn: true },
+      },
+      generals: newGenerals,
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          found && foundGeneral
+            ? `尋訪有獲！${faction.name}於「${city.name}」尋得隱藏人才「${foundGeneral.name}」（${foundGeneral.title}），現為在野身分，可前往登庸！`
+            : `${faction.name}於「${city.name}」尋訪人才，一無所獲。`,
+          found ? 'milestone' : 'info'
+        )
+      ),
+    },
+  };
+}
+
+/**
+ * 在野武將流動：每季結算時，未被登用的在野武將各擲一次——
+ * 25% 留在原城，75% 按權重遷往另一座真實存在的都市。
+ * 目的地權重：與原城同文化圈 ×3，再乘以鄰近加成 1 / (1 + 六角格距離 / 30)，
+ * 因此優先移往同文化圈的鄰近都市，其次才是遠方都市。
+ * 不流動者：君主（isRuler 或 role 'ruler'）、現役／未登場／已故武將、
+ * 以及已有勢力歸屬者；另跳過本季剛尋訪到者（`foundThisSeason`，見 searchGenerals），
+ * 讓玩家當季就能在尋訪城登庸，不會一轉季人就跑掉。流動結果合併為一條編年史摘要，避免每季刷屏。
+ * RNG 可注入種子；endTurn 未指定種子時以年份＋回合數衍生，保證同一局
+ * 走同一條時間線時結果可重現。
+ */
+export function applyWanderingMigration(state: GameState, seed?: number): GameState {
+  const derivedSeed =
+    seed ?? (Math.abs(state.year * 1000 + state.turn * 37 + 11) || 123456789);
+  const rng = seededRandom(derivedSeed);
+  const cities = Object.values(state.cities);
+  if (cities.length < 2) return state;
+
+  const newGenerals: Record<string, General> = { ...state.generals };
+  const moved: Array<{ name: string; from: string; to: string }> = [];
+
+  for (const g of Object.values(state.generals)) {
+    if (g.status !== 'wandering' || g.factionId !== null) continue;
+    if (g.isRuler || g.role === 'ruler') continue;
+    // 本季剛尋訪到者當季不流動（標記於季末 endTurn 清除，下一季恢復流動）
+    if (g.foundThisSeason) continue;
+    const fromCity = state.cities[g.cityId];
+    if (!fromCity) continue;
+    if (rng() < WANDERING_STAY_CHANCE) continue;
+
+    let totalWeight = 0;
+    const weights = cities.map((dest) => {
+      if (dest.id === fromCity.id) return 0;
+      const dist = hexDistance(
+        { col: fromCity.col, row: fromCity.row },
+        { col: dest.col, row: dest.row }
+      );
+      const w =
+        (dest.culture === fromCity.culture ? 3 : 1) * (1 / (1 + dist / 30));
+      totalWeight += w;
+      return w;
+    });
+    if (totalWeight <= 0) continue;
+    let roll = rng() * totalWeight;
+    let destCity = cities[cities.length - 1];
+    for (let i = 0; i < cities.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) {
+        destCity = cities[i];
+        break;
+      }
+    }
+    if (destCity.id === fromCity.id) continue;
+    newGenerals[g.id] = { ...g, cityId: destCity.id };
+    moved.push({ name: g.name, from: fromCity.name, to: destCity.name });
+  }
+
+  if (moved.length === 0) return { ...state, generals: newGenerals };
+  const shown = moved.slice(0, 4).map((m) => `「${m.name}」（${m.from}→${m.to}）`);
+  const summary =
+    moved.length > 4
+      ? `${shown.join('、')}等共 ${moved.length} 位在野人士遷往他城。`
+      : `${shown.join('、')}遷往他城。`;
+  return {
+    ...state,
+    generals: newGenerals,
+    logs: appendLog(
+      state.logs,
+      createLog(state.year, state.season, `在野武將流動：${summary}`, 'info')
+    ),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Phase 3C-1：外交關係層與外交命令 8 項                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 外交關係層：雙向關係以雙方勢力 id 排序後以 '|' 連接組 key，存於
+ * GameState.relations。舊存檔缺此欄位時由 migrateGameState 補預設值
+ * （全數中立、關係值 0）；讀取時缺對者亦視為預設中立，不報錯。
+ * 同盟／停戰／附庸期間不得互相攻擊；中立可攻擊但攻擊即自動宣戰。
+ */
+
+export function relationKey(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+/** 讀取一對關係；缺對（舊存檔／新勢力）時視為預設中立、關係值 0。 */
+export function getRelation(state: GameState, a: string, b: string): FactionRelation {
+  if (a === b) return { value: 0, status: 'neutral' };
+  return state.relations?.[relationKey(a, b)] ?? { value: 0, status: 'neutral' };
+}
+
+/** 全數預設關係（開局／舊存檔遷移用）：每對皆中立、關係值 0。 */
+export function buildDefaultRelations(factionIds: string[]): Record<string, FactionRelation> {
+  const relations: Record<string, FactionRelation> = {};
+  for (let i = 0; i < factionIds.length; i++) {
+    for (let j = i + 1; j < factionIds.length; j++) {
+      relations[relationKey(factionIds[i], factionIds[j])] = { value: 0, status: 'neutral' };
+    }
+  }
+  return relations;
+}
+
+/** 舊存檔遷移用：以預設值為底，疊加存檔內已有的合法關係（數值夾在 -100～100）。 */
+export function normalizeRelations(
+  relations: Record<string, FactionRelation> | undefined,
+  factionIds: string[]
+): Record<string, FactionRelation> {
+  const base = buildDefaultRelations(factionIds);
+  for (const [key, rel] of Object.entries(relations ?? {})) {
+    if (!rel || typeof rel.value !== 'number') continue;
+    base[key] = {
+      value: clamp(Math.round(rel.value), -100, 100),
+      status: rel.status ?? 'neutral',
+      ...(rel.truceUntilTurn !== undefined ? { truceUntilTurn: rel.truceUntilTurn } : {}),
+      ...(rel.vassalOf ? { vassalOf: rel.vassalOf } : {}),
+      ...(rel.tradeBonusUntilTurn !== undefined
+        ? { tradeBonusUntilTurn: rel.tradeBonusUntilTurn }
+        : {}),
+      ...(rel.jointWarTarget ? { jointWarTarget: rel.jointWarTarget } : {}),
+      ...(rel.lastDiplomacyTurn !== undefined
+        ? { lastDiplomacyTurn: rel.lastDiplomacyTurn }
+        : {}),
+      ...(rel.lastStrategyTurn !== undefined
+        ? { lastStrategyTurn: rel.lastStrategyTurn }
+        : {}),
+      ...(rel.tradeBlockUntilTurn !== undefined
+        ? { tradeBlockUntilTurn: rel.tradeBlockUntilTurn }
+        : {}),
+      ...(rel.tradeBlockTarget ? { tradeBlockTarget: rel.tradeBlockTarget } : {}),
+      ...(rel.counterIntelUntilTurn !== undefined
+        ? { counterIntelUntilTurn: rel.counterIntelUntilTurn }
+        : {}),
+      ...(rel.counterIntelDefender
+        ? { counterIntelDefender: rel.counterIntelDefender }
+        : {}),
+    };
+  }
+  return base;
+}
+
+/** 內部用：以 patch 更新一對關係（關係值夾在 -100～100；patch 設為 undefined 的欄位清除）。 */
+function withRelation(
+  state: GameState,
+  a: string,
+  b: string,
+  patch: Partial<FactionRelation>
+): GameState {
+  const key = relationKey(a, b);
+  const prev = getRelation(state, a, b);
+  const next: FactionRelation = { ...prev, ...patch };
+  next.value = clamp(next.value, -100, 100);
+  for (const k of Object.keys(next) as Array<keyof FactionRelation>) {
+    if (next[k] === undefined) delete next[k];
+  }
+  return { ...state, relations: { ...(state.relations ?? {}), [key]: next } };
+}
+
+/** 停戰是否仍在有效期內（到期未清理時視為已結束，不擋攻擊）。 */
+export function isTruceActive(state: GameState, a: string, b: string): boolean {
+  const rel = getRelation(state, a, b);
+  return rel.status === 'truce' && state.turn < (rel.truceUntilTurn ?? 0);
+}
+
+/** 貿易協定利潤加成是否仍在有效期內（雙向皆享，商隊結算時讀取）。 */
+export function hasActiveTradeBonus(state: GameState, a: string, b: string): boolean {
+  const rel = getRelation(state, a, b);
+  return state.turn < (rel.tradeBonusUntilTurn ?? 0);
+}
+
+export function getTradeBonusMultiplier(state: GameState, a: string, b: string): number {
+  return hasActiveTradeBonus(state, a, b) ? 1 + DIPLOMACY_TRADE_BONUS : 1;
+}
+
+/**
+ * 切斷商路是否對該勢力生效（Phase 3C-2）：任一關係上記的 tradeBlock
+ * 以該勢力為受害方（tradeBlockTarget）且仍在有效期內。
+ */
+export function hasActiveTradeBlock(state: GameState, factionId: string): boolean {
+  for (const rel of Object.values(state.relations ?? {})) {
+    if (
+      rel.tradeBlockTarget === factionId &&
+      state.turn < (rel.tradeBlockUntilTurn ?? 0)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 切斷商路的商隊利潤乘數：生效中為 0.5，否則 1（`advanceCaravans` 結算時讀取）。 */
+export function getTradeBlockMultiplier(state: GameState, factionId: string): number {
+  return hasActiveTradeBlock(state, factionId) ? 0.5 : 1;
+}
+
+/**
+ * 反間計防禦是否生效（Phase 3C-2）：關係上記的 counterIntel 以
+ * defenderId 為持有方且仍在有效期內時，對其使用策略命令的成功率 -10%。
+ */
+export function hasActiveCounterIntel(
+  state: GameState,
+  actingFactionId: string,
+  defenderFactionId: string
+): boolean {
+  const rel = getRelation(state, actingFactionId, defenderFactionId);
+  return (
+    rel.counterIntelDefender === defenderFactionId &&
+    state.turn < (rel.counterIntelUntilTurn ?? 0)
+  );
+}
+
+/** 該勢力是否為他國附庸：回傳宗主勢力 id，否則 null。 */
+export function getVassalSuzerain(state: GameState, factionId: string): string | null {
+  for (const [key, rel] of Object.entries(state.relations ?? {})) {
+    if (rel.status !== 'vassal' || !rel.vassalOf) continue;
+    if (rel.vassalOf === factionId) continue; // 此勢力是宗主，不是附庸
+    const [a, b] = key.split('|');
+    if (a === factionId || b === factionId) return rel.vassalOf;
+  }
+  return null;
+}
+
+/** 該勢力的附庸清單（宗主視角）。 */
+export function getVassalsOf(state: GameState, suzerainId: string): string[] {
+  const out: string[] = [];
+  for (const [key, rel] of Object.entries(state.relations ?? {})) {
+    if (rel.status !== 'vassal' || rel.vassalOf !== suzerainId) continue;
+    const [a, b] = key.split('|');
+    out.push(a === suzerainId ? b : a);
+  }
+  return out;
+}
+
+/* ---------------- 攻擊守門：同盟／停戰／附庸不可互攻 ---------------- */
+
+/**
+ * 攻擊守門：同盟、停戰期內、宗主↔附庸之間不得互相攻擊，回傳拒絕原因；
+ * 可以攻擊時回傳 null。到期未清理的停戰視為已結束，不擋。
+ */
+export function getAttackBlockReason(
+  state: GameState,
+  attackerFactionId: string,
+  targetFactionId: string
+): string | null {
+  if (attackerFactionId === targetFactionId) return '不能攻擊自己的勢力。';
+  const rel = getRelation(state, attackerFactionId, targetFactionId);
+  if (rel.status === 'allied') return '同盟期間不得互相攻擊。';
+  if (rel.status === 'truce' && state.turn < (rel.truceUntilTurn ?? 0)) {
+    return '停戰期間不得互相攻擊。';
+  }
+  if (rel.status === 'vassal') return '宗主與附庸之間不得互相攻擊。';
+  return null;
+}
+
+export function canAttackFaction(
+  state: GameState,
+  attackerFactionId: string,
+  targetFactionId: string
+): { allowed: boolean; reason?: string; autoDeclareWar: boolean } {
+  const reason = getAttackBlockReason(state, attackerFactionId, targetFactionId);
+  if (reason) return { allowed: false, reason, autoDeclareWar: false };
+  const rel = getRelation(state, attackerFactionId, targetFactionId);
+  return { allowed: true, autoDeclareWar: rel.status !== 'war' };
+}
+
+/** 攻擊中立對象時自動正式宣戰（關係改 war、關係值 -30、寫編年史）。 */
+export const AUTO_DECLARE_WAR_VALUE_DELTA = -30;
+/** 正式宣戰的關係值變化（非背盟情形）。 */
+export const FORMAL_DECLARE_WAR_VALUE_DELTA = -40;
+/** 背盟／毀約宣戰的關係值變化（對同盟／停戰期／附庸對象宣戰）。 */
+export const BETRAYAL_WAR_VALUE_DELTA = -60;
+
+/** 將一對關係改為交戰：貿易協定失效、共同出兵焦點清除（不寫編年史，由呼叫方寫）。 */
+function setRelationWar(
+  state: GameState,
+  a: string,
+  b: string,
+  valueDelta: number
+): GameState {
+  const prev = getRelation(state, a, b);
+  return withRelation(state, a, b, {
+    status: 'war',
+    value: prev.value + valueDelta,
+    truceUntilTurn: undefined,
+    vassalOf: undefined,
+    tradeBonusUntilTurn: undefined,
+    jointWarTarget: null,
+  });
+}
+
+/**
+ * 攻擊前的宣戰結算：中立對象自動正式宣戰（war、-30、編年史）；
+ * 已交戰或被守門擋下者不變。由 App 的開戰確認／開戰按鈕與 AI 行軍呼叫。
+ */
+export function applyAttackDeclaration(
+  state: GameState,
+  attackerFactionId: string,
+  targetFactionId: string
+): { state: GameState; declared: boolean } {
+  if (attackerFactionId === targetFactionId) return { state, declared: false };
+  if (getAttackBlockReason(state, attackerFactionId, targetFactionId)) {
+    return { state, declared: false };
+  }
+  const rel = getRelation(state, attackerFactionId, targetFactionId);
+  if (rel.status === 'war') return { state, declared: false };
+  const attacker = state.factions[attackerFactionId];
+  const target = state.factions[targetFactionId];
+  let next = setRelationWar(state, attackerFactionId, targetFactionId, AUTO_DECLARE_WAR_VALUE_DELTA);
+  // Phase 3C-5：玩家經攻擊自動宣戰亦記錄（與正式宣戰同口徑，供 AI 下季回應）。
+  if (attackerFactionId === state.playerFactionId) {
+    next = {
+      ...next,
+      playerDeclaredWars: {
+        ...(next.playerDeclaredWars ?? {}),
+        [targetFactionId]: state.turn,
+      },
+    };
+  }
+  const logText =
+    attacker && target
+      ? `「${attacker.name}」向「${target.name}」正式宣戰！`
+      : '正式宣戰！';
+  return {
+    state: { ...next, logs: appendLog(next.logs, createLog(next.year, next.season, logText, 'info')) },
+    declared: true,
+  };
+}
+
+/* ---------------- 外交命令 8 項 ---------------- */
+
+/** 以下數字皆為 Phase 3C-1 補寫（SPEC §4.5 原只有名稱，無數字／公式／代價）。 */
+export const DIPLOMACY_GIFT_COST = 150;
+export const DIPLOMACY_GIFT_VALUE = 15;
+export const DIPLOMACY_ALLY_COST = 200;
+export const DIPLOMACY_ALLY_MIN_RELATION = 40;
+export const DIPLOMACY_TRUCE_COST = 100;
+export const DIPLOMACY_TRUCE_TURNS = 8;
+export const DIPLOMACY_TRADE_COST = 200;
+export const DIPLOMACY_TRADE_MIN_RELATION = 0;
+export const DIPLOMACY_TRADE_TURNS = 12;
+export const DIPLOMACY_TRADE_BONUS = 0.15;
+export const DIPLOMACY_VASSAL_COST = 300;
+export const DIPLOMACY_VASSAL_TRIBUTE = 50;
+export const DIPLOMACY_MARRIAGE_COST = 300;
+export const DIPLOMACY_MARRIAGE_MIN_RELATION = 30;
+export const DIPLOMACY_MARRIAGE_TRUCE_TURNS = 12;
+export const DIPLOMACY_JOINT_WAR_COST = 100;
+/** 共同出兵的實力加成（Phase 3C-5 補的數字）：盟友戰力 ≥ 目標戰力時
+ * +15%（盟友敢打），盟友戰力 < 目標戰力 × 0.8 時 -20%（盟友怕打），
+ * 其餘 0%。戰力口徑見 getFactionPower（都市×100＋戰鬥部隊 strength）。 */
+export const DIPLOMACY_JOINT_WAR_STRONG_ALLY_BONUS = 15;
+export const DIPLOMACY_JOINT_WAR_WEAK_ALLY_PENALTY = -20;
+export const DIPLOMACY_JOINT_WAR_WEAK_RATIO = 0.8;
+
+export type DiplomacyAction =
+  | 'gift'
+  | 'ally'
+  | 'truce'
+  | 'trade'
+  | 'vassal'
+  | 'marriage'
+  | 'joint_war'
+  | 'declare_war';
+
+export const DIPLOMACY_ACTION_LABELS: Record<DiplomacyAction, string> = {
+  gift: '親善贈禮',
+  ally: '締結同盟',
+  truce: '議和停戰',
+  trade: '貿易協定',
+  vassal: '勸降附庸',
+  marriage: '王室聯姻',
+  joint_war: '請求共同出兵',
+  declare_war: '正式宣戰',
+};
+
+export const DIPLOMACY_ACTION_COSTS: Record<DiplomacyAction, number> = {
+  gift: DIPLOMACY_GIFT_COST,
+  ally: DIPLOMACY_ALLY_COST,
+  truce: DIPLOMACY_TRUCE_COST,
+  trade: DIPLOMACY_TRADE_COST,
+  vassal: DIPLOMACY_VASSAL_COST,
+  marriage: DIPLOMACY_MARRIAGE_COST,
+  joint_war: DIPLOMACY_JOINT_WAR_COST,
+  declare_war: 0,
+};
+
+export interface DiplomacyParams {
+  action: DiplomacyAction;
+  targetFactionId: string;
+  /** 執行武將（必填）：須為我方現役閒置武將，駐紮於任一我方都市。 */
+  executorGeneralId: string;
+  /** 共同出兵的目標（僅 joint_war 用）：我方的一個交戰對象。 */
+  jointWarTargetId?: string;
+  /** 嫁往外國的待嫁公主 id（Phase 4，僅 marriage 用）：有公主時以外交
+   * 聯姻嫁出，關係 +50（無公主版 +40）、雙方聲望 +5；不填則為既有
+   * 政治聯姻（不需公主）。 */
+  princessId?: string;
+  /** 擲骰種子（未給時以當下時間＋回合數衍生；測試傳固定種子可重現）。 */
+  seed?: number;
+}
+
+export type DiplomacyResult = ActionResult & {
+  action: DiplomacyAction;
+  /** 擲骰成功率 %（贈禮／宣戰必定成功，記 100）。 */
+  chance: number;
+  /** 0–100 擲骰值（贈禮／宣戰不擲骰，記 null）。 */
+  roll: number | null;
+  success: boolean;
+  relationValue: number;
+  status: RelationStatus;
+  /** 給 UI／toast 的一句結果說明。 */
+  message: string;
+};
+
+export interface DiplomacyChanceBreakdown {
+  /** 基準成功率 */
+  base: number;
+  /** 關係加成（依命令而異；不適用者為 0） */
+  relationBonus: number;
+  /** 執行武將政治加成（有效政治，計寶物加成） */
+  politicsBonus: number;
+  /** 情勢加成（議和：對方都市少於我方時 +10%；其餘為 0） */
+  situationalBonus: number;
+  /** 實力加成（僅共同出兵：盟友戰力與目標戰力比較，見
+   * DIPLOMACY_JOINT_WAR_STRONG_ALLY_BONUS；其餘命令為 0） */
+  strengthBonus: number;
+  /** 上限 */
+  cap: number;
+  /** 合計（已夾在 0～上限） */
+  total: number;
+}
+
+export function countFactionCities(state: GameState, factionId: string): number {
+  return Object.values(state.cities).filter((c) => c.factionId === factionId).length;
+}
+
+/** 該勢力戰鬥部隊 strength 總和（工作隊不參戰，與 isCombatUnitLocal 同一口徑）。 */
+export function getFactionCombatStrength(state: GameState, factionId: string): number {
+  return Object.values(state.units)
+    .filter((u) => u.factionId === factionId && u.type !== 'worker')
+    .reduce((sum, u) => sum + u.strength, 0);
+}
+
+/** 勢力戰力（Phase 3C-5 補的口徑）：每座都市計 100 戰力＋戰鬥部隊
+ * strength 總和。開局尚無戰鬥部隊時，都市數即為戰力，便於 AI 比較強弱；
+ * 共同出兵的實力加成與 AI 戰敗／弱鄰判定共用此口徑。 */
+export const FACTION_POWER_PER_CITY = 100;
+export function getFactionPower(state: GameState, factionId: string): number {
+  return (
+    countFactionCities(state, factionId) * FACTION_POWER_PER_CITY +
+    getFactionCombatStrength(state, factionId)
+  );
+}
+
+/**
+ * 外交成功率明細（%）：外交成功率吃執行武將政治（有效政治，計寶物加成），
+ * 智謀只用於策略命令。贈禮／宣戰不擲骰（total 記 100）。
+ * - 同盟：50% ＋（關係−40）＋ 政治×0.3%，上限 90%
+ * - 議和：50% ＋ 政治×0.5% ＋ 對方都市少於我方時 +10%，上限 90%
+ * - 貿易：60% ＋ 政治×0.3%，上限 90%
+ * - 勸降：30% ＋ 關係×0.3 ＋ 政治×0.4%，上限 85%
+ * - 聯姻：60% ＋ 政治×0.3%，上限 90%
+ * - 共同出兵：50% ＋（關係−40）×0.5 ＋ 政治×0.3% ＋ 實力加成（Phase 3C-5：
+ *   盟友戰力 ≥ 目標時 +15%、盟友戰力 < 目標×0.8 時 -20%，其餘 0%），上限 90%
+ */
+export function getDiplomacyChanceBreakdown(
+  state: GameState,
+  action: DiplomacyAction,
+  targetFactionId: string,
+  executorGeneralId?: string,
+  jointWarTargetId?: string
+): DiplomacyChanceBreakdown {
+  const noRoll: DiplomacyChanceBreakdown = {
+    base: 100,
+    relationBonus: 0,
+    politicsBonus: 0,
+    situationalBonus: 0,
+    strengthBonus: 0,
+    cap: 100,
+    total: 100,
+  };
+  if (action === 'gift' || action === 'declare_war') return noRoll;
+  const executor = executorGeneralId ? state.generals[executorGeneralId] : undefined;
+  const politics = executor ? getEffectiveGeneralStats(state, executor).politics : 0;
+  const actingFactionId = executor?.factionId ?? state.playerFactionId;
+  const rel = getRelation(state, actingFactionId, targetFactionId);
+  let base = 0;
+  let relationBonus = 0;
+  let politicsBonus = 0;
+  let situationalBonus = 0;
+  let strengthBonus = 0;
+  let cap = 90;
+  switch (action) {
+    case 'ally':
+      base = 50;
+      relationBonus = rel.value - DIPLOMACY_ALLY_MIN_RELATION;
+      politicsBonus = politics * 0.3;
+      break;
+    case 'truce':
+      base = 50;
+      politicsBonus = politics * 0.5;
+      situationalBonus =
+        countFactionCities(state, targetFactionId) < countFactionCities(state, actingFactionId)
+          ? 10
+          : 0;
+      break;
+    case 'trade':
+      base = 60;
+      politicsBonus = politics * 0.3;
+      break;
+    case 'vassal':
+      base = 30;
+      relationBonus = rel.value * 0.3;
+      politicsBonus = politics * 0.4;
+      cap = 85;
+      break;
+    case 'marriage':
+      base = 60;
+      politicsBonus = politics * 0.3;
+      break;
+    case 'joint_war':
+      base = 50;
+      relationBonus = (rel.value - DIPLOMACY_ALLY_MIN_RELATION) * 0.5;
+      politicsBonus = politics * 0.3;
+      // Phase 3C-5：AI 收到共同出兵請求時，按盟友與目標的實力決定接受意願。
+      if (jointWarTargetId) {
+        const allyPower = getFactionPower(state, targetFactionId);
+        const targetPower = getFactionPower(state, jointWarTargetId);
+        strengthBonus =
+          allyPower >= targetPower
+            ? DIPLOMACY_JOINT_WAR_STRONG_ALLY_BONUS
+            : allyPower < targetPower * DIPLOMACY_JOINT_WAR_WEAK_RATIO
+              ? DIPLOMACY_JOINT_WAR_WEAK_ALLY_PENALTY
+              : 0;
+      }
+      break;
+  }
+  const total = clamp(
+    base + relationBonus + politicsBonus + situationalBonus + strengthBonus,
+    0,
+    cap
+  );
+  return { base, relationBonus, politicsBonus, situationalBonus, strengthBonus, cap, total };
+}
+
+export function calculateDiplomacyChance(
+  state: GameState,
+  action: DiplomacyAction,
+  targetFactionId: string,
+  executorGeneralId?: string,
+  jointWarTargetId?: string
+): number {
+  return getDiplomacyChanceBreakdown(
+    state,
+    action,
+    targetFactionId,
+    executorGeneralId,
+    jointWarTargetId
+  ).total;
+}
+
+/** 外交／策略執行武將檢查（與尋訪／投資同一模式）：現役、同一勢力、駐紮任一我方都市、閒置。 */
+function validateDiplomacyExecutor(
+  state: GameState,
+  executorGeneralId: string,
+  label = '外交'
+): { ok: boolean; error?: string; executor?: General } {
+  const executor = state.generals[executorGeneralId];
+  if (!executor) return { ok: false, error: '找不到執行武將。' };
+  if (executor.status !== 'active' || !executor.factionId) {
+    return { ok: false, error: `執行武將必須是我方現役武將。` };
+  }
+  const stationedCity = state.cities[executor.cityId];
+  if (!stationedCity || stationedCity.factionId !== executor.factionId) {
+    return {
+      ok: false,
+      error: `「${executor.name}」須駐紮於我方都市才能執行${label}。`,
+    };
+  }
+  if (isGeneralBusy(state, executor.id)) {
+    return {
+      ok: false,
+      error: `「${executor.name}」已有職務在身（太守／軍師／帶隊），無法執行${label}。`,
+    };
+  }
+  return { ok: true, executor };
+}
+
+/**
+ * 外交命令可用性檢查（供 UI 顯示不可用原因；performDiplomacy 共用同一份檢查）。
+ * 不含擲骰：只檢查執行武將、每季限制、資金與各命令的前提條件。
+ */
+export function canPerformDiplomacy(
+  state: GameState,
+  action: DiplomacyAction,
+  targetFactionId: string,
+  executorGeneralId?: string,
+  jointWarTargetId?: string
+): { allowed: boolean; reason?: string; chance?: number } {
+  if (!executorGeneralId) {
+    return { allowed: false, reason: '須指派執行武將（駐紮我方都市的閒置武將）。' };
+  }
+  const execCheck = validateDiplomacyExecutor(state, executorGeneralId);
+  if (!execCheck.ok || !execCheck.executor) {
+    return { allowed: false, reason: execCheck.error };
+  }
+  const actingFactionId = execCheck.executor.factionId!;
+  const target = state.factions[targetFactionId];
+  if (!target) return { allowed: false, reason: '找不到目標勢力。' };
+  if (targetFactionId === actingFactionId) {
+    return { allowed: false, reason: '不能對自己的勢力使用外交命令。' };
+  }
+  const rel = getRelation(state, actingFactionId, targetFactionId);
+  if (rel.lastDiplomacyTurn === state.turn) {
+    return { allowed: false, reason: `本季已對「${target.name}」用過外交命令，請下一季再來。` };
+  }
+  const cost = DIPLOMACY_ACTION_COSTS[action];
+  const actingFaction = state.factions[actingFactionId];
+  if (actingFaction && actingFaction.gold < cost) {
+    return { allowed: false, reason: `資金不足（需要 金${cost}）。` };
+  }
+  const chance = calculateDiplomacyChance(
+    state,
+    action,
+    targetFactionId,
+    executorGeneralId,
+    jointWarTargetId
+  );
+  switch (action) {
+    case 'gift':
+      break;
+    case 'ally': {
+      if (rel.status === 'allied') return { allowed: false, reason: '雙方已是同盟。' };
+      if (rel.status === 'war') return { allowed: false, reason: '交戰中無法締結同盟，請先議和。' };
+      if (getVassalSuzerain(state, targetFactionId) !== null) {
+        return { allowed: false, reason: '對方為他國附庸，無法締結同盟。' };
+      }
+      if (rel.value < DIPLOMACY_ALLY_MIN_RELATION) {
+        return {
+          allowed: false,
+          reason: `關係不足（需 ≥${DIPLOMACY_ALLY_MIN_RELATION}，目前 ${rel.value}）。`,
+        };
+      }
+      break;
+    }
+    case 'truce':
+      if (rel.status !== 'war') return { allowed: false, reason: '須處於交戰狀態才能議和停戰。' };
+      break;
+    case 'trade':
+      if (rel.status === 'war') return { allowed: false, reason: '交戰中無法簽訂貿易協定。' };
+      if (rel.value < DIPLOMACY_TRADE_MIN_RELATION) {
+        return {
+          allowed: false,
+          reason: `關係不足（需 ≥${DIPLOMACY_TRADE_MIN_RELATION}，目前 ${rel.value}）。`,
+        };
+      }
+      break;
+    case 'vassal': {
+      if (rel.status === 'vassal') return { allowed: false, reason: '對方已是你的附庸。' };
+      if (getVassalSuzerain(state, targetFactionId) !== null) {
+        return { allowed: false, reason: '對方已是他國附庸。' };
+      }
+      const targetCities = countFactionCities(state, targetFactionId);
+      const myCities = countFactionCities(state, actingFactionId);
+      if (targetCities === 0) return { allowed: false, reason: '對方已無都市可言，無從勸降。' };
+      if (targetCities > 2) {
+        return {
+          allowed: false,
+          reason: `對方都市過多（須 ≤2 座，目前 ${targetCities} 座）。`,
+        };
+      }
+      if (myCities < targetCities * 2) {
+        return {
+          allowed: false,
+          reason: `我方都市不足（須為對方 2 倍，目前 ${myCities} 城對 ${targetCities} 城）。`,
+        };
+      }
+      break;
+    }
+    case 'marriage':
+      if (rel.value < DIPLOMACY_MARRIAGE_MIN_RELATION) {
+        return {
+          allowed: false,
+          reason: `關係不足（需 ≥${DIPLOMACY_MARRIAGE_MIN_RELATION}，目前 ${rel.value}）。`,
+        };
+      }
+      break;
+    case 'joint_war': {
+      if (rel.status !== 'allied') {
+        return { allowed: false, reason: '須為同盟才能請求共同出兵。' };
+      }
+      if (!jointWarTargetId) return { allowed: false, reason: '須指定一個我方交戰對象為目標。' };
+      const warTarget = state.factions[jointWarTargetId];
+      if (!warTarget) return { allowed: false, reason: '找不到共同出兵的目標勢力。' };
+      if (jointWarTargetId === actingFactionId || jointWarTargetId === targetFactionId) {
+        return { allowed: false, reason: '共同出兵的目標不能是自己或盟友本身。' };
+      }
+      const myWarRel = getRelation(state, actingFactionId, jointWarTargetId);
+      if (myWarRel.status !== 'war') {
+        return { allowed: false, reason: `我方須先與「${warTarget.name}」交戰才能請求盟友出兵。` };
+      }
+      const allyWarRel = getRelation(state, targetFactionId, jointWarTargetId);
+      if (allyWarRel.status === 'war') {
+        return { allowed: false, reason: `盟友已與「${warTarget.name}」交戰。` };
+      }
+      const block = getAttackBlockReason(state, targetFactionId, jointWarTargetId);
+      if (block) return { allowed: false, reason: `盟友無法攻擊「${warTarget.name}」：${block}` };
+      break;
+    }
+    case 'declare_war':
+      if (rel.status === 'war') return { allowed: false, reason: '雙方已處於交戰狀態。' };
+      break;
+  }
+  return { allowed: true, chance };
+}
+
+/**
+ * 執行外交命令（8 項）。費用無論成敗皆扣除（錢已花在使節團身上）；
+ * 每對對象每季限 1 次（成功與失敗皆計次）。擲骰走既有種子 RNG，
+ * 不用 Math.random；未傳 seed 時以當下時間＋回合數衍生。
+ */
+export function performDiplomacy(state: GameState, params: DiplomacyParams): DiplomacyResult {
+  const { action, targetFactionId } = params;
+  const fail = (
+    error: string,
+    chance = 0
+  ): DiplomacyResult => ({
+    state,
+    ok: false,
+    error,
+    action,
+    chance,
+    roll: null,
+    success: false,
+    relationValue: 0,
+    status: 'neutral',
+    message: error,
+  });
+
+  if (!params.executorGeneralId) {
+    return fail('須指派執行武將（駐紮我方都市的閒置武將）。');
+  }
+  const execCheck = validateDiplomacyExecutor(state, params.executorGeneralId);
+  if (!execCheck.ok || !execCheck.executor) {
+    return fail(execCheck.error ?? '執行武將不符合條件。');
+  }
+  const executor = execCheck.executor;
+  const actingFactionId = executor.factionId!;
+  const actingFaction = state.factions[actingFactionId];
+  const target = state.factions[targetFactionId];
+  if (!actingFaction) return fail('找不到我方勢力。');
+  if (!target) return fail('找不到目標勢力。');
+  if (targetFactionId === actingFactionId) return fail('不能對自己的勢力使用外交命令。');
+
+  const availability = canPerformDiplomacy(
+    state,
+    action,
+    targetFactionId,
+    params.executorGeneralId,
+    params.jointWarTargetId
+  );
+  if (!availability.allowed) {
+    return fail(availability.reason ?? '無法執行此外交命令。', availability.chance ?? 0);
+  }
+
+  // Phase 4：外交聯姻嫁出公主——指定的公主須確為我方待嫁公主，否則拒絕且不扣費。
+  const marriagePrincess =
+    action === 'marriage' && params.princessId
+      ? (state.factions[actingFactionId]?.princesses ?? []).find(
+          (p) => p.id === params.princessId
+        )
+      : undefined;
+  if (action === 'marriage' && params.princessId && !marriagePrincess) {
+    return fail('找不到指定的待嫁公主。');
+  }
+
+  const rel = getRelation(state, actingFactionId, targetFactionId);
+  const cost = DIPLOMACY_ACTION_COSTS[action];
+  const chance = calculateDiplomacyChance(
+    state,
+    action,
+    targetFactionId,
+    params.executorGeneralId,
+    params.jointWarTargetId
+  );
+
+  // 擲骰（贈禮／宣戰不擲骰，必定成功）
+  let roll: number | null = null;
+  let success = true;
+  if (action !== 'gift' && action !== 'declare_war') {
+    const rng = seededRandom(params.seed ?? Date.now() + state.turn * 997);
+    roll = Math.round(rng() * 1000) / 10;
+    success = roll < chance;
+  }
+
+  // 先扣費、記下本季已用（成敗皆計次）
+  let working: GameState = {
+    ...state,
+    factions: {
+      ...state.factions,
+      [actingFactionId]: { ...actingFaction, gold: actingFaction.gold - cost },
+    },
+  };
+  working = withRelation(working, actingFactionId, targetFactionId, {
+    lastDiplomacyTurn: state.turn,
+  });
+
+  let logText = '';
+  let message = '';
+
+  const applyValue = (delta: number) => {
+    const cur = getRelation(working, actingFactionId, targetFactionId);
+    working = withRelation(working, actingFactionId, targetFactionId, {
+      value: cur.value + delta,
+    });
+  };
+
+  switch (action) {
+    case 'gift': {
+      applyValue(DIPLOMACY_GIFT_VALUE);
+      const v = getRelation(working, actingFactionId, targetFactionId).value;
+      logText = `「${actingFaction.name}」向「${target.name}」親善贈禮（金 ${cost}），關係 +${DIPLOMACY_GIFT_VALUE}（目前 ${v}）。`;
+      message = `贈禮成功！與「${target.name}」的關係 +${DIPLOMACY_GIFT_VALUE}（目前 ${v}）。`;
+      break;
+    }
+    case 'ally': {
+      if (success) {
+        working = withRelation(working, actingFactionId, targetFactionId, {
+          status: 'allied',
+          value: rel.value + 10,
+        });
+        const v = getRelation(working, actingFactionId, targetFactionId).value;
+        logText = `「${actingFaction.name}」與「${target.name}」締結同盟（金 ${cost}），關係 +10（目前 ${v}）。`;
+        message = `同盟締結成功！「${target.name}」成為盟友（關係 ${v}）。`;
+      } else {
+        applyValue(-5);
+        logText = `「${actingFaction.name}」與「${target.name}」締結同盟失敗（金 ${cost}），關係 −5。`;
+        message = `締結同盟失敗，「${target.name}」拒絕了盟約（關係 −5）。`;
+      }
+      break;
+    }
+    case 'truce': {
+      if (success) {
+        working = withRelation(working, actingFactionId, targetFactionId, {
+          status: 'truce',
+          truceUntilTurn: state.turn + DIPLOMACY_TRUCE_TURNS,
+          value: rel.value + 10,
+        });
+        logText = `「${actingFaction.name}」與「${target.name}」議和停戰 ${DIPLOMACY_TRUCE_TURNS} 季（金 ${cost}），關係 +10。`;
+        message = `議和成功！與「${target.name}」停戰 ${DIPLOMACY_TRUCE_TURNS} 季（關係 +10）。`;
+      } else {
+        applyValue(-5);
+        logText = `「${actingFaction.name}」向「${target.name}」議和被拒（金 ${cost}），關係 −5。`;
+        message = `議和失敗，「${target.name}」拒絕停戰（關係 −5）。`;
+      }
+      break;
+    }
+    case 'trade': {
+      if (success) {
+        working = withRelation(working, actingFactionId, targetFactionId, {
+          tradeBonusUntilTurn: state.turn + DIPLOMACY_TRADE_TURNS,
+        });
+        logText = `「${actingFaction.name}」與「${target.name}」簽訂貿易協定（金 ${cost}），雙方商隊利潤 +15%、持續 ${DIPLOMACY_TRADE_TURNS} 季。`;
+        message = `貿易協定簽訂成功！雙方商隊利潤 +15%（${DIPLOMACY_TRADE_TURNS} 季）。`;
+      } else {
+        applyValue(-5);
+        logText = `「${actingFaction.name}」與「${target.name}」貿易協定談判破裂（金 ${cost}），關係 −5。`;
+        message = `貿易協定談判破裂（關係 −5）。`;
+      }
+      break;
+    }
+    case 'vassal': {
+      if (success) {
+        working = withRelation(working, actingFactionId, targetFactionId, {
+          status: 'vassal',
+          vassalOf: actingFactionId,
+          value: rel.value + 40,
+        });
+        const v = getRelation(working, actingFactionId, targetFactionId).value;
+        logText = `「${actingFaction.name}」勸降「${target.name}」成功（金 ${cost}），對方成為附庸，每季納貢金 ${DIPLOMACY_VASSAL_TRIBUTE}，關係 +40（目前 ${v}）。`;
+        message = `勸降成功！「${target.name}」成為附庸，每季納貢金 ${DIPLOMACY_VASSAL_TRIBUTE}。`;
+      } else {
+        applyValue(-15);
+        logText = `「${actingFaction.name}」勸降「${target.name}」被拒（金 ${cost}），關係 −15。`;
+        message = `勸降失敗，「${target.name}」拒絕成為附庸（關係 −15）。`;
+      }
+      break;
+    }
+    case 'marriage': {
+      if (success) {
+        const wasWar = rel.status === 'war';
+        // Phase 4：嫁出公主時關係 +50（無公主版 +40）、雙方聲望 +5，公主離開名單。
+        const relationGain = marriagePrincess ? DIPLOMACY_MARRIAGE_PRINCESS_VALUE : 40;
+        working = withRelation(working, actingFactionId, targetFactionId, {
+          value: rel.value + relationGain,
+          ...(wasWar
+            ? { status: 'truce', truceUntilTurn: state.turn + DIPLOMACY_MARRIAGE_TRUCE_TURNS }
+            : {}),
+        });
+        if (marriagePrincess) {
+          const acting = working.factions[actingFactionId];
+          const targetF = working.factions[targetFactionId];
+          working = {
+            ...working,
+            factions: {
+              ...working.factions,
+              [actingFactionId]: {
+                ...acting,
+                princesses: (acting.princesses ?? []).filter((p) => p.id !== marriagePrincess.id),
+                prestige: clamp(
+                  (acting.prestige ?? 50) + DIPLOMACY_MARRIAGE_PRINCESS_PRESTIGE,
+                  0,
+                  100
+                ),
+              },
+              [targetFactionId]: {
+                ...targetF,
+                prestige: clamp(
+                  (targetF.prestige ?? 50) + DIPLOMACY_MARRIAGE_PRINCESS_PRESTIGE,
+                  0,
+                  100
+                ),
+              },
+            },
+          };
+        }
+        // Phase 3C-4（SE-12 王室大婚）：聯姻成功記一筆，雙方下季可能觸發慶典奇遇。
+        working = recordMarriageEncounter(
+          working,
+          actingFactionId,
+          targetFactionId,
+          state.turn
+        );
+        const brideText = marriagePrincess
+          ? `，公主「${marriagePrincess.name}」嫁往「${target.name}」`
+          : '';
+        const prestigeText = marriagePrincess ? '，雙方聲望 +5' : '';
+        logText = wasWar
+          ? `「${actingFaction.name}」與「${target.name}」王室聯姻（金 ${cost}）${brideText}，關係 +${relationGain}，雙方同時停戰 ${DIPLOMACY_MARRIAGE_TRUCE_TURNS} 季${prestigeText}。`
+          : `「${actingFaction.name}」與「${target.name}」王室聯姻（金 ${cost}）${brideText}，關係 +${relationGain}${prestigeText}。`;
+        message = wasWar
+          ? `聯姻成功！與「${target.name}」關係 +${relationGain}，並同時停戰 ${DIPLOMACY_MARRIAGE_TRUCE_TURNS} 季${prestigeText}。`
+          : `聯姻成功！與「${target.name}」關係 +${relationGain}${prestigeText}。`;
+      } else {
+        applyValue(-5);
+        logText = `「${actingFaction.name}」向「${target.name}」求親被拒（金 ${cost}），關係 −5。`;
+        message = `聯姻失敗，「${target.name}」拒絕了婚約（關係 −5）。`;
+      }
+      break;
+    }
+    case 'joint_war': {
+      const warTargetId = params.jointWarTargetId!;
+      const warTarget = state.factions[warTargetId];
+      if (success) {
+        working = setRelationWar(working, targetFactionId, warTargetId, AUTO_DECLARE_WAR_VALUE_DELTA);
+        working = withRelation(working, actingFactionId, targetFactionId, {
+          jointWarTarget: warTargetId,
+        });
+        logText = `「${target.name}」應「${actingFaction.name}」請求，對「${warTarget?.name ?? warTargetId}」宣戰（金 ${cost}），共同出兵！`;
+        message = `盟友答應出兵！「${target.name}」已對「${warTarget?.name ?? warTargetId}」宣戰。`;
+      } else {
+        applyValue(-10);
+        logText = `「${target.name}」拒絕共同出兵（金 ${cost}），關係 −10。`;
+        message = `盟友拒絕共同出兵（關係 −10）。`;
+      }
+      break;
+    }
+    case 'declare_war': {
+      const betrayal =
+        rel.status === 'allied' || rel.status === 'truce' || rel.status === 'vassal';
+      if (betrayal) {
+        working = setRelationWar(working, actingFactionId, targetFactionId, BETRAYAL_WAR_VALUE_DELTA);
+        // 背盟／毀約：其餘對象關係各 −5（失信於歐亞）
+        for (const otherId of Object.keys(state.factions)) {
+          if (otherId === actingFactionId || otherId === targetFactionId) continue;
+          const otherRel = getRelation(working, actingFactionId, otherId);
+          working = withRelation(working, actingFactionId, otherId, {
+            value: otherRel.value - 5,
+          });
+        }
+        logText = `「${actingFaction.name}」背棄與「${target.name}」的${rel.status === 'allied' ? '同盟' : rel.status === 'truce' ? '停戰協定' : '宗藩關係'}，悍然宣戰！歐亞各國對「${actingFaction.name}」的信任下降（其餘關係 −5），貿易協定立即失效。`;
+        message = `已對「${target.name}」宣戰！此舉視為背盟／毀約（關係 −60），歐亞各國的關係各 −5。`;
+      } else {
+        working = setRelationWar(working, actingFactionId, targetFactionId, FORMAL_DECLARE_WAR_VALUE_DELTA);
+        logText = `「${actingFaction.name}」向「${target.name}」正式宣戰！`;
+        message = `已對「${target.name}」正式宣戰（關係 −40）。`;
+      }
+      break;
+    }
+  }
+
+  // Phase 3C-5：玩家宣戰紀錄——被玩家宣戰的 AI 勢力，下季依實力決定
+  // 議和或反擊（見 aiDiplomacy.ts decideAiDiplomacy 的戰敗求和）。
+  // 經由攻擊自動宣戰者，由 applyAttackDeclaration 同口徑記錄。
+  if (action === 'declare_war' && actingFactionId === state.playerFactionId) {
+    working = {
+      ...working,
+      playerDeclaredWars: {
+        ...(working.playerDeclaredWars ?? {}),
+        [targetFactionId]: state.turn,
+      },
+    };
+  }
+
+  const finalRel = getRelation(working, actingFactionId, targetFactionId);
+  const finalState: GameState = {
+    ...working,
+    logs: appendLog(working.logs, createLog(working.year, working.season, logText, 'info')),
+  };
+  return {
+    ok: true,
+    state: finalState,
+    action,
+    chance,
+    roll,
+    success,
+    relationValue: finalRel.value,
+    status: finalRel.status,
+    message,
+  };
+}
+
+/* ---------------- 策略命令 10 項（Phase 3C-2） ---------------- */
+
+/**
+ * 以下數字除基準公式外皆為 Phase 3C-2 補寫（SPEC §4.4 原只有 10 個名稱
+ * 與一條基準公式，無每項代價／效果）。
+ *
+ * 基準公式（SPEC 原有，照用）：
+ *   clamp(20% + (我方智謀 - 敵方智謀) × 1.8% + 特技加成 - 忠誠防禦, 10%, 92%)
+ * 敵方智謀：對武將目標用該武將智謀；對都市目標用該城太守智謀，無太守
+ * 用該勢力君主智謀；對勢力目標用該勢力軍師智謀，無軍師用君主智謀。
+ * 特技加成（補的數字）：執行武將具「策士」＋10%、「奇謀」＋10%、
+ * 「外交」＋5%，可疊加。忠誠防禦（補的數字）：只用於針對武將的命令
+ * （離間、暗殺）——目標武將忠誠 ≥90 時 -20%、75–89 時 -10%、其餘 0%。
+ * 另：暗殺成功率額外 -15%（補的數字）；斡耳朵目標離間／反間成功率
+ * -20%（SPEC §2.3「忠誠不易受離間」的效果接點）；反間計防禦生效中
+ * 的對象，對其策略成功率 -10%。
+ */
+export const STRATEGY_BASE_CHANCE = 20;
+export const STRATEGY_MIN_CHANCE = 10;
+export const STRATEGY_MAX_CHANCE = 92;
+export const STRATEGY_SPY_COST = 80;
+export const STRATEGY_RUMOR_COST = 100;
+export const STRATEGY_SOW_DISCORD_COST = 150;
+export const STRATEGY_INFILTRATE_COST = 200;
+export const STRATEGY_BURN_FOOD_COST = 120;
+export const STRATEGY_WRECK_CITY_COST = 150;
+export const STRATEGY_INCITE_REVOLT_COST = 100;
+export const STRATEGY_CUT_TRADE_COST = 150;
+export const STRATEGY_ASSASSINATE_COST = 300;
+export const STRATEGY_COUNTER_SPY_COST = 120;
+/** 內應開門：成功後城門弱化持續季數（8 季內有效）。 */
+export const STRATEGY_SABOTAGE_TURNS = 8;
+/** 內應開門：下一次攻城戰的城門初始 HP（基準 300 不動，只改本次初始值）。 */
+export const SABOTAGED_GATE_HP = 200;
+/** 切斷商路／反間計防禦持續季數。 */
+export const STRATEGY_TRADE_BLOCK_TURNS = 4;
+export const STRATEGY_COUNTER_INTEL_TURNS = 4;
+/** 燒糧奇襲成功時扣糧（不扣到負數）。 */
+export const STRATEGY_BURN_FOOD_AMOUNT = 400;
+
+export type StrategyAction =
+  | 'spy'
+  | 'rumor'
+  | 'sow_discord'
+  | 'infiltrate'
+  | 'burn_food'
+  | 'wreck_city'
+  | 'incite_revolt'
+  | 'cut_trade'
+  | 'assassinate'
+  | 'counter_spy';
+
+export const STRATEGY_ACTION_LABELS: Record<StrategyAction, string> = {
+  spy: '密探偵察',
+  rumor: '散播流言',
+  sow_discord: '離間計',
+  infiltrate: '內應開門',
+  burn_food: '燒糧奇襲',
+  wreck_city: '破城破壞',
+  incite_revolt: '煽動民變',
+  cut_trade: '切斷商路',
+  assassinate: '暗殺行動',
+  counter_spy: '反間計',
+};
+
+export const STRATEGY_ACTION_COSTS: Record<StrategyAction, number> = {
+  spy: STRATEGY_SPY_COST,
+  rumor: STRATEGY_RUMOR_COST,
+  sow_discord: STRATEGY_SOW_DISCORD_COST,
+  infiltrate: STRATEGY_INFILTRATE_COST,
+  burn_food: STRATEGY_BURN_FOOD_COST,
+  wreck_city: STRATEGY_WRECK_CITY_COST,
+  incite_revolt: STRATEGY_INCITE_REVOLT_COST,
+  cut_trade: STRATEGY_CUT_TRADE_COST,
+  assassinate: STRATEGY_ASSASSINATE_COST,
+  counter_spy: STRATEGY_COUNTER_SPY_COST,
+};
+
+/** 針對都市的命令。 */
+export const STRATEGY_CITY_ACTIONS: StrategyAction[] = [
+  'rumor',
+  'infiltrate',
+  'burn_food',
+  'wreck_city',
+  'incite_revolt',
+];
+/** 針對武將的命令。 */
+export const STRATEGY_GENERAL_ACTIONS: StrategyAction[] = [
+  'sow_discord',
+  'assassinate',
+  'counter_spy',
+];
+
+export interface StrategyParams {
+  action: StrategyAction;
+  targetFactionId: string;
+  /** 執行武將（必填）：須為我方現役閒置武將，駐紮於任一我方都市。 */
+  executorGeneralId: string;
+  /** 目標都市（針對都市的命令用）：須為目標勢力的都市。 */
+  targetCityId?: string;
+  /** 目標武將（針對武將的命令用）：須為目標勢力的現役武將。 */
+  targetGeneralId?: string;
+  /** 擲骰種子（未給時以當下時間＋回合數衍生；測試傳固定種子可重現）。 */
+  seed?: number;
+}
+
+/** 密探偵察回傳的情報：成功為完整情報，失敗為模糊情報（僅都市數）。 */
+export interface StrategyIntel {
+  cities: number;
+  gold?: number;
+  food?: number;
+  units?: number;
+  relationValue?: number;
+  vague: boolean;
+}
+
+export type StrategyResult = ActionResult & {
+  action: StrategyAction;
+  /** 擲骰成功率 %。 */
+  chance: number;
+  /** 0–100 擲骰值（小數 1 位）。 */
+  roll: number | null;
+  success: boolean;
+  relationValue: number;
+  status: RelationStatus;
+  /** 給 UI／toast 的一句結果說明（密探成功時含情報摘要）。 */
+  message: string;
+  /** 密探偵察的情報（其餘命令為 undefined）。 */
+  intel?: StrategyIntel;
+};
+
+export interface StrategyChanceBreakdown {
+  /** 基準成功率 20%（SPEC 原有）。 */
+  base: number;
+  /** 執行武將智謀（有效智謀，計寶物加成）。 */
+  myIntellect: number;
+  /** 敵方智謀（依目標種類取太守／軍師／君主／目標武將）。 */
+  enemyIntellect: number;
+  /** 智謀差加成（我方智謀 − 敵方智謀）× 1.8%（SPEC 原有）。 */
+  intellectBonus: number;
+  /** 特技加成（補的數字）：策士 +10%、奇謀 +10%、外交 +5%，可疊加。 */
+  traitBonus: number;
+  /** 忠誠防禦（補的數字）：離間／暗殺專用，忠誠 ≥90 時 -20%、75–89 時 -10%。 */
+  loyaltyDefense: number;
+  /** 斡耳朵減免（SPEC §2.3 接點）：離間／反間的目標具斡耳朵時 -20%。 */
+  ordoPenalty: number;
+  /** 暗殺額外難度（補的數字）：暗殺行動 -15%。 */
+  assassinPenalty: number;
+  /** 反間計防禦（目標勢力 4 季內反間防禦生效中時 -10%）。 */
+  counterIntelPenalty: number;
+  /** 下限 10%（SPEC 原有）。 */
+  floor: number;
+  /** 上限 92%（SPEC 原有）。 */
+  cap: number;
+  /** 合計（已夾在 10%～92%）。 */
+  total: number;
+}
+
+/** 該勢力的君主武將（isRuler；找不到時回傳 undefined）。 */
+function getFactionRulerGeneral(state: GameState, factionId: string): General | undefined {
+  return Object.values(state.generals).find(
+    (g) => g.factionId === factionId && g.isRuler && g.status === 'active'
+  );
+}
+
+/**
+ * 策略命令的敵方智謀（有效智謀，計寶物加成）：
+ * - 對武將目標（離間／暗殺／反間）：該武將智謀；
+ * - 對都市目標（流言／內應／燒糧／破城／民變）：該城太守智謀，無太守用該勢力君主智謀；
+ * - 對勢力目標（密探／切斷商路）：該勢力軍師智謀，無軍師用君主智謀。
+ * 找不到對照武將時以 50 計（不擋住成功率顯示）。
+ */
+export function getStrategyEnemyIntellect(
+  state: GameState,
+  action: StrategyAction,
+  targetFactionId: string,
+  targetCityId?: string,
+  targetGeneralId?: string
+): number {
+  const eff = (g: General | undefined): number | null =>
+    g ? getEffectiveGeneralStats(state, g).intellect : null;
+  if (STRATEGY_GENERAL_ACTIONS.includes(action)) {
+    const target = targetGeneralId ? state.generals[targetGeneralId] : undefined;
+    return eff(target) ?? 50;
+  }
+  if (STRATEGY_CITY_ACTIONS.includes(action)) {
+    const city = targetCityId ? state.cities[targetCityId] : undefined;
+    const governor =
+      city?.governorGeneralId ? state.generals[city.governorGeneralId] : undefined;
+    return (
+      eff(governor) ??
+      eff(getFactionRulerGeneral(state, targetFactionId)) ??
+      50
+    );
+  }
+  const faction = state.factions[targetFactionId];
+  const advisor =
+    faction?.advisorGeneralId ? state.generals[faction.advisorGeneralId] : undefined;
+  return (
+    eff(advisor) ??
+    eff(getFactionRulerGeneral(state, targetFactionId)) ??
+    50
+  );
+}
+
+/** 忠誠防禦（補的數字）：只用於離間／暗殺，目標武將忠誠 ≥90 時 -20%、75–89 時 -10%。 */
+function getLoyaltyDefense(action: StrategyAction, targetLoyalty?: number): number {
+  if (action !== 'sow_discord' && action !== 'assassinate') return 0;
+  if (targetLoyalty === undefined) return 0;
+  if (targetLoyalty >= 90) return -20;
+  if (targetLoyalty >= 75) return -10;
+  return 0;
+}
+
+/**
+ * 策略成功率明細（%）：基準公式為 SPEC 原有，
+ * 特技加成／忠誠防禦／暗殺 -15%／斡耳朵 -20% 為本批補寫的數字。
+ */
+export function getStrategyChanceBreakdown(
+  state: GameState,
+  action: StrategyAction,
+  targetFactionId: string,
+  executorGeneralId?: string,
+  targetCityId?: string,
+  targetGeneralId?: string
+): StrategyChanceBreakdown {
+  const executor = executorGeneralId ? state.generals[executorGeneralId] : undefined;
+  const myIntellect = executor ? getEffectiveGeneralStats(state, executor).intellect : 0;
+  const enemyIntellect = getStrategyEnemyIntellect(
+    state,
+    action,
+    targetFactionId,
+    targetCityId,
+    targetGeneralId
+  );
+  const intellectBonus = (myIntellect - enemyIntellect) * 1.8;
+  let traitBonus = 0;
+  if (executor?.traits.includes('策士')) traitBonus += 10;
+  if (executor?.traits.includes('奇謀')) traitBonus += 10;
+  if (executor?.traits.includes('外交')) traitBonus += 5;
+  const targetGeneral = targetGeneralId ? state.generals[targetGeneralId] : undefined;
+  const loyaltyDefense = getLoyaltyDefense(action, targetGeneral?.loyalty);
+  const ordoPenalty =
+    (action === 'sow_discord' || action === 'counter_spy') &&
+    targetGeneral?.traits.includes('斡耳朵')
+      ? -20
+      : 0;
+  const assassinPenalty = action === 'assassinate' ? -15 : 0;
+  const actingFactionId = executor?.factionId ?? state.playerFactionId;
+  const counterIntelPenalty = hasActiveCounterIntel(state, actingFactionId, targetFactionId)
+    ? -10
+    : 0;
+  const raw =
+    STRATEGY_BASE_CHANCE +
+    intellectBonus +
+    traitBonus +
+    loyaltyDefense +
+    ordoPenalty +
+    assassinPenalty +
+    counterIntelPenalty;
+  const total =
+    Math.round(clamp(raw, STRATEGY_MIN_CHANCE, STRATEGY_MAX_CHANCE) * 10) / 10;
+  return {
+    base: STRATEGY_BASE_CHANCE,
+    myIntellect,
+    enemyIntellect,
+    intellectBonus: Math.round(intellectBonus * 10) / 10,
+    traitBonus,
+    loyaltyDefense,
+    ordoPenalty,
+    assassinPenalty,
+    counterIntelPenalty,
+    floor: STRATEGY_MIN_CHANCE,
+    cap: STRATEGY_MAX_CHANCE,
+    total,
+  };
+}
+
+export function calculateStrategyChance(
+  state: GameState,
+  action: StrategyAction,
+  targetFactionId: string,
+  executorGeneralId?: string,
+  targetCityId?: string,
+  targetGeneralId?: string
+): number {
+  return getStrategyChanceBreakdown(
+    state,
+    action,
+    targetFactionId,
+    executorGeneralId,
+    targetCityId,
+    targetGeneralId
+  ).total;
+}
+
+/**
+ * 策略命令的目標守門（與攻擊不同：策略永不自動宣戰）：
+ * 僅可對非同盟、非停戰期的他勢力使用；同盟／停戰對象拒絕；
+ * 附庸對宗主、宗主對附庸亦不可用。交戰中與中立皆可。
+ */
+export function getStrategyTargetBlockReason(
+  state: GameState,
+  actingFactionId: string,
+  targetFactionId: string
+): string | null {
+  if (actingFactionId === targetFactionId) return '不能對自己的勢力使用策略命令。';
+  const rel = getRelation(state, actingFactionId, targetFactionId);
+  if (rel.status === 'allied') return '同盟期間不得對盟友使用策略命令。';
+  if (rel.status === 'truce' && state.turn < (rel.truceUntilTurn ?? 0)) {
+    return '停戰期間不得對其使用策略命令。';
+  }
+  if (rel.status === 'vassal') return '宗主與附庸之間不得使用策略命令。';
+  return null;
+}
+
+/**
+ * 策略命令可用性檢查（供 UI 顯示不可用原因；performStrategy 共用同一份檢查）。
+ * 不含擲骰：只檢查執行武將、每季限制、資金、目標守門與各命令的目標條件。
+ */
+export function canPerformStrategy(
+  state: GameState,
+  action: StrategyAction,
+  targetFactionId: string,
+  executorGeneralId?: string,
+  targetCityId?: string,
+  targetGeneralId?: string
+): { allowed: boolean; reason?: string; chance?: number } {
+  if (!executorGeneralId) {
+    return { allowed: false, reason: '須指派執行武將（駐紮我方都市的閒置武將）。' };
+  }
+  const execCheck = validateDiplomacyExecutor(state, executorGeneralId, '策略');
+  if (!execCheck.ok || !execCheck.executor) {
+    return { allowed: false, reason: execCheck.error };
+  }
+  const actingFactionId = execCheck.executor.factionId!;
+  const target = state.factions[targetFactionId];
+  if (!target) return { allowed: false, reason: '找不到目標勢力。' };
+  const block = getStrategyTargetBlockReason(state, actingFactionId, targetFactionId);
+  if (block) return { allowed: false, reason: block };
+  const rel = getRelation(state, actingFactionId, targetFactionId);
+  if (rel.lastStrategyTurn === state.turn) {
+    return { allowed: false, reason: `本季已對「${target.name}」用過策略命令，請下一季再來。` };
+  }
+  const cost = STRATEGY_ACTION_COSTS[action];
+  const actingFaction = state.factions[actingFactionId];
+  if (actingFaction && actingFaction.gold < cost) {
+    return { allowed: false, reason: `資金不足（需要 金${cost}）。` };
+  }
+  if (STRATEGY_CITY_ACTIONS.includes(action)) {
+    if (!targetCityId) return { allowed: false, reason: '須指定目標勢力的一座都市。' };
+    const city = state.cities[targetCityId];
+    if (!city) return { allowed: false, reason: '找不到目標都市。' };
+    if (city.factionId !== targetFactionId) {
+      return { allowed: false, reason: `「${city.name}」不屬於「${target.name}」。` };
+    }
+  }
+  if (STRATEGY_GENERAL_ACTIONS.includes(action)) {
+    if (!targetGeneralId) return { allowed: false, reason: '須指定目標勢力的一名武將。' };
+    const general = state.generals[targetGeneralId];
+    if (!general) return { allowed: false, reason: '找不到目標武將。' };
+    if (general.status !== 'active' || general.factionId !== targetFactionId) {
+      return {
+        allowed: false,
+        reason: `「${general.name}」不是「${target.name}」的現役武將。`,
+      };
+    }
+    if (action === 'assassinate' && general.isRuler) {
+      return { allowed: false, reason: '君主不可暗殺。' };
+    }
+    // Phase 3C 使用者追加決定：君主與一門忠誠固定 100，不可離間／反間。
+    if ((action === 'sow_discord' || action === 'counter_spy') && isLoyaltyExempt(general)) {
+      return {
+        allowed: false,
+        reason: `「${general.name}」為${general.role === 'ruler' ? '君主' : '一門'}，忠誠固定為 100，不可離間。`,
+      };
+    }
+  }
+  const chance = calculateStrategyChance(
+    state,
+    action,
+    targetFactionId,
+    executorGeneralId,
+    targetCityId,
+    targetGeneralId
+  );
+  return { allowed: true, chance };
+}
+
+/** 內應開門的城門初始 HP（該城買通有效期內為 200，否則為基準 300）。 */
+export function getSiegeGateHp(state: GameState, cityId: string | null): number {
+  const city = cityId ? state.cities[cityId] : undefined;
+  if (
+    city?.sabotagedUntilTurn !== undefined &&
+    state.turn < city.sabotagedUntilTurn
+  ) {
+    return SABOTAGED_GATE_HP;
+  }
+  return SIEGE_GATE_MAX_HP;
+}
+
+/** 內應買通剩餘季數（未買通或已到期為 0）。 */
+export function getSabotageTurnsLeft(state: GameState, cityId: string): number {
+  const city = state.cities[cityId];
+  if (!city?.sabotagedUntilTurn) return 0;
+  return Math.max(0, city.sabotagedUntilTurn - state.turn);
+}
+
+/**
+ * 消耗內應買通標記：對該城開打攻城戰時呼叫（只影響該城下一次攻城戰，
+ * 用掉後清除；未買通時回傳原狀態）。由 App 的開戰入口與
+ * resolvePendingBattle（AI 對 AI 自動結算）呼叫。
+ */
+export function consumeCitySabotage(state: GameState, cityId: string | null): GameState {
+  if (!cityId) return state;
+  const city = state.cities[cityId];
+  if (!city?.sabotagedUntilTurn) return state;
+  return {
+    ...state,
+    cities: {
+      ...state.cities,
+      [cityId]: { ...city, sabotagedUntilTurn: undefined },
+    },
+  };
+}
+
+/**
+ * 執行策略命令（10 項）。費用無論成敗皆扣除；每對對象每季限 1 次
+ * （成功與失敗皆計次，與外交的 lastDiplomacyTurn 獨立計數）。
+ * 擲骰走既有種子 RNG，不用 Math.random；未傳 seed 時以當下時間＋
+ * 回合數衍生。策略永不自動宣戰：成功與失敗皆只扣關係值（見各項，
+ * 未明寫成功關係變化者成功時扣關係為補的數字），關係值夾在 -100～100。
+ */
+export function performStrategy(state: GameState, params: StrategyParams): StrategyResult {
+  const { action, targetFactionId } = params;
+  const fail = (error: string, chance = 0): StrategyResult => ({
+    state,
+    ok: false,
+    error,
+    action,
+    chance,
+    roll: null,
+    success: false,
+    relationValue: 0,
+    status: 'neutral',
+    message: error,
+  });
+
+  if (!params.executorGeneralId) {
+    return fail('須指派執行武將（駐紮我方都市的閒置武將）。');
+  }
+  const execCheck = validateDiplomacyExecutor(state, params.executorGeneralId, '策略');
+  if (!execCheck.ok || !execCheck.executor) {
+    return fail(execCheck.error ?? '執行武將不符合條件。');
+  }
+  const executor = execCheck.executor;
+  const actingFactionId = executor.factionId!;
+  const actingFaction = state.factions[actingFactionId];
+  const target = state.factions[targetFactionId];
+  if (!actingFaction) return fail('找不到我方勢力。');
+  if (!target) return fail('找不到目標勢力。');
+
+  const availability = canPerformStrategy(
+    state,
+    action,
+    targetFactionId,
+    params.executorGeneralId,
+    params.targetCityId,
+    params.targetGeneralId
+  );
+  if (!availability.allowed) {
+    return fail(availability.reason ?? '無法執行此策略命令。', availability.chance ?? 0);
+  }
+
+  const rel = getRelation(state, actingFactionId, targetFactionId);
+  const cost = STRATEGY_ACTION_COSTS[action];
+  const chance = calculateStrategyChance(
+    state,
+    action,
+    targetFactionId,
+    params.executorGeneralId,
+    params.targetCityId,
+    params.targetGeneralId
+  );
+
+  const rng = seededRandom(params.seed ?? Date.now() + state.turn * 997);
+  const roll = Math.round(rng() * 1000) / 10;
+  const success = roll < chance;
+
+  // 先扣費、記下本季已用（成敗皆計次）
+  let working: GameState = {
+    ...state,
+    factions: {
+      ...state.factions,
+      [actingFactionId]: { ...actingFaction, gold: actingFaction.gold - cost },
+    },
+  };
+  working = withRelation(working, actingFactionId, targetFactionId, {
+    lastStrategyTurn: state.turn,
+  });
+
+  let logText = '';
+  let message = '';
+  let intel: StrategyIntel | undefined;
+
+  const applyValue = (delta: number) => {
+    const cur = getRelation(working, actingFactionId, targetFactionId);
+    working = withRelation(working, actingFactionId, targetFactionId, {
+      value: cur.value + delta,
+    });
+  };
+  const applyCity = (cityId: string, patch: Partial<City>) => {
+    const city = working.cities[cityId];
+    if (!city) return;
+    working = { ...working, cities: { ...working.cities, [cityId]: { ...city, ...patch } } };
+  };
+
+  const targetCity = params.targetCityId ? state.cities[params.targetCityId] : undefined;
+  const targetGeneral = params.targetGeneralId
+    ? state.generals[params.targetGeneralId]
+    : undefined;
+  // 斡耳朵減免（SPEC §2.3 接點）：目標具斡耳朵時，離間成功忠誠只 -7、
+  // 反間成功忠誠只 -6（皆為減半取整）。
+  const targetHasOrdo = targetGeneral?.traits.includes('斡耳朵') ?? false;
+
+  switch (action) {
+    case 'spy': {
+      const cityCount = countFactionCities(state, targetFactionId);
+      if (success) {
+        const unitCount = Object.values(state.units).filter(
+          (u) => u.factionId === targetFactionId
+        ).length;
+        intel = {
+          cities: cityCount,
+          gold: target.gold,
+          food: target.food,
+          units: unitCount,
+          relationValue: rel.value,
+          vague: false,
+        };
+        logText = `「${actingFaction.name}」密探偵察「${target.name}」成功（金 ${cost}）：${cityCount} 城、金 ${target.gold}、糧 ${target.food}、部隊 ${unitCount} 支、與我方關係 ${rel.value}。`;
+        message = `偵察成功！「${target.name}」：${cityCount} 城、金 ${target.gold}、糧 ${target.food}、部隊 ${unitCount} 支、關係 ${rel.value}。`;
+      } else {
+        intel = { cities: cityCount, vague: true };
+        applyValue(-5);
+        logText = `「${actingFaction.name}」密探偵察「${target.name}」失敗，只探得對方約有 ${cityCount} 座都市（金 ${cost}），關係 −5。`;
+        message = `偵察失敗，只探得「${target.name}」約有 ${cityCount} 座都市（關係 −5）。`;
+      }
+      break;
+    }
+    case 'rumor': {
+      const city = targetCity!;
+      if (success) {
+        applyCity(city.id, { loyalty: clamp(city.loyalty - 8, 0, 100) });
+        applyValue(-10);
+        logText = `「${actingFaction.name}」在「${city.name}」散播流言得逞（金 ${cost}），該城市民忠 −8，關係 −10。`;
+        message = `流言得逞！「${city.name}」民忠 −8（關係 −10）。`;
+      } else {
+        applyValue(-15);
+        logText = `「${actingFaction.name}」在「${city.name}」散播流言敗露（金 ${cost}），關係 −15。`;
+        message = `流言敗露！「${target.name}」識破了流言（關係 −15）。`;
+      }
+      break;
+    }
+    case 'sow_discord': {
+      const general = targetGeneral!;
+      if (success) {
+        const drop = targetHasOrdo ? 7 : 15;
+        working = {
+          ...working,
+          generals: {
+            ...working.generals,
+            [general.id]: {
+              ...general,
+              // clampGeneralLoyalty：君主／一門忠誠固定 100，離間對其無效
+              // （可用性已在 canPerformStrategy 擋下，此處為防禦性夾限）。
+              loyalty: clampGeneralLoyalty(general, general.loyalty - drop),
+            },
+          },
+        };
+        applyValue(-10);
+        logText = targetHasOrdo
+          ? `「${actingFaction.name}」離間「${general.name}」（${target.name}）得逞，但其具斡耳朵、忠誠只 −7（金 ${cost}），關係 −10。`
+          : `「${actingFaction.name}」離間「${general.name}」（${target.name}）得逞（金 ${cost}），其忠誠 −15，關係 −10。`;
+        message = targetHasOrdo
+          ? `離間得逞！但「${general.name}」具斡耳朵，忠誠只 −7（關係 −10）。`
+          : `離間得逞！「${general.name}」忠誠 −15（關係 −10）。`;
+      } else {
+        applyValue(-15);
+        logText = `「${actingFaction.name}」離間「${general.name}」（${target.name}）失敗（金 ${cost}），關係 −15。`;
+        message = `離間失敗，「${general.name}」不為所動（關係 −15）。`;
+      }
+      break;
+    }
+    case 'infiltrate': {
+      const city = targetCity!;
+      if (success) {
+        applyCity(city.id, {
+          defense: clamp(city.defense - 20, 0, 100),
+          sabotagedUntilTurn: state.turn + STRATEGY_SABOTAGE_TURNS,
+        });
+        applyValue(-10);
+        logText = `「${actingFaction.name}」買通「${city.name}」內應（金 ${cost}）：該城城防 −20，${STRATEGY_SABOTAGE_TURNS} 季內下一次攻城戰城門初始 HP 由 300 降為 200；關係 −10。`;
+        message = `內應已買通！「${city.name}」城防 −20，下次攻城城門 HP 200（${STRATEGY_SABOTAGE_TURNS} 季內有效，關係 −10）。`;
+      } else {
+        applyValue(-20);
+        logText = `「${actingFaction.name}」收買「${city.name}」內應失敗（金 ${cost}），關係 −20。`;
+        message = `收買內應失敗（關係 −20）。`;
+      }
+      break;
+    }
+    case 'burn_food': {
+      if (success) {
+        const before = target.food;
+        const after = Math.max(0, before - STRATEGY_BURN_FOOD_AMOUNT);
+        working = {
+          ...working,
+          factions: {
+            ...working.factions,
+            [targetFactionId]: { ...target, food: after },
+          },
+        };
+        applyValue(-10);
+        logText = `「${actingFaction.name}」燒燬「${target.name}」糧草得逞（金 ${cost}），對方糧 ${before} → ${after}，關係 −10。`;
+        message = `燒糧得逞！「${target.name}」糧 −${before - after}（關係 −10）。`;
+      } else {
+        applyValue(-15);
+        logText = `「${actingFaction.name}」燒糧奇襲「${target.name}」失敗（金 ${cost}），關係 −15。`;
+        message = `燒糧失敗，奇襲隊無功而返（關係 −15）。`;
+      }
+      break;
+    }
+    case 'wreck_city': {
+      const city = targetCity!;
+      if (success) {
+        const popAfter = Math.max(1000, Math.round(city.population * 0.95));
+        applyCity(city.id, {
+          defense: clamp(city.defense - 15, 0, 100),
+          population: popAfter,
+        });
+        applyValue(-10);
+        logText = `「${actingFaction.name}」破壞「${city.name}」得逞（金 ${cost}）：城防 −15、人口 ${city.population} → ${popAfter}，關係 −10。`;
+        message = `破壞得逞！「${city.name}」城防 −15、人口 −5%（關係 −10）。`;
+      } else {
+        applyValue(-15);
+        logText = `「${actingFaction.name}」破壞「${city.name}」失敗（金 ${cost}），關係 −15。`;
+        message = `破壞失敗，破壞隊被擒（關係 −15）。`;
+      }
+      break;
+    }
+    case 'incite_revolt': {
+      const city = targetCity!;
+      if (success) {
+        const loyaltyAfter = clamp(city.loyalty - 12, 0, 100);
+        let revolt = false;
+        let popAfter = city.population;
+        let defenseAfter = city.defense;
+        if (loyaltyAfter < 45) {
+          revolt = true;
+          popAfter = Math.max(1000, Math.round(city.population * 0.92));
+          defenseAfter = clamp(city.defense - 5, 0, 100);
+        }
+        applyCity(city.id, {
+          loyalty: loyaltyAfter,
+          population: popAfter,
+          defense: defenseAfter,
+        });
+        applyValue(-10);
+        logText = revolt
+          ? `「${actingFaction.name}」在「${city.name}」煽動民變得逞（金 ${cost}）：民忠 −12 至 ${loyaltyAfter}，觸發民變——人口 −8%、城防再 −5；關係 −10。`
+          : `「${actingFaction.name}」在「${city.name}」煽動民變得逞（金 ${cost}）：民忠 −12，關係 −10。`;
+        message = revolt
+          ? `民變爆發！「${city.name}」民忠 −12（至 ${loyaltyAfter}）、人口 −8%、城防再 −5（關係 −10）。`
+          : `煽動得逞！「${city.name}」民忠 −12（關係 −10）。`;
+      } else {
+        applyValue(-15);
+        logText = `「${actingFaction.name}」在「${city.name}」煽動民變失敗（金 ${cost}），關係 −15。`;
+        message = `煽動失敗，民變未起（關係 −15）。`;
+      }
+      break;
+    }
+    case 'cut_trade': {
+      if (success) {
+        working = withRelation(working, actingFactionId, targetFactionId, {
+          tradeBlockUntilTurn: state.turn + STRATEGY_TRADE_BLOCK_TURNS,
+          tradeBlockTarget: targetFactionId,
+        });
+        applyValue(-10);
+        logText = `「${actingFaction.name}」切斷「${target.name}」商路得逞（金 ${cost}）：${STRATEGY_TRADE_BLOCK_TURNS} 季內對方所有商隊利潤 −50%；關係 −10。`;
+        message = `切斷商路得逞！「${target.name}」商隊利潤 −50%（${STRATEGY_TRADE_BLOCK_TURNS} 季，關係 −10）。`;
+      } else {
+        applyValue(-15);
+        logText = `「${actingFaction.name}」切斷「${target.name}」商路失敗（金 ${cost}），關係 −15。`;
+        message = `切斷商路失敗（關係 −15）。`;
+      }
+      break;
+    }
+    case 'assassinate': {
+      const general = targetGeneral!;
+      if (success) {
+        // 目標死亡：status 改 deceased、deathYear 改當年（君主已在檢查時拒絕）。
+        // 若為太守／軍師，一併撤除其職務（與下野／改屬的既有清理口徑一致）；
+        // 若為部隊帶隊武將，不在本函式內直接解散部隊，照既有規則由季末
+        // disbandLeaderlessUnits 掃描處理。
+        const generalsNext: Record<string, General> = {
+          ...working.generals,
+          [general.id]: { ...general, status: 'deceased', deathYear: state.year },
+        };
+        let citiesNext = { ...working.cities };
+        for (const c of Object.values(citiesNext)) {
+          if (c.governorGeneralId === general.id) {
+            citiesNext[c.id] = { ...c, governorGeneralId: null };
+          }
+        }
+        let factionsNext = { ...working.factions };
+        const targetFaction = factionsNext[targetFactionId];
+        if (targetFaction?.advisorGeneralId === general.id) {
+          factionsNext[targetFactionId] = { ...targetFaction, advisorGeneralId: null };
+        }
+        working = {
+          ...working,
+          generals: generalsNext,
+          cities: citiesNext,
+          factions: factionsNext,
+        };
+        applyValue(-20);
+        logText = `「${actingFaction.name}」暗殺「${general.name}」（${target.name}）得逞（金 ${cost}）！關係 −20。`;
+        message = `暗殺得逞！「${general.name}」已死（關係 −20）。`;
+      } else {
+        applyValue(-25);
+        logText = `「${actingFaction.name}」暗殺「${general.name}」（${target.name}）敗露（金 ${cost}），關係 −25。`;
+        message = `暗殺敗露！「${target.name}」震怒（關係 −25）。`;
+      }
+      break;
+    }
+    case 'counter_spy': {
+      const general = targetGeneral!;
+      if (success) {
+        const drop = targetHasOrdo ? 6 : 12;
+        working = {
+          ...working,
+          generals: {
+            ...working.generals,
+            [general.id]: {
+              ...general,
+              // clampGeneralLoyalty：君主／一門忠誠固定 100，反間對其無效
+              // （可用性已在 canPerformStrategy 擋下，此處為防禦性夾限）。
+              loyalty: clampGeneralLoyalty(general, general.loyalty - drop),
+            },
+          },
+        };
+        working = withRelation(working, actingFactionId, targetFactionId, {
+          counterIntelUntilTurn: state.turn + STRATEGY_COUNTER_INTEL_TURNS,
+          counterIntelDefender: targetFactionId,
+        });
+        applyValue(-10);
+        logText = targetHasOrdo
+          ? `「${actingFaction.name}」反間「${general.name}」（${target.name}）得逞，但其具斡耳朵、忠誠只 −6（金 ${cost}）；「${target.name}」${STRATEGY_COUNTER_INTEL_TURNS} 季內對我方策略成功率 −10%；關係 −10。`
+          : `「${actingFaction.name}」反間「${general.name}」（${target.name}）得逞（金 ${cost}），其忠誠 −12；「${target.name}」${STRATEGY_COUNTER_INTEL_TURNS} 季內對我方策略成功率 −10%；關係 −10。`;
+        message = targetHasOrdo
+          ? `反間得逞！但「${general.name}」具斡耳朵，忠誠只 −6；「${target.name}」4 季內對我方策略 −10%（關係 −10）。`
+          : `反間得逞！「${general.name}」忠誠 −12；「${target.name}」4 季內對我方策略 −10%（關係 −10）。`;
+      } else {
+        applyValue(-15);
+        logText = `「${actingFaction.name}」反間「${general.name}」（${target.name}）失敗（金 ${cost}），關係 −15。`;
+        message = `反間失敗（關係 −15）。`;
+      }
+      break;
+    }
+  }
+
+  const finalRel = getRelation(working, actingFactionId, targetFactionId);
+  const finalState: GameState = {
+    ...working,
+    logs: appendLog(working.logs, createLog(working.year, working.season, logText, 'info')),
+  };
+  return {
+    ok: true,
+    state: finalState,
+    action,
+    chance,
+    roll,
+    success,
+    relationValue: finalRel.value,
+    status: finalRel.status,
+    message,
+    ...(intel ? { intel } : {}),
+  };
+}
+
+/**
  * Runs every Spring:
  * 1) Father–Son Age-15 Auto-Service Rule
  * 2) Historical Lifespan Aging, Death & Automatic Ruler Succession
@@ -2074,11 +5515,113 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
   const newGenerals: Record<string, General> = { ...state.generals };
   const newFactions = { ...state.factions };
   let logs = state.logs;
+  // Phase 3C-4（SE-12 王室大婚）：本季出仕的王子記錄於此（回合數為新回合）。
+  const encounterCounters: Record<string, number> = {
+    ...(state.encounterCounters ?? {}),
+  };
+  // Phase 4（王室傳承）：待玩家抉擇的君主女兒（上一季未決斷者沿用，否則為 null）。
+  let pendingDaughterChoice: PendingDaughterChoice | null =
+    state.pendingDaughterChoice ?? null;
+  // Phase 4：成年年齡（預設 15 歲；開局「快速成長」模式為 6 歲）——
+  // 歷史父子與新生王室子嗣皆適用。
+  const debutAge = getDebutAge(state);
 
   // 1. Coming-of-age at 15 years old
   for (const g of Object.values(newGenerals)) {
     if (g.status !== 'unborn') continue;
-    if (nextYear - g.birthYear < 15) continue;
+    if (nextYear - g.birthYear < debutAge) continue;
+
+    // Phase 4（王室傳承）：後宮宴飲誕生的新生子嗣，不佔歷史名冊位置，
+    // 出仕走王室分支，不與歷史父子出仕劇本衝突。
+    if (g.isRoyalChild) {
+      const childFaction = newFactions[g.factionId ?? ''];
+      const factionAlive =
+        !!childFaction &&
+        Object.values(state.cities).some((c) => c.factionId === childFaction.id);
+      if (!factionAlive) {
+        // 勢力已滅：以在野身分登場（與歷史父子「父不在任則在野」同一口徑）。
+        const father = g.fatherId ? newGenerals[g.fatherId] : undefined;
+        const targetCityId =
+          father?.cityId && state.cities[father.cityId] ? father.cityId : g.homeCityId;
+        const cityName = state.cities[targetCityId]?.name ?? '各地';
+        newGenerals[g.id] = {
+          ...g,
+          status: 'wandering',
+          factionId: null,
+          cityId: targetCityId,
+        };
+        logs = appendLog(
+          logs,
+          createLog(
+            nextYear,
+            'spring',
+            `王室子嗣「${g.name}」年滿 ${debutAge} 歲，因所屬勢力已滅，於「${cityName}」在野登場！`,
+            'info'
+          )
+        );
+        continue;
+      }
+      if (g.gender === 'female') {
+        // 君主女兒雙路線（SPEC §2.4.2）：玩家女兒留待玩家冊封，AI 女兒按
+        // 既定規則自動選（智謀／武勇較高者 ≥78 走路線 A，否則走路線 B）。
+        if (childFaction.id === state.playerFactionId) {
+          if (!pendingDaughterChoice) {
+            pendingDaughterChoice = { childId: g.id, factionId: childFaction.id };
+          }
+          // 留在 unborn，等玩家冊封；已有待決者時留待 resolveDaughterChoice
+          // 鏈式接續（不必等到下一年春季）。
+        } else {
+          const tmp: GameState = {
+            ...state,
+            generals: newGenerals,
+            factions: newFactions,
+            logs,
+            encounterCounters,
+            pendingDaughterChoice,
+          };
+          const res = resolveDaughterChoice(tmp, g.id, decideDaughterRoute(g));
+          if (res.ok) {
+            for (const [id, gen] of Object.entries(res.state.generals)) {
+              newGenerals[id] = gen;
+            }
+            if (!res.state.generals[g.id]) delete newGenerals[g.id];
+            Object.assign(newFactions, res.state.factions);
+            logs = res.state.logs;
+            pendingDaughterChoice = res.state.pendingDaughterChoice ?? null;
+          }
+        }
+        continue;
+      }
+      // 王子：隨出生勢力出仕（王室血脈屬勢力所有，父在位與否不影響；
+      // 與歷史父子「父在野則子在野」不同，此為新生子嗣的王室口徑）。
+      const father = g.fatherId ? newGenerals[g.fatherId] : undefined;
+      const capital = getFactionCapital(state, childFaction.id);
+      const targetCityId =
+        father &&
+        father.status === 'active' &&
+        father.factionId === childFaction.id &&
+        state.cities[father.cityId]
+          ? father.cityId
+          : (capital?.id ?? g.homeCityId);
+      newGenerals[g.id] = {
+        ...g,
+        status: 'active',
+        factionId: childFaction.id,
+        cityId: targetCityId,
+        loyalty: 100,
+      };
+      logs = appendLog(
+        logs,
+        createLog(
+          nextYear,
+          'spring',
+          `「${childFaction.name}」王子「${g.name}」年滿 ${debutAge} 歲，出仕於${childFaction.name}！`,
+          'milestone'
+        )
+      );
+      encounterCounters[royalDebutCounterKey(childFaction.id)] = state.turn;
+      continue;
+    }
 
     if (g.fatherId && newGenerals[g.fatherId]) {
       const father = newGenerals[g.fatherId];
@@ -2098,7 +5641,7 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
           createLog(
             nextYear,
             'spring',
-            `${father.name}之子「${g.name}」年滿 15 歲，隨父出仕於${targetFaction.name}！`,
+            `${father.name}之子「${g.name}」年滿 ${debutAge} 歲，隨父出仕於${targetFaction.name}！`,
             'milestone'
           )
         );
@@ -2117,7 +5660,7 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
           createLog(
             nextYear,
             'spring',
-            `${father.name}之子「${g.name}」年滿 15 歲，因父不在任，於「${cityName}」在野登場！`,
+            `${father.name}之子「${g.name}」年滿 ${debutAge} 歲，因父不在任，於「${cityName}」在野登場！`,
             'info'
           )
         );
@@ -2157,6 +5700,19 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
           createLog(nextYear, 'spring', `在野人士「${g.name}」於「${cityName}」現身，可前往登庸。`, 'info')
         );
       }
+    }
+
+    // Phase 3C-4（SE-12 王室大婚）：王子（男性王室武將）滿 15 歲出仕
+    // （成為現役）記一筆，本季可能觸發慶典奇遇；在野登場不算出仕，不記。
+    // state.turn 此時已是新回合（春季的回合數），與下季評估時的 turn 一致。
+    const debuted = newGenerals[g.id];
+    if (
+      debuted.status === 'active' &&
+      debuted.factionId &&
+      g.role === 'royal' &&
+      g.gender === 'male'
+    ) {
+      encounterCounters[royalDebutCounterKey(debuted.factionId)] = state.turn;
     }
   }
 
@@ -2216,6 +5772,8 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
           ...faction,
           rulerName: heir.name,
           rulerPortraitUrl: heir.portraitUrl,
+          // Phase 4（王室傳承）：王室繼承次數 +1。
+          successionCount: (faction.successionCount ?? 0) + 1,
         };
         logs = appendLog(
           logs,
@@ -2234,6 +5792,9 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
     ...state,
     factions: newFactions,
     generals: newGenerals,
+    encounterCounters,
+    // Phase 4（王室傳承）：待玩家抉擇的君主女兒（本季新滿成年年齡者，或沿用未決斷者）。
+    pendingDaughterChoice,
     logs,
   };
 }
@@ -2269,7 +5830,14 @@ export function endTurn(state: GameState): GameState {
 
     const loyaltyDelta =
       city.taxRate === 'low' ? 2 : city.taxRate === 'high' ? -3 : 0;
-    const academyBonus = preview.nearbyAcademies;
+    // Phase 3C-4（SE-08 邊境疫病）：糧食消耗修正（foodIncome）生效期間，
+    // 該勢力都市的學堂學術增益減半（取整）；以 foodIncome 修正的存在與否
+    // 為準，不另設欄位。民忠回復的學堂 +1 不受影響，只減學術文化增益。
+    const plagueHalved =
+      getActiveFactionModifierValue(working, city.factionId, 'foodIncome') !== 0;
+    const academyBonus = plagueHalved
+      ? Math.floor(preview.nearbyAcademies / 2)
+      : preview.nearbyAcademies;
     const maxPop = city.scale * 18000;
 
     const hasGov =
@@ -2277,19 +5845,30 @@ export function endTurn(state: GameState): GameState {
       working.generals[city.governorGeneralId]?.status === 'active' &&
       working.generals[city.governorGeneralId]?.factionId === city.factionId;
 
+    // Phase 3C-3（EV-02 B）：民忠回復減半有效期內、稅率非低稅時，
+    // 該勢力都市的民忠正向回復（學堂／特產／太守 +1）減半取整。
+    const loyaltyHalved =
+      faction.loyaltyRecoveryHalvedUntilTurn !== undefined &&
+      working.turn < faction.loyaltyRecoveryHalvedUntilTurn &&
+      city.taxRate !== 'low';
+    let loyaltyGain =
+      (preview.nearbyAcademies > 0 || preview.nearbySpecialCount > 0 ? 1 : 0) +
+      (hasGov ? 1 : 0);
+    if (loyaltyHalved) loyaltyGain = Math.floor(loyaltyGain / 2);
+
     newCities[city.id] = {
       ...city,
       population: clamp(city.population + preview.popGrowth, 1000, maxPop),
       loyalty: clamp(
         city.loyalty +
           loyaltyDelta +
-          (preview.nearbyAcademies > 0 || preview.nearbySpecialCount > 0 ? 1 : 0) +
-          (hasGov ? 1 : 0),
+          loyaltyGain,
         20,
         100
       ),
       investedThisTurn: false,
       emergencyLevyThisTurn: false,
+      searchedThisTurn: false,
       cultureLevels: {
         ...city.cultureLevels,
         scholarship: clamp((city.cultureLevels.scholarship ?? 0) + academyBonus, 0, 100),
@@ -2301,6 +5880,76 @@ export function endTurn(state: GameState): GameState {
       },
     };
   }
+
+  // 3b. 附庸納貢（Phase 3C-1）：每位附庸每季向宗主納貢金 50
+  // （附庸國庫不足時按實有繳納；附庸已無都市時不納貢）。
+  let playerTributeDelta = 0;
+  for (const [key, rel] of Object.entries(working.relations ?? {})) {
+    if (rel.status !== 'vassal' || !rel.vassalOf) continue;
+    const [a, b] = key.split('|');
+    const vassalId = a === rel.vassalOf ? b : a;
+    const suzerainId = rel.vassalOf;
+    const vassalCityCount = Object.values(newCities).filter(
+      (c) => c.factionId === vassalId
+    ).length;
+    if (vassalCityCount === 0) continue;
+    const vassal = newFactions[vassalId];
+    const suzerain = newFactions[suzerainId];
+    if (!vassal || !suzerain) continue;
+    const paid = Math.min(DIPLOMACY_VASSAL_TRIBUTE, Math.max(0, vassal.gold));
+    if (paid <= 0) continue;
+    newFactions[vassalId] = { ...vassal, gold: vassal.gold - paid };
+    newFactions[suzerainId] = { ...suzerain, gold: suzerain.gold + paid };
+    if (suzerainId === working.playerFactionId) playerTributeDelta += paid;
+    if (vassalId === working.playerFactionId) playerTributeDelta -= paid;
+  }
+
+  // 3c. 遠征糧耗（Phase 3B-27，TR-19）：部隊在非自家領土每季耗糧
+  // （每支 20 糧，帶隊武將持有雙龍虎符者 -15% 為 17 糧），自都市歲入
+  // 扣完後再扣，糧食不扣到負數。
+  let playerExpeditionCost = 0;
+  let playerExpeditionUnits = 0;
+  for (const faction of Object.values(newFactions)) {
+    const cost = calcExpeditionFoodCost(working, faction.id);
+    if (cost.total <= 0) continue;
+    newFactions[faction.id] = {
+      ...faction,
+      food: Math.max(0, faction.food - cost.total),
+    };
+    if (faction.id === working.playerFactionId) {
+      playerExpeditionCost = cost.total;
+      playerExpeditionUnits = cost.unitCount;
+    }
+  }
+
+  // 3d. 歷史大事件評估（Phase 3C-3）：季末結算後、季節推進前，以當前
+  // 年份／季節判定；每勢力每季最多觸發 1 條，玩家事件寫入 pendingEvent
+  // 等候玩家選擇，AI 事件當場選分支套用。EV-01 須在開局第一年內觸發
+  // （第一次 endTurn 即評估，1206 年春→夏才跳出，不拖到 1207 年）。
+  // 注意：此時 working 的 factions／cities 仍為結算前版本，故先以結算
+  // 後的 newFactions／newCities 組出中期狀態再評估，評估結果（勢力／
+  // 都市／部隊／關係／編年史／已觸發事件／待決事件／圍困計數）帶入下季狀態。
+  // 3e. 計時修正到期清理（Phase 3C-3）：到期的事件修正與民忠減半標記清除。
+  // 3f. 季節奇遇評估（Phase 3C-4）：歷史事件評估之後、季節推進之前，以
+  // 當前年份／季節判定；每座都市每季最多 1 類、每勢力每季最多 3 類。
+  // 玩家選擇型奇遇寫入 pendingEncounter 等候玩家決斷，AI 選擇型當場按
+  // 既定規則選分支套用；非選擇型直接套用，季末合併一條奇遇摘要。
+  // SE-02 草原白災的野外 AP -1 於步驟 5（AP 回滿）之後扣除（見下方 5a），
+  // 否則會被回滿覆蓋。
+  const eventEvaluatedState = pruneExpiredFactionModifiers(
+    evaluateHistoricalEvents({ ...working, factions: newFactions, cities: newCities })
+  );
+  const encounterResult = evaluateSeasonalEncounters(eventEvaluatedState);
+  // 3g. AI 外交／策略決策（Phase 3C-5）：季末結算與歷史事件／季節奇遇
+  // 評估之後、季節推進之前——此時歲入／納貢／遠征糧耗／事件效果皆已結算，
+  // AI 看到的是本季結束時的真實局勢（國庫、都市、關係）；每 AI 勢力各
+  // 至多 1 次外交行動與 1 次策略行動（獨立計數），走既有命令並寫編年史；
+  // 影響玩家的行動另記入 aiDiplomacyAlerts，由 App 以 toast 提示。
+  // 注意：此時 turn 仍為本季回合數，故 lastDiplomacyTurn／lastStrategyTurn
+  // 的每季限制與玩家本季的行動共用同一計數（同一對象本季只能被用一次）。
+  const aiDiplomacyResult = runAiDiplomacy(encounterResult.state);
+  const evaluatedState = aiDiplomacyResult.state;
+  const whiteDisasterFactions = encounterResult.whiteDisasterFactions;
 
   // 4. Advance season, year & dynamic commodity market
   const curIdx = SEASON_ORDER.indexOf(working.season);
@@ -2314,9 +5963,10 @@ export function endTurn(state: GameState): GameState {
     working.market?.recentSupply ?? {}
   );
 
-  // 5. Refresh unit AP
-  const newUnits = { ...working.units };
-  for (const unit of Object.values(working.units)) {
+  // 5. Refresh unit AP（以事件評估後的中期狀態部隊為準，事件可能
+  // 增減部隊／調整兵力）
+  const newUnits = { ...evaluatedState.units };
+  for (const unit of Object.values(evaluatedState.units)) {
     const winterPenalty = nextSeason === 'winter' ? 1 : 0;
     newUnits[unit.id] = {
       ...unit,
@@ -2335,10 +5985,24 @@ export function endTurn(state: GameState): GameState {
     ? `｜商情：${nextMarket.trends[0].title}`
     : '';
 
+  const expeditionNote =
+    playerExpeditionCost > 0
+      ? `｜遠征糧耗：糧 -${playerExpeditionCost}（${playerExpeditionUnits} 支遠征部隊）`
+      : '';
+
+  const tributeNote =
+    playerTributeDelta !== 0
+      ? `｜附庸納貢：金 ${playerTributeDelta > 0 ? '+' : ''}${playerTributeDelta}`
+      : '';
+
+  const whiteDisasterNote = whiteDisasterFactions.includes(working.playerFactionId)
+    ? '｜白災：野外部隊 AP -1'
+    : '';
+
   const logEntry = createLog(
     nextYear,
     nextSeason,
-    `進入 ${nextYear}年${SEASON_LABELS[nextSeason]} ${seasonNote}｜都市歲入：金 +${playerGoldDelta}、糧 +${playerFoodDelta}${headlineTrend}`,
+    `進入 ${nextYear}年${SEASON_LABELS[nextSeason]} ${seasonNote}｜都市歲入：金 +${playerGoldDelta}、糧 +${playerFoodDelta}${expeditionNote}${tributeNote}${whiteDisasterNote}${headlineTrend}`,
     'economy'
   );
 
@@ -2347,12 +6011,68 @@ export function endTurn(state: GameState): GameState {
     year: nextYear,
     season: nextSeason,
     turn: nextTurn,
-    factions: newFactions,
-    cities: newCities,
+    factions: evaluatedState.factions,
+    cities: evaluatedState.cities,
+    relations: evaluatedState.relations,
+    triggeredEvents: evaluatedState.triggeredEvents,
+    pendingEvent: evaluatedState.pendingEvent ?? null,
+    eventCounters: evaluatedState.eventCounters ?? {},
+    pendingEncounter: evaluatedState.pendingEncounter ?? null,
+    encounterCounters: evaluatedState.encounterCounters ?? {},
+    // Phase 3C-5：本季 AI 外交／策略行動中影響玩家的提示（App 消費後清除）。
+    aiDiplomacyAlerts: aiDiplomacyResult.alerts,
+    playerDeclaredWars: evaluatedState.playerDeclaredWars ?? {},
     units: newUnits,
     market: nextMarket,
-    logs: appendLog(working.logs, logEntry),
+    logs: appendLog(evaluatedState.logs, logEntry),
   };
+
+  // 3h. 子嗣導師培養（Phase 4，SPEC §2.4.1）：季末按季末狀態收費——
+  // 每位有導師的未成年王室子嗣扣金 60，四維各 +1，20% 機率習得導師特技；
+  // 導師不在朝或國庫不足時解除導師。置於季節推進後、生命週期之前，
+  // 與歲入／事件同一季結算。
+  nextState = applyMentorTraining(nextState);
+
+  // 5a. 草原白災（SE-02）：季末 AP 回滿（步驟 5）之後，野外部隊 AP -1
+  // （立即扣，扣到 0 為止；自家都市格上的部隊不扣）。評估在步驟 3f、
+  // 回滿在步驟 5，故於此扣除，否則會被回滿覆蓋。
+  if (whiteDisasterFactions.length > 0) {
+    nextState = applyWhiteDisasterApPenalty(nextState, whiteDisasterFactions);
+  }
+
+  // 5b. 停戰到期（Phase 3C-1）：停戰到期回合一到，關係自動回中立；
+  // 涉及玩家者寫一條編年史摘要。
+  {
+    let rels = nextState.relations ?? {};
+    let changed = false;
+    const expiredNotes: string[] = [];
+    for (const [key, rel] of Object.entries(rels)) {
+      if (rel.status === 'truce' && nextTurn >= (rel.truceUntilTurn ?? 0)) {
+        const cleared: FactionRelation = { ...rel, status: 'neutral' };
+        delete cleared.truceUntilTurn;
+        rels = { ...rels, [key]: cleared };
+        changed = true;
+        const [a, b] = key.split('|');
+        if (a === nextState.playerFactionId || b === nextState.playerFactionId) {
+          expiredNotes.push(
+            `「${nextState.factions[a]?.name ?? a}」與「${nextState.factions[b]?.name ?? b}」停戰期滿`
+          );
+        }
+      }
+    }
+    if (changed) {
+      nextState = { ...nextState, relations: rels };
+      if (expiredNotes.length > 0) {
+        nextState = {
+          ...nextState,
+          logs: appendLog(
+            nextState.logs,
+            createLog(nextYear, nextSeason, `${expiredNotes.join('；')}，恢復中立。`, 'info')
+          ),
+        };
+      }
+    }
+  }
 
   // 6. Auto-advance active Work Corps road-paving plans using fresh seasonal AP
   for (const unit of Object.values(nextState.units)) {
@@ -2361,16 +6081,51 @@ export function endTurn(state: GameState): GameState {
     }
   }
 
-  if (nextSeason === 'spring') {
-    return processYearlyLifecycle(nextState, nextYear);
+  // 7. Wandering generals migrate (each season; runs before the spring
+  // lifecycle so generals debuting this spring do not migrate immediately)
+  nextState = applyWanderingMigration(nextState);
+
+  // 8. 本季尋訪標記於流動結算後清除：當季找到的人本季已受保護，下一季恢復流動
+  {
+    const flagged = Object.values(nextState.generals).filter((g) => g.foundThisSeason);
+    if (flagged.length > 0) {
+      const clearedGenerals = { ...nextState.generals };
+      for (const g of flagged) {
+        clearedGenerals[g.id] = { ...g, foundThisSeason: false };
+      }
+      nextState = { ...nextState, generals: clearedGenerals };
+    }
   }
-  return nextState;
+
+  // 9. 無將部隊統一解散（Phase 3B-21）：在武將狀態結算之後，帶隊武將沒了
+  // 的部隊（工作隊與戰鬥部隊皆然）就地解散，400 人口加回出發城市；從未
+  // 指派帶隊武將的部隊同樣解散——除商隊外不許無將之兵。春季先跑年度生命
+  // 週期（壽命死亡與繼承）再掃描；非春季也掃描（辭官／挖角可能發生在任何
+  // 一季）。手動 disbandUnit 不走這條路、不加人口。
+  // 10. 王室傳承結局（Phase 4，SPEC §4.6）：和平季數計數與結局檢查——
+  // 季末結算後檢查玩家勢力；結局達成寫入 pendingEnding 待 App 彈結局畫面，
+  // 結局後遊戲可繼續進行。
+  const lifecycleState =
+    nextSeason === 'spring' ? processYearlyLifecycle(nextState, nextYear) : nextState;
+  const disbandedState = disbandLeaderlessUnits(lifecycleState);
+  const peaceState = updatePeaceCounters(disbandedState);
+  return checkEndings(peaceState, peaceState.playerFactionId).state;
 }
 
 // --- Multi-Waypoint Automatic Road Construction (《信長之野望・天道》式規劃鋪設街道) ---
+// Phase 3B-6：督造制已移除——不再另選督造武將，修路功能本身保留，工作隊照常自動推進。
+// 費用與速度為固定費率（即舊制「無督造」費率：每格 金50／糧15、速度 ×1.0）；
+// 唯工作隊帶隊武將（unit.generalId）若具「開拓」特技，自動享有舊制督造優惠
+// （每格 金42／糧12、速度 ×0.72），不需另外選人。舊存檔 roadPlan 若殘留
+// generalId，由 migrateGameState 剝除，引擎不再讀取。
 
 export const AUTO_ROAD_GOLD_PER_HEX = 50;
 export const AUTO_ROAD_FOOD_PER_HEX = 15;
+
+/** 帶「開拓」帶隊武將的修路優惠費率（即舊制督造優惠） */
+export const PIONEER_ROAD_GOLD_PER_HEX = 42;
+export const PIONEER_ROAD_FOOD_PER_HEX = 12;
+export const PIONEER_ROAD_SPEED_MULT = 0.72;
 
 export interface RoadPlanPreview {
   valid: boolean;
@@ -2385,22 +6140,23 @@ export interface RoadPlanPreview {
   estimatedTurns: number;
 }
 
+/**
+ * 修路費率參數：不再有督造武將。固定費率每格 金50／糧15、速度 ×1.0；
+ * 工作隊帶隊武將（leaderGeneralId，即 unit.generalId）若具「開拓」特技，
+ * 自動享有舊制督造優惠：每格 金42／糧12、速度 ×0.72。無帶隊武將時用固定費率。
+ */
 function getRoadSupervisionParams(
   state: GameState,
   factionId: string,
-  generalId?: string
+  leaderGeneralId?: string
 ): { goldPerHex: number; foodPerHex: number; speedMult: number; general: General | null } {
-  const gen = generalId ? state.generals[generalId] : null;
+  const gen = leaderGeneralId ? state.generals[leaderGeneralId] : null;
   const validGen =
     gen && gen.status === 'active' && gen.factionId === factionId ? gen : null;
   const hasPioneer = Boolean(validGen?.traits.includes('開拓'));
-  const goldPerHex = hasPioneer ? 42 : AUTO_ROAD_GOLD_PER_HEX;
-  const foodPerHex = hasPioneer ? 12 : AUTO_ROAD_FOOD_PER_HEX;
-  const isFast =
-    Boolean(validGen) &&
-    (hasPioneer ||
-      (validGen!.leadership + validGen!.politics >= 150));
-  const speedMult = isFast ? 0.72 : 1.0;
+  const goldPerHex = hasPioneer ? PIONEER_ROAD_GOLD_PER_HEX : AUTO_ROAD_GOLD_PER_HEX;
+  const foodPerHex = hasPioneer ? PIONEER_ROAD_FOOD_PER_HEX : AUTO_ROAD_FOOD_PER_HEX;
+  const speedMult = hasPioneer ? PIONEER_ROAD_SPEED_MULT : 1.0;
   return { goldPerHex, foodPerHex, speedMult, general: validGen };
 }
 
@@ -2408,9 +6164,9 @@ export function expandRoadWaypoints(
   state: GameState,
   factionId: string,
   waypoints: Array<{ col: number; row: number }>,
-  generalId?: string
+  unit?: Unit
 ): RoadPlanPreview {
-  const sup = getRoadSupervisionParams(state, factionId, generalId);
+  const sup = getRoadSupervisionParams(state, factionId, unit?.generalId);
   if (waypoints.length < 2) {
     return {
       valid: false,
@@ -2495,7 +6251,7 @@ function advanceSingleWorkerRoadPlan(state: GameState, unitId: string): GameStat
   const faction = state.factions[unit.factionId];
   if (!faction) return state;
 
-  const sup = getRoadSupervisionParams(state, unit.factionId, unit.roadPlan.generalId);
+  const sup = getRoadSupervisionParams(state, unit.factionId, unit.generalId);
   const newTiles = { ...state.tiles };
   const newFactions = { ...state.factions };
   const newUnits = { ...state.units };
@@ -2653,8 +6409,7 @@ function advanceSingleWorkerRoadPlan(state: GameState, unitId: string): GameStat
 export function assignRoadBuildPlan(
   state: GameState,
   unitId: string,
-  waypoints: Array<{ col: number; row: number }>,
-  generalId?: string
+  waypoints: Array<{ col: number; row: number }>
 ): ActionResult {
   const unit = state.units[unitId];
   if (!unit) return { state, ok: false, error: '找不到指定部隊。' };
@@ -2666,7 +6421,7 @@ export function assignRoadBuildPlan(
   }
 
   const fullWaypoints = [{ col: unit.col, row: unit.row }, ...waypoints];
-  const expanded = expandRoadWaypoints(state, unit.factionId, fullWaypoints, generalId);
+  const expanded = expandRoadWaypoints(state, unit.factionId, fullWaypoints, unit);
   if (!expanded.valid) {
     return { state, ok: false, error: expanded.error ?? '路徑規劃失敗。' };
   }
@@ -2678,8 +6433,12 @@ export function assignRoadBuildPlan(
   const startNeedsRoad = Boolean(startTile && !startTile.hasRoad && !startTile.cityId);
   const startIdx = startNeedsRoad ? 0 : 1;
 
-  const sup = getRoadSupervisionParams(state, unit.factionId, generalId);
-  const supLabel = sup.general ? `（督造：${sup.general.name}）` : '（無督造武將，穩步鋪設）';
+  // 費率取自工作隊帶隊武將：具「開拓」者自動享優惠，否則固定費率（無督造可選）
+  const sup = getRoadSupervisionParams(state, unit.factionId, unit.generalId);
+  const leader = sup.general;
+  const supLabel = leader?.traits.includes('開拓')
+    ? `（帶隊「${leader.name}」具「開拓」：費用 -15%、加速鋪設）`
+    : '（固定費率：每格 金50／糧15）';
   const faction = state.factions[unit.factionId];
 
   const plannedState: GameState = {
@@ -2691,7 +6450,6 @@ export function assignRoadBuildPlan(
         roadPlan: {
           path: expanded.path,
           nextIndex: startIdx,
-          generalId: sup.general?.id,
         },
       },
     },
@@ -2844,6 +6602,10 @@ export function rewardGeneralGold(state: GameState, generalId: string): ActionRe
   if (!gen || gen.status !== 'active' || gen.factionId !== state.playerFactionId) {
     return { state, ok: false, error: '僅能賞賜我方現役武將。' };
   }
+  // Phase 3C 使用者追加決定：君主與一門忠誠固定 100，無須賞賜。
+  if (isLoyaltyExempt(gen)) {
+    return { state, ok: false, error: `「${gen.name}」為${gen.role === 'ruler' ? '君主' : '一門'}，忠誠固定為 100，無須賞賜。` };
+  }
   const faction = state.factions[state.playerFactionId];
   if (!faction || faction.gold < REWARD_GOLD_COST) {
     return { state, ok: false, error: `資金不足（需 金${REWARD_GOLD_COST}）。` };
@@ -2900,14 +6662,15 @@ export function bestowTreasureToGeneral(
     newGenerals[prevHolder.id] = {
       ...prevHolder,
       treasureIds: prevHolder.treasureIds.filter((id) => id !== treasureId),
-      loyalty: prevHolder.isRuler ? prevHolder.loyalty : clamp(prevHolder.loyalty - 6, 0, 100),
+      loyalty: isLoyaltyExempt(prevHolder) ? prevHolder.loyalty : clamp(prevHolder.loyalty - 6, 0, 100),
     };
   } else if (!tr.cityId || state.cities[tr.cityId]?.factionId !== state.playerFactionId) {
     return { state, ok: false, error: '此寶物不在我方領地都市寶庫中。' };
   }
 
   const updatedTarget = newGenerals[gen.id];
-  const nextLoyalty = clamp(updatedTarget.loyalty + tr.loyaltyBonus, 0, 100);
+  // 賜寶的忠誠加成：君主／一門本已固定 100，clampGeneralLoyalty 保持 100。
+  const nextLoyalty = clampGeneralLoyalty(updatedTarget, updatedTarget.loyalty + tr.loyaltyBonus);
   newGenerals[gen.id] = {
     ...updatedTarget,
     loyalty: nextLoyalty,
@@ -2961,7 +6724,7 @@ export function unequipTreasure(state: GameState, treasureId: string): ActionRes
         [holder.id]: {
           ...holder,
           treasureIds: holder.treasureIds.filter((id) => id !== treasureId),
-          loyalty: holder.isRuler ? holder.loyalty : clamp(holder.loyalty - 6, 0, 100),
+          loyalty: isLoyaltyExempt(holder) ? holder.loyalty : clamp(holder.loyalty - 6, 0, 100),
         },
       },
       treasures: {
@@ -3000,6 +6763,16 @@ export function transferGeneral(
   }
   if (gen.cityId === targetCityId) {
     return { state, ok: false, error: `「${gen.name}」已在「${destCity.name}」。` };
+  }
+  // 調任本身是移動：有工作在身的武將（太守／軍師／帶隊）不可調任他城，
+  // 須先解除其職務（太守卸任、軍師卸任、或解散／調離其帶隊部隊）。
+  if (isGeneralBusy(state, gen.id)) {
+    const duty = getGeneralDuty(state, gen.id);
+    return {
+      state,
+      ok: false,
+      error: `「${gen.name}」已有職務在身（${GENERAL_DUTY_LABELS[duty]}），無法調任他城；請先解除其職務。`,
+    };
   }
 
   const newCities = { ...state.cities };
@@ -3069,6 +6842,15 @@ export function appointGovernor(
   if (gen.cityId !== cityId) {
     return { state, ok: false, error: `請先將「${gen.name}」調任至「${city.name}」。` };
   }
+  // 有工作在身的武將不可再出任太守；已是本城太守者再次任命視為維持原任，不拒絕
+  if (city.governorGeneralId !== generalId && isGeneralBusy(state, generalId)) {
+    const duty = getGeneralDuty(state, generalId);
+    return {
+      state,
+      ok: false,
+      error: `「${gen.name}」已有職務在身（${GENERAL_DUTY_LABELS[duty]}），無法再出任太守；請先解除其原有職務。`,
+    };
+  }
 
   const newCities = { ...state.cities };
   for (const c of Object.values(newCities)) {
@@ -3114,6 +6896,15 @@ export function appointAdvisor(state: GameState, generalId: string | null): Acti
   const gen = state.generals[generalId];
   if (!gen || gen.status !== 'active' || gen.factionId !== faction.id) {
     return { state, ok: false, error: '僅能任命我方現役武將為軍師。' };
+  }
+  // 有工作在身的武將不可再任軍師；已是軍師者再次任命視為維持原任，不拒絕
+  if (faction.advisorGeneralId !== generalId && isGeneralBusy(state, generalId)) {
+    const duty = getGeneralDuty(state, generalId);
+    return {
+      state,
+      ok: false,
+      error: `「${gen.name}」已有職務在身（${GENERAL_DUTY_LABELS[duty]}），無法再擔任軍師；請先解除其原有職務。`,
+    };
   }
 
   return {
@@ -3173,6 +6964,9 @@ export function dismissGeneral(state: GameState, generalId: string): ActionResul
           factionId: null,
           role: 'wandering',
           treasureIds: [],
+          // Phase 3C 使用者追加決定：一門辭官下野即失去豁免身分，忠誠降為 70；
+          // 一般武將忠誠不變（君主不可下野，已在上方擋下）。
+          loyalty: gen.role === 'royal' ? DEMOTED_LOYALTY : gen.loyalty,
         },
       },
       logs: appendLog(
@@ -3468,6 +7262,7 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
         name: `[密]${city.name}${spec.label}`,
         type: action.unitType,
         factionId: faction.id,
+        homeCityId: city.id,
         col: spawn.col,
         row: spawn.row,
         ap: spec.maxAp,

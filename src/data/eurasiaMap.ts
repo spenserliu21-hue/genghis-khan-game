@@ -11,6 +11,7 @@ import type {
   Treasure,
   Unit,
 } from '../types/game';
+import { isLoyaltyExempt } from '../types/game';
 import { getNeighbors, hexDistance, hexKey, parseHexKey } from '../utils/hex';
 import { RULER_PORTRAITS } from './assets';
 import { CULTURES } from './cultures';
@@ -120,6 +121,8 @@ export interface FactionSeed {
   gold: number;
   food: number;
   description: string;
+  /** 開局優勢（顯示於標題畫面勢力卡；僅新勢力標註，舊勢力優勢寫於規格書） */
+  advantage?: string;
 }
 
 export const FACTION_SEEDS: FactionSeed[] = [
@@ -139,7 +142,7 @@ export const FACTION_SEEDS: FactionSeed[] = [
     id: 'jin',
     name: '大金帝國',
     rulerName: '完顏璟',
-    culture: 'chinese',
+    culture: 'north_chinese',
     regionTag: 'chinese',
     color: '#8f4785',
     accentColor: '#e4b7de',
@@ -151,7 +154,7 @@ export const FACTION_SEEDS: FactionSeed[] = [
     id: 'song',
     name: '南宋',
     rulerName: '趙擴',
-    culture: 'chinese',
+    culture: 'south_chinese',
     regionTag: 'chinese',
     color: '#b83b2e',
     accentColor: '#f5b3aa',
@@ -163,19 +166,19 @@ export const FACTION_SEEDS: FactionSeed[] = [
     id: 'xia',
     name: '西夏',
     rulerName: '李安全',
-    culture: 'chinese',
+    culture: 'north_chinese',
     regionTag: 'chinese',
     color: '#5f7e43',
     accentColor: '#c4dea8',
-    gold: 900,
-    food: 1050,
+    gold: 1000,
+    food: 1150,
     description: '扼守河西走廊與絲路咽喉，東西商旅必經之地，戰略地位極為關鍵。',
   },
   {
     id: 'kamakura',
     name: '鎌倉幕府',
     rulerName: '源實朝',
-    culture: 'chinese',
+    culture: 'japanese',
     regionTag: 'japanese',
     color: '#c74b68',
     accentColor: '#f7b6c6',
@@ -187,19 +190,19 @@ export const FACTION_SEEDS: FactionSeed[] = [
     id: 'goryeo',
     name: '高麗王朝',
     rulerName: '高麗高宗',
-    culture: 'chinese',
+    culture: 'korean',
     regionTag: 'korean',
     color: '#2d8c9e',
     accentColor: '#a6e5f0',
-    gold: 950,
-    food: 1150,
+    gold: 1000,
+    food: 1200,
     description: '扼守東北亞海陸要衝的半島王國，以高麗青瓷與百年野山蔘聞名於世。',
   },
   {
     id: 'delhi',
     name: '德里蘇丹國',
     rulerName: '庫特布·丁·艾巴克',
-    culture: 'islamic',
+    culture: 'indian',
     regionTag: 'indian',
     color: '#d97324',
     accentColor: '#ffd29e',
@@ -223,7 +226,7 @@ export const FACTION_SEEDS: FactionSeed[] = [
     id: 'europe',
     name: '西歐聯邦',
     rulerName: '腓力二世',
-    culture: 'european',
+    culture: 'west_european',
     regionTag: 'west_europe',
     color: '#345e8e',
     accentColor: '#a8ccf5',
@@ -235,13 +238,55 @@ export const FACTION_SEEDS: FactionSeed[] = [
     id: 'east_europe',
     name: '東歐勢力',
     rulerName: '姆斯季斯拉夫',
-    culture: 'european',
+    culture: 'east_european',
     regionTag: 'east_europe',
     color: '#596db5',
     accentColor: '#c3cef7',
     gold: 1150,
     food: 1300,
     description: '橫跨基輔羅斯與君士坦丁堡的東歐強權，坐擁千年紫都城牆與北方寒地雄師。',
+  },
+  {
+    id: 'southeast',
+    name: '東南亞聯盟',
+    rulerName: '李朝高宗',
+    culture: 'southeast',
+    regionTag: 'southeast_asia',
+    color: '#8fae3e',
+    accentColor: '#dcefae',
+    gold: 1000,
+    food: 1250,
+    description:
+      '紅河三角洲與湄公河流域諸國的聯盟：大越李朝坐鎮昇龍，吳哥高棉扼守中南半島，象兵與水軍縱橫江河叢林。',
+    advantage: '水戰／叢林：水域與森林地形作戰與行軍優勢，吳哥城防堅固。',
+  },
+  {
+    id: 'frontier',
+    name: '邊疆聯盟',
+    rulerName: '塔瑪爾女王',
+    culture: 'east_european',
+    regionTag: 'frontier',
+    color: '#7a5ea8',
+    accentColor: '#d5c8f0',
+    gold: 1000,
+    food: 1200,
+    description:
+      '從伏爾加草原到高加索山地的邊疆諸邦聯盟：欽察汗國控扼草原商路，喬治亞女王坐鎮提比里斯，山地重騎與草原奔襲並立。',
+    advantage: '草原騎兵／山地：草原奔襲與山地防禦優勢，薩萊牧畜豐饒。',
+  },
+  {
+    id: 'north_europe',
+    name: '北歐聯盟',
+    rulerName: '亨利三世',
+    culture: 'north_european',
+    regionTag: 'north_europe',
+    color: '#5b7fa6',
+    accentColor: '#c3d5e8',
+    gold: 950,
+    food: 1100,
+    description:
+      '北海與波羅的海沿岸諸國的聯盟：英格蘭國王亨利三世坐鎮倫敦，丹麥、挪威、瑞典諸王共治北方，長船艦隊與重裝步兵縱橫北海。',
+    advantage: '航海／重步兵：沿海與水域作戰優勢，長船艦隊航速提升，重裝步兵善戰。',
   },
 ];
 
@@ -301,7 +346,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 193,
     row: 45,
     factionId: 'jin',
-    culture: 'chinese',
+    culture: 'north_chinese',
     scale: 4,
     population: 35000,
     agriculture: 70,
@@ -316,7 +361,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 184,
     row: 49,
     factionId: 'jin',
-    culture: 'chinese',
+    culture: 'north_chinese',
     scale: 3,
     population: 24000,
     agriculture: 64,
@@ -331,7 +376,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 187,
     row: 54,
     factionId: 'jin',
-    culture: 'chinese',
+    culture: 'north_chinese',
     scale: 4,
     population: 37000,
     agriculture: 78,
@@ -348,7 +393,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 176,
     row: 61,
     factionId: 'song',
-    culture: 'chinese',
+    culture: 'south_chinese',
     scale: 3,
     population: 29500,
     agriculture: 80,
@@ -363,7 +408,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 186,
     row: 60,
     factionId: 'song',
-    culture: 'chinese',
+    culture: 'south_chinese',
     scale: 3,
     population: 26500,
     agriculture: 72,
@@ -378,7 +423,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 192,
     row: 62,
     factionId: 'song',
-    culture: 'chinese',
+    culture: 'south_chinese',
     scale: 5,
     population: 49000,
     agriculture: 85,
@@ -395,7 +440,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 171,
     row: 47,
     factionId: 'xia',
-    culture: 'chinese',
+    culture: 'north_chinese',
     scale: 3,
     population: 19500,
     agriculture: 55,
@@ -410,7 +455,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 152,
     row: 48,
     factionId: 'xia',
-    culture: 'chinese',
+    culture: 'north_chinese',
     scale: 2,
     population: 14000,
     agriculture: 38,
@@ -472,7 +517,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 69,
     row: 71,
     factionId: 'khwarazm',
-    culture: 'islamic',
+    culture: 'egyptian',
     scale: 3,
     population: 31000,
     agriculture: 68,
@@ -489,7 +534,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 28,
     row: 45,
     factionId: 'europe',
-    culture: 'european',
+    culture: 'west_european',
     scale: 4,
     population: 33000,
     agriculture: 72,
@@ -504,7 +549,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 42,
     row: 48,
     factionId: 'europe',
-    culture: 'european',
+    culture: 'west_european',
     scale: 3,
     population: 25500,
     agriculture: 52,
@@ -519,7 +564,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 45,
     row: 53,
     factionId: 'europe',
-    culture: 'european',
+    culture: 'west_european',
     scale: 3,
     population: 24000,
     agriculture: 60,
@@ -535,7 +580,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 65,
     row: 54,
     factionId: 'east_europe',
-    culture: 'european',
+    culture: 'byzantine',
     scale: 4,
     population: 36000,
     agriculture: 60,
@@ -550,7 +595,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 68,
     row: 39,
     factionId: 'east_europe',
-    culture: 'european',
+    culture: 'east_european',
     scale: 3,
     population: 22000,
     agriculture: 64,
@@ -560,6 +605,73 @@ export const CITY_SEEDS: CitySeed[] = [
     specialtyId: 'amber_honey',
   },
 
+  // North Europe Alliance (London, Copenhagen, Stockholm, Bergen)
+  // Coordinates verified against the baked terrain: London (14,40) and
+  // Copenhagen (30,30) as first drafted were ocean, so both moved to the
+  // nearest land hex (14,39) plains and (35,28) plains; Stockholm (38,24)
+  // hills and Bergen (22,30) hills were land as drafted. Gyeongju (207,61)
+  // was ocean, moved to (204,62) plains; Pyongyang (200,55) forest as drafted.
+  {
+    id: 'london',
+    name: '倫敦',
+    col: 14,
+    row: 39,
+    factionId: 'north_europe',
+    culture: 'north_european',
+    scale: 4,
+    population: 34000,
+    agriculture: 68,
+    pastoral: 46,
+    commerce: 80,
+    defense: 76,
+    specialtyId: 'wine_wool',
+  },
+  {
+    id: 'copenhagen',
+    name: '哥本哈根',
+    col: 35,
+    row: 28,
+    factionId: 'north_europe',
+    culture: 'north_european',
+    scale: 3,
+    population: 24000,
+    agriculture: 62,
+    pastoral: 44,
+    commerce: 76,
+    defense: 72,
+    specialtyId: 'amber_honey',
+  },
+  {
+    id: 'stockholm',
+    name: '斯德哥爾摩',
+    col: 38,
+    row: 24,
+    factionId: 'north_europe',
+    culture: 'north_european',
+    scale: 3,
+    population: 22000,
+    agriculture: 58,
+    pastoral: 52,
+    commerce: 70,
+    defense: 74,
+    specialtyId: 'furs_dairy',
+  },
+  {
+    id: 'bergen',
+    name: '卑爾根',
+    col: 22,
+    row: 30,
+    factionId: 'north_europe',
+    culture: 'north_european',
+    scale: 3,
+    population: 21000,
+    agriculture: 56,
+    pastoral: 50,
+    commerce: 78,
+    defense: 70,
+    specialtyId: 'furs_dairy',
+  },
+
   // Kamakura Shogunate (Japan)
   {
     id: 'kamakura',
@@ -567,7 +679,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 221,
     row: 61,
     factionId: 'kamakura',
-    culture: 'chinese',
+    culture: 'japanese',
     scale: 3,
     population: 24000,
     agriculture: 62,
@@ -582,7 +694,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 215,
     row: 62,
     factionId: 'kamakura',
-    culture: 'chinese',
+    culture: 'japanese',
     scale: 4,
     population: 33000,
     agriculture: 68,
@@ -599,13 +711,43 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 204,
     row: 58,
     factionId: 'goryeo',
-    culture: 'chinese',
+    culture: 'korean',
     scale: 3,
     population: 25000,
     agriculture: 70,
     pastoral: 38,
     commerce: 72,
     defense: 74,
+    specialtyId: 'korean_ginseng',
+  },
+  {
+    id: 'pyongyang',
+    name: '平壤',
+    col: 200,
+    row: 55,
+    factionId: 'goryeo',
+    culture: 'korean',
+    scale: 3,
+    population: 23000,
+    agriculture: 68,
+    pastoral: 36,
+    commerce: 66,
+    defense: 76,
+    specialtyId: 'korean_ginseng',
+  },
+  {
+    id: 'gyeongju',
+    name: '慶州',
+    col: 204,
+    row: 62,
+    factionId: 'goryeo',
+    culture: 'korean',
+    scale: 3,
+    population: 20000,
+    agriculture: 66,
+    pastoral: 34,
+    commerce: 64,
+    defense: 72,
     specialtyId: 'korean_ginseng',
   },
 
@@ -616,7 +758,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 138,
     row: 71,
     factionId: 'delhi',
-    culture: 'islamic',
+    culture: 'indian',
     scale: 4,
     population: 36000,
     agriculture: 76,
@@ -631,7 +773,7 @@ export const CITY_SEEDS: CitySeed[] = [
     col: 129,
     row: 69,
     factionId: 'delhi',
-    culture: 'islamic',
+    culture: 'indian',
     scale: 3,
     population: 26000,
     agriculture: 68,
@@ -639,6 +781,70 @@ export const CITY_SEEDS: CitySeed[] = [
     commerce: 74,
     defense: 70,
     specialtyId: 'indian_spices_gems',
+  },
+
+  // Southeast Asia Alliance (Thang Long & Angkor)
+  {
+    id: 'thanglong',
+    name: '昇龍',
+    col: 180,
+    row: 77,
+    factionId: 'southeast',
+    culture: 'southeast',
+    scale: 3,
+    population: 26000,
+    agriculture: 78,
+    pastoral: 30,
+    commerce: 72,
+    defense: 70,
+    specialtyId: 'grain_herbs',
+  },
+  {
+    id: 'angkor',
+    name: '吳哥',
+    col: 172,
+    row: 80,
+    factionId: 'southeast',
+    culture: 'southeast',
+    scale: 4,
+    population: 34000,
+    agriculture: 70,
+    pastoral: 28,
+    commerce: 68,
+    defense: 80,
+    specialtyId: 'southeast_ivory',
+  },
+
+  // Frontier Alliance (Sarai & Tbilisi)
+  {
+    id: 'sarai',
+    name: '薩萊',
+    col: 94,
+    row: 40,
+    factionId: 'frontier',
+    culture: 'mongol',
+    scale: 3,
+    population: 22000,
+    agriculture: 45,
+    pastoral: 82,
+    commerce: 70,
+    defense: 66,
+    specialtyId: 'siberian_sable',
+  },
+  {
+    id: 'tbilisi',
+    name: '提比里斯',
+    col: 90,
+    row: 52,
+    factionId: 'frontier',
+    culture: 'east_european',
+    scale: 3,
+    population: 23000,
+    agriculture: 62,
+    pastoral: 48,
+    commerce: 72,
+    defense: 78,
+    specialtyId: 'wine_wool',
   },
 ];
 
@@ -657,6 +863,13 @@ const STARTER_ROAD_LINKS: Array<[string, string]> = [
   ['kiev', 'constantinople'],
   ['kamakura', 'kyoto'],
   ['lahore', 'delhi'],
+  ['thanglong', 'angkor'],
+  ['sarai', 'tbilisi'],
+  // London–Copenhagen has no overland route (English Channel / North Sea
+  // separate Britain from the mainland, and Bergen sits on a detached
+  // Norwegian coastal landmass), so only the land-reachable pair is linked:
+  // Copenhagen–Stockholm. London and Bergen are reached by sea (warship).
+  ['copenhagen', 'stockholm'],
 ];
 
 function connectStarterRoad(
@@ -868,6 +1081,8 @@ export function buildEurasiaWorld(playerFactionId: string): {
       ...seed,
       rulerPortraitUrl: RULER_PORTRAITS[seed.id],
       isPlayer: seed.id === playerFactionId,
+      // Phase 3C-3：聲望開局預設 50。
+      prestige: 50,
     };
   }
 
@@ -909,6 +1124,7 @@ export function buildEurasiaWorld(playerFactionId: string): {
       specialty: specDef.name,
       cultureLevels: { ...cultureInfo.baseCultureLevels },
       investedThisTurn: false,
+      searchedThisTurn: false,
     };
 
     // Ensure at least 2 passable neighbors around coastal/mountain-edge cities
@@ -1057,6 +1273,9 @@ export function buildEurasiaWorld(playerFactionId: string): {
       aptitudes: { ...g.aptitudes },
       traits: [...g.traits],
       treasureIds: [...g.treasureIds],
+      // Phase 3C 使用者追加決定：君主／一門忠誠固定 100（名冊表列數值為
+      // 建檔參考值，開局即以 100 計；武將數值檔本身不動）。
+      loyalty: isLoyaltyExempt(g) ? 100 : g.loyalty,
     };
   }
 
@@ -1071,7 +1290,18 @@ export function buildEurasiaWorld(playerFactionId: string): {
     }
   }
 
-  // Create starting Work Corps & Scout unit at each faction's capital (first city)
+  // Create one starting Work Corps at each faction's capital (first city).
+  // No combat units at start (Phase 3B-21): every unit on the map must have
+  // a leading general, so the opening is workers only, each led.
+  // Each starting worker is led by a retainer stationed in the capital
+  // (highest politics, non-ruler, active). If the capital truly has no one
+  // assignable (Frontier League: no general is stationed at Sarai), fall
+  // back to the nearest active non-ruler general of the faction (hex distance
+  // to the capital; ties broken by politics, then leadership, then combat,
+  // then id) and move that general to the capital as the work corps leader
+  // — e.g. Frontier takes 聖薩瓦 from Kyiv to Sarai (nearest, politics 90).
+  // If no general can be assigned at all, no opening unit is spawned —
+  // never an unled one. The leader counts as busy (see isGeneralBusy).
   const units: Record<string, Unit> = {};
   let unitCounter = 1;
   for (const faction of Object.values(factions)) {
@@ -1079,38 +1309,62 @@ export function buildEurasiaWorld(playerFactionId: string): {
     const capital = factionCities[0];
     if (!capital) continue;
 
+    let workerLeader = Object.values(generals)
+      .filter(
+        (g) =>
+          g.status === 'active' &&
+          g.factionId === faction.id &&
+          g.cityId === capital.id &&
+          !g.isRuler
+      )
+      .sort((a, b) => b.politics - a.politics)[0];
+
+    if (!workerLeader) {
+      const fallback = Object.values(generals)
+        .filter((g) => g.status === 'active' && g.factionId === faction.id && !g.isRuler)
+        .map((g) => {
+          const home = cities[g.cityId];
+          return {
+            general: g,
+            distance: home
+              ? hexDistance(
+                  { col: capital.col, row: capital.row },
+                  { col: home.col, row: home.row }
+                )
+              : Infinity,
+          };
+        })
+        .sort((a, b) =>
+          a.distance !== b.distance
+            ? a.distance - b.distance
+            : a.general.politics !== b.general.politics
+              ? b.general.politics - a.general.politics
+              : a.general.leadership !== b.general.leadership
+                ? b.general.leadership - a.general.leadership
+                : a.general.combat !== b.general.combat
+                  ? b.general.combat - a.general.combat
+                  : a.general.id.localeCompare(b.general.id)
+        )[0]?.general;
+      if (fallback) {
+        generals[fallback.id] = { ...fallback, cityId: capital.id };
+        workerLeader = generals[fallback.id];
+      }
+    }
+    if (!workerLeader) continue;
+
     const workerId = `unit_${unitCounter++}`;
     units[workerId] = {
       id: workerId,
       name: `${faction.name.slice(0, 2)}第一工作隊`,
       type: 'worker',
       factionId: faction.id,
+      generalId: workerLeader.id,
+      homeCityId: capital.id,
       col: capital.col,
       row: capital.row,
       ap: 6,
       maxAp: 6,
       strength: 30,
-    };
-
-    const secondCity = factionCities[1];
-    const scoutTarget = secondCity
-      ? { col: secondCity.col, row: secondCity.row }
-      : getNeighbors(capital.col, capital.row, MAP_COLS, MAP_ROWS).find((n) => {
-          const nt = tiles[hexKey(n.col, n.row)];
-          return nt && nt.terrain !== 'ocean' && nt.terrain !== 'mountain';
-        }) ?? { col: capital.col, row: capital.row };
-
-    const scoutId = `unit_${unitCounter++}`;
-    units[scoutId] = {
-      id: scoutId,
-      name: `${faction.name.slice(0, 2)}巡邏騎兵`,
-      type: 'scout',
-      factionId: faction.id,
-      col: scoutTarget.col,
-      row: scoutTarget.row,
-      ap: 9,
-      maxAp: 9,
-      strength: 100,
     };
   }
 
@@ -1126,10 +1380,10 @@ export const CUSTOM_START_SPOTS: Array<{
   culture: CultureId;
   description: string;
 }> = [
-  { id: 'hanoi', name: '昇龍（河內）', col: 180, row: 77, regionTag: 'southeast_asia', culture: 'chinese', description: '紅河三角洲要衝，連接中華南疆與東南亞。' },
-  { id: 'vienna', name: '維也納', col: 48, row: 43, regionTag: 'west_europe', culture: 'european', description: '多瑙河中歐樞紐，東西歐貿易交匯之地。' },
+  { id: 'hanoi', name: '昇龍（河內）', col: 180, row: 77, regionTag: 'southeast_asia', culture: 'southeast', description: '紅河三角洲要衝，連接中華南疆與東南亞。' },
+  { id: 'vienna', name: '維也納', col: 48, row: 43, regionTag: 'west_europe', culture: 'west_european', description: '多瑙河中歐樞紐，東西歐貿易交匯之地。' },
   { id: 'bishbalik', name: '別失八里', col: 139, row: 44, regionTag: 'mongol', culture: 'mongol', description: '天山北麓絲路名城，可西窺中亞東連河西。' },
   { id: 'damascus', name: '大馬士革', col: 78, row: 63, regionTag: 'islamic', culture: 'islamic', description: '黎凡特古城，連通兩河、尼羅河與地中海。' },
-  { id: 'toledo', name: '托萊多', col: 19, row: 55, regionTag: 'west_europe', culture: 'european', description: '伊比利半島名城，盛產銀礦、橄欖與精良鋼刃。' },
-  { id: 'sapporo', name: '蝦夷（札幌）', col: 223, row: 52, regionTag: 'japanese', culture: 'chinese', description: '北方海島據點，遠離戰火適合穩步興起。' },
+  { id: 'toledo', name: '托萊多', col: 19, row: 55, regionTag: 'west_europe', culture: 'west_european', description: '伊比利半島名城，盛產銀礦、橄欖與精良鋼刃。' },
+  { id: 'sapporo', name: '蝦夷（札幌）', col: 223, row: 52, regionTag: 'japanese', culture: 'japanese', description: '北方海島據點，遠離戰火適合穩步興起。' },
 ];

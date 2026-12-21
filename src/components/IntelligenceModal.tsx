@@ -20,10 +20,12 @@ import {
   getEffectiveGeneralStats,
   getFactionAvailableTreasures,
   getFactionCultureLevels,
+  getRelation,
   REWARD_GOLD_COST,
   WANDERING_RECRUIT_COST,
 } from '../engine/gameEngine';
 import type { GameState } from '../types/game';
+import { isLoyaltyExempt, RELATION_STATUS_LABELS } from '../types/game';
 
 interface IntelligenceModalProps {
   state: GameState;
@@ -75,7 +77,9 @@ type FactionSortKey =
   | 'food'
   | 'goldIncome'
   | 'foodIncome'
-  | 'avgCulture';
+  | 'avgCulture'
+  | 'prestige'
+  | 'relation';
 
 type UnitSortKey = 'name' | 'faction' | 'type' | 'strength' | 'attack' | 'defense' | 'ap';
 type TreasureSortKey = 'grade' | 'name' | 'category' | 'loyaltyBonus';
@@ -291,7 +295,12 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
       const avgCulture = Math.round(
         CULTURE_AXIS_ORDER.reduce((s, ax) => s + (cLevels[ax] ?? 0), 0) / CULTURE_AXIS_ORDER.length
       );
-      return { f, cityCount: fCities.length, population, generals, units, caravans, goldIncome, foodIncome, avgCulture };
+      // Phase 3C-1：與玩家的關係值／狀態（玩家本國記 null）。
+      const relation =
+        f.id === state.playerFactionId
+          ? null
+          : getRelation(state, state.playerFactionId, f.id);
+      return { f, cityCount: fCities.length, population, generals, units, caravans, goldIncome, foodIncome, avgCulture, relation };
     });
 
     const mult = factionSortDir === 'asc' ? 1 : -1;
@@ -299,6 +308,8 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
       switch (factionSortKey) {
         case 'name':
           return a.f.name.localeCompare(b.f.name, 'zh-Hant') * mult;
+        case 'relation':
+          return ((a.relation?.value ?? 0) - (b.relation?.value ?? 0)) * mult;
         case 'cities':
           return (a.cityCount - b.cityCount) * mult;
         case 'population':
@@ -319,6 +330,8 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
           return (a.foodIncome - b.foodIncome) * mult;
         case 'avgCulture':
           return (a.avgCulture - b.avgCulture) * mult;
+        case 'prestige':
+          return ((a.f.prestige ?? 50) - (b.f.prestige ?? 50)) * mult;
       }
     });
     return rows;
@@ -558,7 +571,7 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                     const isGov = Boolean(city && city.governorGeneralId === g.id);
                     const isAdv = advisorId === g.id;
                     const pickedTr = pickedTreasureByGen[g.id] ?? vaultTreasures[0]?.id ?? '';
-                    const lowLoyalty = g.loyalty < 80;
+                    const lowLoyalty = !isLoyaltyExempt(g) && g.loyalty < 80;
                     return (
                       <tr key={g.id}>
                         <td className="sticky-col">
@@ -600,20 +613,24 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                         <td className="num">{eff.politics}{eff.bonus.politics > 0 ? <em className="stat-up">+{eff.bonus.politics}</em> : null}</td>
                         <td className="num" style={{ color: '#f7db8e', fontWeight: 700 }}>{total}</td>
                         <td className="num" style={{ color: lowLoyalty ? '#f59c8f' : '#9be8bd', fontWeight: 700 }}>
-                          {g.loyalty}
+                          {/* Phase 3C 使用者追加決定：君主／一門不顯示忠誠數字。 */}
+                          {isLoyaltyExempt(g) ? '—' : g.loyalty}
                         </td>
                         <td className="intel-muted">{g.traits.join('・') || '-'}</td>
                         <td>
                           <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                             {isMineActive && (
                               <>
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-xs"
-                                  onClick={() => onRewardGold(g.id)}
-                                >
-                                  賞金{REWARD_GOLD_COST}
-                                </button>
+                                {/* Phase 3C 使用者追加決定：君主／一門忠誠固定 100，賞金按鈕隱藏。 */}
+                                {!isLoyaltyExempt(g) && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-xs"
+                                    onClick={() => onRewardGold(g.id)}
+                                  >
+                                    賞金{REWARD_GOLD_COST}
+                                  </button>
+                                )}
                                 {vaultTreasures.length > 0 && (
                                   <>
                                     <select
@@ -778,6 +795,12 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                     <th className={`num th-sortable ${factionSortKey === 'avgCulture' ? 'is-sorted' : ''}`} onClick={() => toggleSort(factionSortKey, factionSortDir, 'avgCulture', setFactionSortKey, setFactionSortDir)}>
                       均文化 {renderSortIcon(factionSortKey === 'avgCulture', factionSortDir)}
                     </th>
+                    <th className={`num th-sortable ${factionSortKey === 'prestige' ? 'is-sorted' : ''}`} onClick={() => toggleSort(factionSortKey, factionSortDir, 'prestige', setFactionSortKey, setFactionSortDir)}>
+                      聲望 {renderSortIcon(factionSortKey === 'prestige', factionSortDir)}
+                    </th>
+                    <th className={`num th-sortable ${factionSortKey === 'relation' ? 'is-sorted' : ''}`} onClick={() => toggleSort(factionSortKey, factionSortDir, 'relation', setFactionSortKey, setFactionSortDir)}>
+                      關係（對我） {renderSortIcon(factionSortKey === 'relation', factionSortDir)}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -800,6 +823,28 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                       <td className="num" style={{ color: '#f3cb6c' }}>+{r.goldIncome}</td>
                       <td className="num" style={{ color: '#9cd177' }}>+{r.foodIncome}</td>
                       <td className="num" style={{ color: '#a8d5ff' }}>{r.avgCulture}</td>
+                      <td className="num" style={{ color: '#e5c97a' }}>{r.f.prestige ?? 50}</td>
+                      <td className="num">
+                        {r.relation === null ? (
+                          <span style={{ color: '#bba98b' }}>本國</span>
+                        ) : (
+                          <span
+                            style={{
+                              color:
+                                r.relation.value >= 40
+                                  ? '#9cd177'
+                                  : r.relation.value > 0
+                                    ? '#e5c97a'
+                                    : r.relation.value === 0
+                                      ? '#bba98b'
+                                      : '#f5a599',
+                            }}
+                          >
+                            {r.relation.value > 0 ? `+${r.relation.value}` : r.relation.value}·
+                            {RELATION_STATUS_LABELS[r.relation.status]}
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

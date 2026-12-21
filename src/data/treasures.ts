@@ -19,8 +19,10 @@ export const TRAITS: Record<string, TraitDef> = {
   寒戰: { name: '寒戰', category: '軍事作戰', description: '冬季作戰與北方苔原免除士氣與移動懲罰' },
   象兵踐踏: { name: '象兵踐踏', category: '軍事作戰', description: '印度重裝戰象攻防 +20%，踐踏騎兵與城門造成範圍混亂' },
   武士道: { name: '武士道', category: '軍事作戰', description: '鎌倉武士／精銳步兵攻防 +15%，兵力低時不潰散且單挑勝率提升' },
-  無雙: { name: '無雙', category: '軍事作戰', description: '兵力低於 40% 或單挑時武勇 +10、攻擊力 +25%' },
+  無雙: { name: '無雙', category: '軍事作戰', description: '單挑時武勇 +10、攻擊力 +25%' },
+  背水: { name: '背水', category: '軍事作戰', description: '兵力低於 40% 時武勇 +10、攻擊力 +25%，絕境反擊' },
   忠魂: { name: '忠魂', category: '軍事作戰', description: '永不因低士氣叛變或潰逃' },
+  死守: { name: '死守', category: '軍事作戰', description: '守城戰中低士氣亦不潰散，守城防禦 +15%' },
   名相: { name: '名相', category: '內政建設', description: '都市內政投資效果 +25%、建築費用 -15%' },
   善賈: { name: '善賈', category: '內政建設', description: '所在都市商路與派遣商隊利潤 +20%～25%' },
   築城: { name: '築城', category: '內政建設', description: '石造要塞與城防強化費用 -30%，城牆自動修復' },
@@ -67,3 +69,7 @@ export const TREASURE_SEEDS: Treasure[] = [
   { id: 'TR-27', name: '薩拉丁聖刃', category: '神兵', grade: 'S', statBonus: { leadership: 7, combat: 9 }, effectSummary: '對抗十字軍／歐洲騎士傷害 +15%', loyaltyBonus: 24, ownerGeneralId: null, cityId: 'cairo' },
   { id: 'TR-28', name: '童子切安綱名刀', category: '神兵', grade: 'S', statBonus: { combat: 10, leadership: 4 }, effectSummary: '鎌倉武士／步兵暴擊率 +20%', loyaltyBonus: 22, ownerGeneralId: null, cityId: 'kamakura' },
 ];
+
+// Phase 3C-3（EV-16 A 事件獎勵追加）：原 28 件不動；「騎士聖徽」不在
+// 本表內，事件觸發時以 TR-29 新建一筆寶物紀錄（見 historicalEvents.ts
+// EV-16 A 的 newTreasure），SPEC §3.2 寶物表備註亦同此說明。

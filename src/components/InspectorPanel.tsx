@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpCircle,
   Compass,
@@ -8,13 +8,14 @@ import {
   Route,
   Shield,
   Sparkles,
+  Swords,
   Trash2,
   Truck,
   Users,
   Waves,
   X,
 } from 'lucide-react';
-import { CITY_BANNERS, RULER_PORTRAITS } from '../data/assets';
+import { CITY_BANNERS, CULTURE_BANNER_FALLBACK, RULER_PORTRAITS } from '../data/assets';
 import {
   BUILD_ACTIONS,
   CULTURAL_UNIT_ORDER,
@@ -33,18 +34,35 @@ import {
 } from '../data/trade';
 import {
   calculateCityPreview,
+  canDemolishImprovement,
   canPerformBuildAction,
   canRecruitUnit,
   estimateCaravanTrade,
+  findIdleGeneralsAtCity,
   getCityAvailableCargos,
   getCityUpgradeRequirement,
+  getEffectiveGeneralStats,
+  getGeneralDuty,
+  GENERAL_DUTY_LABELS,
+  getRecruitStrengthBreakdown,
+  getUnitExpeditionFoodInfo,
+  isGeneralBusy,
   getFactionAvailableTreasures,
+  getSearchableGenerals,
+  getSearchChanceBreakdown,
   RELIEF_FOOD_COST,
   RELIEF_GOLD_COST,
   REWARD_GOLD_COST,
+  SEARCH_GENERAL_COST,
   WANDERING_RECRUIT_COST,
   type RoadPlanPreview,
+  type SearchGeneralsResult,
 } from '../engine/gameEngine';
+import { isLoyaltyExempt } from '../types/game';
+import {
+  findBattleOpponents,
+  getBattleKindForTarget,
+} from '../engine/tacticalBattleSession';
 import type {
   BuildActionType,
   GameState,
@@ -64,8 +82,14 @@ interface InspectorPanelProps {
   onSelectUnit: (unitId: string | null) => void;
   onFocusHex: (col: number, row: number) => void;
   onBuildAction: (unitId: string, action: BuildActionType, customCityName?: string) => void;
-  onRecruitUnit: (cityId: string, unitType: UnitType) => void;
-  onInvestCity: (cityId: string, focus: InvestFocus) => void;
+  onRecruitUnit: (cityId: string, unitType: UnitType, executorGeneralId?: string) => void;
+  onInvestCity: (cityId: string, focus: InvestFocus, executorGeneralId: string) => void;
+  onDisbandUnit?: (unitId: string) => void;
+  /** 更換帶隊武將（有將戰鬥部隊新舊交接，Phase 3B-21；不可單獨卸任） */
+  onReplaceUnitLeader?: (unitId: string, generalId: string) => void;
+  /** 開啟戰術戰場（對鄰接敵軍開戰，Phase 3B-18） */
+  onOpenBattle?: (unitId: string, targetUnitId: string) => void;
+  onDemolishImprovement?: (unitId: string) => void;
   onSetTaxRate: (cityId: string, taxRate: TaxRate) => void;
   onUpgradeCity: (cityId: string) => void;
   onDispatchCaravan: (
@@ -75,6 +99,12 @@ interface InspectorPanelProps {
   ) => void;
   onCancelCaravan: (caravanId: string) => void;
   onRecruitWandering?: (generalId: string) => void;
+  onSearchGenerals?: (
+    cityId: string,
+    executorGeneralId: string
+  ) => SearchGeneralsResult | void;
+  /** 開啟武將名鑑並切到在野分頁（找到人後「前往登庸」用；可帶入武將名預填搜尋） */
+  onOpenRosterWandering?: (generalName?: string) => void;
   onOpenTalentDiscovery?: (cityId: string) => void;
   onRewardGold?: (generalId: string) => void;
   onBestowTreasure?: (generalId: string, treasureId: string) => void;
@@ -85,13 +115,11 @@ interface InspectorPanelProps {
   roadPlanDraft?: {
     unitId: string;
     waypoints: Array<{ col: number; row: number }>;
-    generalId: string;
   } | null;
   roadPlanPreview?: RoadPlanPreview | null;
   onStartRoadPlan?: (unitId: string) => void;
   onUndoRoadWaypoint?: () => void;
   onResetRoadWaypoints?: () => void;
-  onChangeRoadPlanGeneral?: (generalId: string) => void;
   onConfirmRoadPlan?: () => void;
   onCancelRoadPlanDraft?: () => void;
   onAbortActiveRoadPlan?: (unitId: string) => void;
@@ -123,13 +151,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSelectUnit,
   onFocusHex,
   onBuildAction,
+  onDemolishImprovement,
   onRecruitUnit,
   onInvestCity,
+  onDisbandUnit,
+  onReplaceUnitLeader,
+  onOpenBattle,
   onSetTaxRate,
   onUpgradeCity,
   onDispatchCaravan,
   onCancelCaravan,
   onRecruitWandering,
+  onSearchGenerals,
+  onOpenRosterWandering,
   onOpenTalentDiscovery,
   onRewardGold,
   onBestowTreasure,
@@ -142,7 +176,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onStartRoadPlan,
   onUndoRoadWaypoint,
   onResetRoadWaypoints,
-  onChangeRoadPlanGeneral,
   onConfirmRoadPlan,
   onCancelRoadPlanDraft,
   onAbortActiveRoadPlan,
@@ -155,9 +188,130 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [newCityName, setNewCityName] = useState('');
   const [selectedTradeTargetId, setSelectedTradeTargetId] = useState<string>('');
   const [selectedCargoId, setSelectedCargoId] = useState<SpecialtyId | ''>('');
+  const [searchExecutorId, setSearchExecutorId] = useState<string>('');
+  const [workerExecutorId, setWorkerExecutorId] = useState<string>('');
+  const [combatExecutorId, setCombatExecutorId] = useState<string>('');
+  const [replaceLeaderId, setReplaceLeaderId] = useState<string>('');
+  const [investExecutorId, setInvestExecutorId] = useState<string>('');
+  const [confirmDisbandUnitId, setConfirmDisbandUnitId] = useState<string | null>(null);
+  const [confirmDemolishId, setConfirmDemolishId] = useState<string | null>(null);
+  const [searchResult, setSearchResult] = useState<
+    | { found: true; generalId: string; name: string; title: string; chance: number }
+    | { found: false; chance: number }
+    | null
+  >(null);
 
   const selectedTile = state.selectedHexKey ? state.tiles[state.selectedHexKey] : null;
   const tileCity = selectedTile?.cityId ? state.cities[selectedTile.cityId] : null;
+
+  // 尋訪／工作隊／戰鬥部隊／內政：換一座城就重設執行武將與上次結果
+  useEffect(() => {
+    setSearchExecutorId('');
+    setWorkerExecutorId('');
+    setCombatExecutorId('');
+    setInvestExecutorId('');
+    setConfirmDisbandUnitId(null);
+    setSearchResult(null);
+  }, [tileCity?.id]);
+
+  // 尋訪執行武將候選：駐紮於該城的我方現役武將，依有效智謀由高至低；
+  // 忙碌武將（太守／軍師／帶隊）不可再指派
+  const searchCandidates = useMemo(() => {
+    if (!tileCity) return [];
+    return Object.values(state.generals)
+      .filter(
+        (g) =>
+          g.status === 'active' &&
+          g.factionId === state.playerFactionId &&
+          g.cityId === tileCity.id &&
+          !isGeneralBusy(state, g.id)
+      )
+      .map((g) => ({ general: g, intellect: getEffectiveGeneralStats(state, g).intellect }))
+      .sort((a, b) => b.intellect - a.intellect);
+  }, [state, tileCity]);
+
+  // 組工作隊帶隊武將候選：駐紮該城的閒置武將，依有效政治由高至低
+  const workerCandidates = useMemo(() => {
+    if (!tileCity) return [];
+    return findIdleGeneralsAtCity(state, tileCity.id).map((g) => ({
+      general: g,
+      politics: getEffectiveGeneralStats(state, g).politics,
+    }));
+  }, [state, tileCity]);
+  const effectiveWorkerExecutorId = workerCandidates.some(
+    (c) => c.general.id === workerExecutorId
+  )
+    ? workerExecutorId
+    : workerCandidates[0]?.general.id ?? '';
+
+  // 戰鬥部隊帶隊武將候選：駐紮該城的閒置武將，依有效武勇／統率較高者由高至低
+  // （工作隊預設政治最高，戰鬥部隊預設武勇或統率最高，Phase 3B-16）
+  const combatCandidates = useMemo(() => {
+    if (!tileCity) return [];
+    return findIdleGeneralsAtCity(state, tileCity.id)
+      .map((g) => {
+        const s = getEffectiveGeneralStats(state, g);
+        return {
+          general: g,
+          leadership: s.leadership,
+          combat: s.combat,
+          best: Math.max(s.leadership, s.combat),
+        };
+      })
+      .sort((a, b) => b.best - a.best);
+  }, [state, tileCity]);
+  const effectiveCombatExecutorId = combatCandidates.some(
+    (c) => c.general.id === combatExecutorId
+  )
+    ? combatExecutorId
+    : combatCandidates[0]?.general.id ?? '';
+
+  // 內政投資執行武將候選：本城太守優先（太守本人可直接執行），其後為駐城閒置武將
+  const investCandidates = useMemo(() => {
+    if (!tileCity) return [];
+    const list: Array<{ general: typeof state.generals[string]; politics: number; isGovernor: boolean }> = [];
+    const gov = tileCity.governorGeneralId ? state.generals[tileCity.governorGeneralId] : undefined;
+    if (
+      gov &&
+      gov.status === 'active' &&
+      gov.factionId === tileCity.factionId &&
+      gov.cityId === tileCity.id
+    ) {
+      list.push({
+        general: gov,
+        politics: getEffectiveGeneralStats(state, gov).politics,
+        isGovernor: true,
+      });
+    }
+    for (const g of findIdleGeneralsAtCity(state, tileCity.id)) {
+      if (g.id === gov?.id) continue;
+      list.push({
+        general: g,
+        politics: getEffectiveGeneralStats(state, g).politics,
+        isGovernor: false,
+      });
+    }
+    return list;
+  }, [state, tileCity]);
+  const effectiveInvestExecutorId = investCandidates.some(
+    (c) => c.general.id === investExecutorId
+  )
+    ? investExecutorId
+    : investCandidates[0]?.general.id ?? '';
+  // 沒有「不指派」：沒武將就不能尋訪；'' 代表尚未選擇，預設智謀最高者
+  const effectiveSearchExecutorId = searchCandidates.some(
+    (c) => c.general.id === searchExecutorId
+  )
+    ? searchExecutorId
+    : searchCandidates[0]?.general.id ?? '';
+  const searchBreakdown = useMemo(
+    () =>
+      tileCity
+        ? getSearchChanceBreakdown(state, tileCity.id, effectiveSearchExecutorId || undefined)
+        : null,
+    [state, tileCity, effectiveSearchExecutorId]
+  );
+  const searchableCount = useMemo(() => getSearchableGenerals(state).length, [state]);
   const unitsOnTile = selectedTile
     ? Object.values(state.units).filter(
         (u) => u.col === selectedTile.col && u.row === selectedTile.row
@@ -169,6 +323,42 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     unitsOnTile.find((u) => u.factionId === state.playerFactionId) ??
     unitsOnTile[0] ??
     null;
+
+  // 更換帶隊武將候選（Phase 3B-21）：只對有將的我方戰鬥部隊，且部隊須駐紮於
+  // 我方都市內；候選為駐紮該城的閒置武將（現任帶隊武將除外），依有效武勇／
+  // 統率較高者由高至低。工作隊帶隊武將於組隊時指派，不可事後更換。
+  const replaceLeaderCity = useMemo(() => {
+    if (!activeUnit || activeUnit.type === 'worker' || !activeUnit.generalId) return null;
+    if (activeUnit.factionId !== state.playerFactionId) return null;
+    return (
+      Object.values(state.cities).find(
+        (c) =>
+          c.col === activeUnit.col &&
+          c.row === activeUnit.row &&
+          c.factionId === activeUnit.factionId
+      ) ?? null
+    );
+  }, [state, activeUnit]);
+  const replaceLeaderCandidates = useMemo(() => {
+    if (!replaceLeaderCity) return [];
+    return findIdleGeneralsAtCity(state, replaceLeaderCity.id)
+      .filter((g) => g.id !== activeUnit?.generalId)
+      .map((g) => {
+        const s = getEffectiveGeneralStats(state, g);
+        return {
+          general: g,
+          leadership: s.leadership,
+          combat: s.combat,
+          best: Math.max(s.leadership, s.combat),
+        };
+      })
+      .sort((a, b) => b.best - a.best);
+  }, [state, replaceLeaderCity, activeUnit]);
+  const effectiveReplaceLeaderId = replaceLeaderCandidates.some(
+    (c) => c.general.id === replaceLeaderId
+  )
+    ? replaceLeaderId
+    : replaceLeaderCandidates[0]?.general.id ?? '';
 
   const myCities = Object.values(state.cities).filter(
     (c) => c.factionId === state.playerFactionId
@@ -249,6 +439,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               {activeUnit.strength} · {state.factions[activeUnit.factionId]?.name}
             </strong>
           </div>
+          <div className="kv-item">
+            <span>遠征糧耗</span>
+            <strong>
+              {(() => {
+                const info = getUnitExpeditionFoodInfo(state, activeUnit);
+                if (!info.abroad) return '0／季（自家領土）';
+                return info.discounted
+                  ? `${info.cost}／季（雙龍虎符 -15%）`
+                  : `${info.cost}／季`;
+              })()}
+            </strong>
+          </div>
         </div>
 
         {isPlayerUnit && (
@@ -281,6 +483,125 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               )}
             </div>
 
+            {(() => {
+              const leader = activeUnit.generalId
+                ? state.generals[activeUnit.generalId]
+                : undefined;
+              return (
+                <div style={{ fontSize: 11.5, color: '#bba98b' }}>
+                  帶隊武將：
+                  {leader ? (
+                    <>「{leader.name}」</>
+                  ) : (
+                    '無（將於季末解散）'
+                  )}
+                </div>
+              );
+            })()}
+
+            {isPlayerUnit &&
+              activeUnit.type !== 'worker' &&
+              activeUnit.generalId &&
+              onReplaceUnitLeader &&
+              (replaceLeaderCity ? (
+                <>
+                  <label style={{ fontSize: 11, color: '#d8c298', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <span>更換帶隊武將（接任者須為駐紮「{replaceLeaderCity.name}」的閒置武將；原帶隊武將回城恢復閒置，不可單獨卸任）</span>
+                    <select
+                      className="input-field"
+                      value={effectiveReplaceLeaderId}
+                      disabled={replaceLeaderCandidates.length === 0}
+                      onChange={(e) => setReplaceLeaderId(e.target.value)}
+                    >
+                      {replaceLeaderCandidates.map(({ general, leadership, combat }) => (
+                        <option key={general.id} value={general.id}>
+                          {general.name}（統{leadership}／武{combat}）
+                          {general.isRuler ? ' · 君主' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {replaceLeaderCandidates.length === 0 ? (
+                    <div style={{ fontSize: 11, color: '#f5a599' }}>
+                      此城無可接任的閒置武將，無法更換帶隊武將。
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      style={{ width: '100%' }}
+                      onClick={() => onReplaceUnitLeader(activeUnit.id, effectiveReplaceLeaderId)}
+                    >
+                      更換為「{state.generals[effectiveReplaceLeaderId]?.name ?? ''}」
+                    </button>
+                  )}
+                </>
+              ) : (
+                <div style={{ fontSize: 11, color: '#f5a599' }}>
+                  部隊須駐紮於我方都市內才能更換帶隊武將。
+                </div>
+              ))}
+
+            {isPlayerUnit && !activeUnit.generalId && (
+              <div style={{ fontSize: 11, color: '#f5a599' }}>
+                此部隊沒有帶隊武將，將於季末解散（主將沒了部隊就解散）。
+              </div>
+            )}
+
+            {isPlayerUnit && activeUnit.type !== 'worker' && onOpenBattle && (() => {
+              const opponents = findBattleOpponents(state, activeUnit.id);
+              if (opponents.length === 0) return null;
+              return (
+                <>
+                  <div style={{ fontSize: 11.5, color: '#f5a599' }}>
+                    鄰接敵軍，可開戰（進入 15×11 戰術戰場）：
+                  </div>
+                  {opponents.map((enemy) => {
+                    const kind = getBattleKindForTarget(state, enemy);
+                    return (
+                      <button
+                        key={enemy.id}
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ width: '100%' }}
+                        onClick={() => onOpenBattle(activeUnit.id, enemy.id)}
+                      >
+                        <Swords size={13} /> 開戰：{enemy.name}（
+                        {state.factions[enemy.factionId]?.name}，
+                        {kind === 'siege' ? '攻城戰' : '野戰'}）
+                      </button>
+                    );
+                  })}
+                </>
+              );
+            })()}
+
+            {onDisbandUnit && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  width: '100%',
+                  borderColor:
+                    confirmDisbandUnitId === activeUnit.id ? '#e48f82' : undefined,
+                  color: confirmDisbandUnitId === activeUnit.id ? '#f5a599' : undefined,
+                }}
+                onClick={() => {
+                  if (confirmDisbandUnitId === activeUnit.id) {
+                    setConfirmDisbandUnitId(null);
+                    onDisbandUnit(activeUnit.id);
+                  } else {
+                    setConfirmDisbandUnitId(activeUnit.id);
+                  }
+                }}
+              >
+                <Trash2 size={13} />
+                {confirmDisbandUnitId === activeUnit.id
+                  ? '確認解散？帶隊武將將返回最近的我方都市'
+                  : '解散部隊'}
+              </button>
+            )}
+
             {activeUnit.type === 'worker' && (() => {
               const isPlanningThis = roadPlanDraft?.unitId === activeUnit.id;
               const activePlan = activeUnit.roadPlan;
@@ -292,16 +613,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       return t && !t.hasRoad && !t.cityId;
                     }).length
                 : 0;
-              const activeSupGen = activePlan?.generalId
-                ? state.generals[activePlan.generalId]
+              // 修路費率取自工作隊帶隊武將：具「開拓」者自動享 15% 減免與加速（督造制已移除）
+              const roadLeader = activeUnit.generalId
+                ? state.generals[activeUnit.generalId]
                 : null;
-              const myActiveGenerals = Object.values(state.generals)
-                .filter((g) => g.factionId === state.playerFactionId && g.status === 'active')
-                .sort((a, b) => {
-                  const aP = a.traits.includes('開拓') ? 1 : 0;
-                  const bP = b.traits.includes('開拓') ? 1 : 0;
-                  return bP - aP || (b.leadership + b.politics) - (a.leadership + a.politics);
-                });
+              const roadLeaderHasPioneer = Boolean(roadLeader?.traits.includes('開拓'));
 
               return (
               <>
@@ -313,7 +629,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </div>
                       <div>
                         剩餘 <strong>{remainingCount}</strong> 格待鋪設
-                        {activeSupGen ? ` · 督造：${activeSupGen.name}` : ' · 無督造武將'}
+                        {roadLeader
+                          ? ` · 帶隊：${roadLeader.name}${roadLeaderHasPioneer ? '（開拓：費用 -15%・加速）' : '（固定費率）'}`
+                          : ' · 無帶隊武將（固定費率）'}
                       </div>
                     </div>
                     {onAbortActiveRoadPlan && (
@@ -350,28 +668,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     </div>
                     <div style={{ fontSize: 11, color: '#e8d7b5', lineHeight: 1.45 }}>
                       依序點擊地圖加入途徑點（可自由轉彎），最後一點為終點。確認後將跨季自動鋪路。
+                      費用固定每格 金50／糧15；帶隊武將具「開拓」特技時自動享 15% 減免與加速，無需另派督造。
                     </div>
 
-                    <label style={{ fontSize: 11, color: '#d8c298', display: 'flex', flexDirection: 'column', gap: 3 }}>
-                      <span>督造武將（可選，統＋政≥150 加速，「開拓」再省 15% 費用）</span>
-                      <select
-                        className="input-field"
-                        value={roadPlanDraft?.generalId ?? ''}
-                        onChange={(e) => onChangeRoadPlanGeneral?.(e.target.value)}
-                      >
-                        <option value="">（不指派武將，照常緩慢鋪設）</option>
-                        {myActiveGenerals.map((g) => {
-                          const hasPioneer = g.traits.includes('開拓');
-                          const isFast = hasPioneer || g.leadership + g.politics >= 150;
-                          return (
-                            <option key={g.id} value={g.id}>
-                              {g.name}（統{g.leadership}/政{g.politics}）
-                              {hasPioneer ? ' [開拓·省15%+速]' : isFast ? ' [加速]' : ''}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </label>
+                    <div style={{ fontSize: 11, color: '#ffe89c' }}>
+                      帶隊武將：{roadLeader ? `「${roadLeader.name}」${roadLeaderHasPioneer ? '具「開拓」，本次鋪設享費用 -15% 與加速' : '無「開拓」特技，本次鋪設採固定費率'}` : '無（固定費率）'}
+                    </div>
 
                     <div className="kv-grid">
                       <div className="kv-item">
@@ -443,6 +745,61 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     </div>
                   </div>
                 )}
+
+                {onDemolishImprovement && (() => {
+                  const unitTile = state.tiles[`${activeUnit.col},${activeUnit.row}`];
+                  if (!unitTile || unitTile.improvement === 'none' || unitTile.cityId) return null;
+                  const label = IMPROVEMENT_LABELS[unitTile.improvement];
+                  const check = canDemolishImprovement(state, activeUnit.id);
+                  const confirming = confirmDemolishId === activeUnit.id;
+                  return (
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        color: '#e8d7b5',
+                        lineHeight: 1.5,
+                        marginBottom: 6,
+                        padding: '6px 8px',
+                        border: '1px solid rgba(199,154,75,0.35)',
+                        borderRadius: 6,
+                      }}
+                    >
+                      <div>
+                        此格已有<strong style={{ color: '#ffe375' }}>{label}</strong>
+                        （一格一種，須先拆除才能改建；拆除不扣金／糧，扣 AP 1
+                        {unitTile.improvement === 'caravanserai' ? '，道路會保留' : ''}）。
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          width: '100%',
+                          marginTop: 5,
+                          borderColor: confirming ? '#e48f82' : undefined,
+                          color: confirming ? '#f5a599' : undefined,
+                        }}
+                        disabled={!check.allowed && !confirming}
+                        title={check.allowed ? undefined : check.reason}
+                        onClick={() => {
+                          if (confirming) {
+                            setConfirmDemolishId(null);
+                            onDemolishImprovement(activeUnit.id);
+                          } else {
+                            setConfirmDemolishId(activeUnit.id);
+                          }
+                        }}
+                      >
+                        <Trash2 size={13} />
+                        {confirming
+                          ? `確認拆除${label}？`
+                          : `拆除設施（${label}）`}
+                      </button>
+                      {!check.allowed && check.reason && (
+                        <div style={{ color: '#f5a599', marginTop: 4 }}>{check.reason}</div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="sub-tabs">
                   <button
@@ -557,7 +914,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             src={CITY_BANNERS[tileCity.culture]}
             alt={tileCity.name}
             onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = 'none';
+              // 3D 文化貼圖載入失敗時回退到舊佔位橫幅，仍看得到城市圖而非空白
+              const el = e.currentTarget as HTMLImageElement;
+              const fallback = CULTURE_BANNER_FALLBACK[tileCity.culture];
+              if (el.src !== fallback && !el.src.endsWith(fallback)) el.src = fallback;
+              else el.style.display = 'none';
             }}
           />
           <div className="city-banner-overlay">
@@ -662,6 +1023,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 : '尚未聯通其他都市'}
             </div>
 
+            {/* Phase 3C-2 內應開門：該城被買通有效期內，標示剩餘季數與下次攻城城門 HP。 */}
+            {tileCity.sabotagedUntilTurn !== undefined &&
+              state.turn < tileCity.sabotagedUntilTurn && (
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: '#f5a599',
+                    lineHeight: 1.6,
+                    marginTop: 6,
+                  }}
+                >
+                  ⚠ 內應已買通（剩 {tileCity.sabotagedUntilTurn - state.turn}{' '}
+                  季）：下一次攻城戰城門初始 HP 由 300 降為 200。
+                </div>
+              )}
+
             <div className="culture-bars">
               {CULTURE_AXIS_ORDER.map((axis) => (
                 <div key={axis} className="culture-bar-item">
@@ -685,7 +1062,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   駐城武將（{cityGenerals.length} 位）
                 </div>
                 <div className="inspector-general-list">
-                  {cityGenerals.slice(0, 6).map((g) => (
+                  {cityGenerals.slice(0, 6).map((g) => {
+                    const duty = getGeneralDuty(state, g.id);
+                    const dutyClass =
+                      duty === 'governor' ? 'role-gov'
+                      : duty === 'advisor' ? 'role-adv'
+                      : duty === 'leader' ? 'role-leader'
+                      : 'role-idle';
+                    return (
                     <div key={g.id} className="inspector-gen-chip" title={`${g.title} · 統${g.leadership}/武${g.combat}/智${g.intellect}/政${g.politics}`}>
                       <img
                         src={g.portraitUrl || RULER_PORTRAITS[tileCity.factionId]}
@@ -697,13 +1081,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {g.isRuler ? '👑' : ''}{g.name}
+                          <span className={`role-badge ${dutyClass}`}>{GENERAL_DUTY_LABELS[duty]}</span>
                         </div>
                         <div style={{ fontSize: 10, color: '#bba98b' }}>
                           {state.year - g.birthYear}歲 · 統{g.leadership} 武{g.combat}
                         </div>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 {cityGenerals.length > 6 && (
                   <div style={{ fontSize: 10.5, color: '#9c8a6e', marginTop: 3 }}>
@@ -786,6 +1172,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   ))}
                 </div>
 
+                <label style={{ fontSize: 11, color: '#d8c298', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <span>內政投資執行武將（必填；太守本人可直接執行，政治 ≥80 或「名相」時成長 +2）</span>
+                  <select
+                    className="input-field"
+                    value={effectiveInvestExecutorId}
+                    disabled={investCandidates.length === 0}
+                    onChange={(e) => setInvestExecutorId(e.target.value)}
+                  >
+                    {investCandidates.map(({ general, politics, isGovernor }) => (
+                      <option key={general.id} value={general.id}>
+                        {general.name}（政{politics}）
+                        {isGovernor ? ' · 太守' : ''}
+                        {general.traits.includes('名相') ? ' · 名相' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {investCandidates.length === 0 && (
+                  <div style={{ fontSize: 11, color: '#f5a599' }}>
+                    此城無可指派的武將（太守或閒置武將），無法進行內政投資。
+                  </div>
+                )}
+
                 <div className="action-grid">
                   {(
                     [
@@ -799,8 +1208,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       key={focus}
                       type="button"
                       className="btn btn-sm"
-                      disabled={Boolean(tileCity.investedThisTurn)}
-                      onClick={() => onInvestCity(tileCity.id, focus)}
+                      disabled={Boolean(tileCity.investedThisTurn) || !effectiveInvestExecutorId}
+                      onClick={() => onInvestCity(tileCity.id, focus, effectiveInvestExecutorId)}
                     >
                       {label}
                     </button>
@@ -870,10 +1279,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           );
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {onAppointGovernor && (
+              {onAppointGovernor && (() => {
+                // 太守候選：現任太守（可保留）＋駐城閒置武將；忙碌武將（太守／軍師／帶隊）排除在外
+                const gov = tileCity.governorGeneralId
+                  ? state.generals[tileCity.governorGeneralId]
+                  : undefined;
+                const governorCandidates = [
+                  ...(gov && gov.status === 'active' && gov.cityId === tileCity.id ? [gov] : []),
+                  ...findIdleGeneralsAtCity(state, tileCity.id).filter((g) => g.id !== gov?.id),
+                ];
+                return (
                 <div className="inspector-generals-box">
                   <div style={{ fontSize: 11, color: '#f0c067', marginBottom: 4 }}>
                     太守任命（依政治值提升歲入與民忠）
+                  </div>
+                  <div style={{ fontSize: 10.5, color: '#bba98b', marginBottom: 4, lineHeight: 1.45 }}>
+                    僅列駐城閒置武將；已有職務在身者（太守／軍師／帶隊）不可再任命。
                   </div>
                   <select
                     className="input-field"
@@ -882,14 +1303,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(e) => onAppointGovernor(tileCity.id, e.target.value || null)}
                   >
                     <option value="">（未任命太守）</option>
-                    {cityGenerals.map((g) => (
+                    {governorCandidates.map((g) => (
                       <option key={g.id} value={g.id}>
-                        {g.name}（政{g.politics} · 統{g.leadership}）
+                        {g.name}（政{g.politics} · 統{g.leadership}）{gov?.id === g.id ? ' · 現任太守' : ''}
                       </option>
                     ))}
                   </select>
                 </div>
-              )}
+                );
+              })()}
 
               <div className="inspector-generals-box">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, flexWrap: 'wrap', gap: 4 }}>
@@ -917,7 +1339,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
                 <div className="inspector-general-list" style={{ gap: 7 }}>
                   {sortedCityGenerals.map((g) => {
-                    const isGov = tileCity.governorGeneralId === g.id;
+                    const duty = getGeneralDuty(state, g.id);
+                    const dutyClass =
+                      duty === 'governor' ? 'role-gov'
+                      : duty === 'advisor' ? 'role-adv'
+                      : duty === 'leader' ? 'role-leader'
+                      : 'role-idle';
                     const pickedTr = selectedTreasureByGen[g.id] ?? vaultTreasures[0]?.id ?? '';
                     const pickedDest = selectedCityByGen[g.id] ?? otherCities[0]?.id ?? '';
                     return (
@@ -933,13 +1360,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 12, fontWeight: 700 }}>
                               {g.isRuler ? '👑' : ''}{g.name}
-                              {isGov && <span className="role-badge role-gov">太守</span>}
+                              <span className={`role-badge ${dutyClass}`}>{GENERAL_DUTY_LABELS[duty]}</span>
                             </div>
                             <div style={{ fontSize: 10, color: '#bba98b' }}>
-                              忠{g.loyalty} · 統{g.leadership} 武{g.combat} 智{g.intellect} 政{g.politics}
+                              忠{isLoyaltyExempt(g) ? '—' : g.loyalty} · 統{g.leadership} 武{g.combat} 智{g.intellect} 政{g.politics}
                             </div>
                           </div>
-                          {onRewardGold && (
+                          {/* Phase 3C 使用者追加決定：君主／一門忠誠固定 100，賞金按鈕隱藏。 */}
+                          {onRewardGold && !isLoyaltyExempt(g) && (
                             <button
                               type="button"
                               className="btn btn-sm btn-xs"
@@ -985,6 +1413,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             <button
                               type="button"
                               className="btn btn-sm btn-xs"
+                              disabled={isGeneralBusy(state, g.id)}
+                              title={isGeneralBusy(state, g.id) ? `「${g.name}」已有職務在身（${GENERAL_DUTY_LABELS[duty]}），請先解除職務再調任` : undefined}
                               onClick={() => pickedDest && onTransferGeneral(g.id, pickedDest)}
                             >
                               調任
@@ -1001,6 +1431,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <div className="inspector-generals-box" style={{ borderColor: 'rgba(240,192,103,0.45)' }}>
                   <div style={{ fontSize: 11, color: '#f0c067', marginBottom: 4 }}>
                     境內在野名將（{wanderingHere.length} 位）
+                  </div>
+                  <div style={{ fontSize: 10.5, color: '#bba98b', marginBottom: 4, lineHeight: 1.45 }}>
+                    在野武將每季可能流動到其他都市（25% 留在原城），想登庸要趁早；但本季剛尋訪到的人當季不會流動，下一季才恢復流動。流動紀錄見下方編年史。
                   </div>
                   <div className="inspector-general-list">
                     {wanderingHere.map((g) => (
@@ -1027,6 +1460,134 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               )}
 
+              {onSearchGenerals && searchBreakdown && (() => {
+                const playerGold = state.factions[state.playerFactionId]?.gold ?? 0;
+                const alreadySearched = Boolean(tileCity.searchedThisTurn);
+                const cannotAfford = playerGold < SEARCH_GENERAL_COST;
+                const noPool = searchableCount === 0;
+                const noExecutor = searchCandidates.length === 0;
+                const disabledReason = alreadySearched
+                  ? '本季已尋訪'
+                  : noPool
+                    ? '目前已無可尋訪的隱藏人才'
+                    : noExecutor
+                      ? '此城無可指派的駐城武將，無法尋訪'
+                      : cannotAfford
+                        ? `資金不足（需 金${SEARCH_GENERAL_COST}）`
+                        : '';
+                const executor = searchCandidates.find(
+                  (c) => c.general.id === effectiveSearchExecutorId
+                );
+                return (
+                  <div className="inspector-generals-box">
+                    <div style={{ fontSize: 11, color: '#f0c067', marginBottom: 4 }}>
+                      <Compass size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+                      尋訪武將（費用 金{SEARCH_GENERAL_COST} · 每城每季限 1 次）
+                    </div>
+                    <div style={{ fontSize: 10.5, color: '#bba98b', lineHeight: 1.45, marginBottom: 4 }}>
+                      尋訪可發掘尚未登場的隱藏人才；找到後他會變成在野武將、駐於{tileCity.name}，再用登庸請他入仕。
+                      目前可尋訪的隱藏人才共 {searchableCount} 位。
+                    </div>
+                    <label style={{ fontSize: 11, color: '#d8c298', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      <span>執行武將（預設駐城智謀最高者）</span>
+                      <select
+                        className="input-field"
+                        value={effectiveSearchExecutorId}
+                        onChange={(e) => setSearchExecutorId(e.target.value)}
+                        disabled={searchCandidates.length === 0}
+                      >
+                        {searchCandidates.map(({ general, intellect }) => (
+                          <option key={general.id} value={general.id}>
+                            {general.name}（智{intellect}）
+                            {general.isRuler ? ' · 君主' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div style={{ fontSize: 11, color: '#d7c3a0', lineHeight: 1.55, marginTop: 4 }}>
+                      預估成功率：<strong style={{ color: '#ffe375' }}>{searchBreakdown.total}%</strong>
+                      <br />
+                      基準 {searchBreakdown.base}% ＋ 智謀
+                      {executor ? ` ${executor.intellect}（+${searchBreakdown.intellectBonus}%）` : ' 未指派（+0%）'}
+                      ＋ 學堂 {searchBreakdown.academyBonus > 0 ? `+${searchBreakdown.academyBonus}%` : '無（+0%）'}
+                      ＋ 君主駐紮 {searchBreakdown.rulerBonus > 0 ? `+${searchBreakdown.rulerBonus}%` : '無（+0%）'}
+                      （上限 70%）
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      style={{ width: '100%', marginTop: 6 }}
+                      disabled={Boolean(disabledReason)}
+                      onClick={() => {
+                        const res = onSearchGenerals(
+                          tileCity.id,
+                          effectiveSearchExecutorId
+                        );
+                        if (!res) return;
+                        if (!res.ok) return;
+                        if (res.found && res.general) {
+                          setSearchResult({
+                            found: true,
+                            generalId: res.general.id,
+                            name: res.general.name,
+                            title: res.general.title,
+                            chance: res.chance,
+                          });
+                        } else {
+                          setSearchResult({ found: false, chance: res.chance });
+                        }
+                      }}
+                    >
+                      <Compass size={13} />
+                      {disabledReason || `執行尋訪（金${SEARCH_GENERAL_COST}）`}
+                    </button>
+                    {searchResult && (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          padding: '6px 8px',
+                          borderRadius: 6,
+                          background: searchResult.found
+                            ? 'rgba(142,240,184,0.08)'
+                            : 'rgba(255,255,255,0.03)',
+                          border: searchResult.found
+                            ? '1px solid rgba(142,240,184,0.4)'
+                            : '1px solid rgba(199,154,75,0.18)',
+                          fontSize: 11.5,
+                          lineHeight: 1.5,
+                        }}
+                      >
+                        {searchResult.found ? (
+                          <>
+                            <div style={{ color: '#8ef0b8', fontWeight: 700 }}>
+                              尋訪有獲！尋得「{searchResult.name}」（{searchResult.title}），
+                              現為在野武將、駐於{tileCity.name}。
+                            </div>
+                            <div style={{ color: '#bba98b' }}>
+                              成功率 {searchResult.chance}% · 登庸另需 金{WANDERING_RECRUIT_COST}。
+                            </div>
+                            {onOpenRosterWandering && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                style={{ marginTop: 5, width: '100%' }}
+                                onClick={() => onOpenRosterWandering(searchResult.name)}
+                              >
+                                前往登庸（開啟武將名鑑・在野）
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <div style={{ color: '#d7c3a0' }}>
+                            一無所獲（成功率 {searchResult.chance}%）。本季此城已無法再次尋訪。
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {onOpenTalentDiscovery && (
                 <button
                   type="button"
@@ -1046,10 +1607,70 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         })()}
 
         {isPlayerCity && cityTab === 'recruit' && (
+          <>
+            <label style={{ fontSize: 11, color: '#d8c298', display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span>工作隊帶隊武將（組工作隊必填）</span>
+              <select
+                className="input-field"
+                value={effectiveWorkerExecutorId}
+                disabled={workerCandidates.length === 0}
+                onChange={(e) => setWorkerExecutorId(e.target.value)}
+              >
+                {workerCandidates.map(({ general, politics }) => (
+                  <option key={general.id} value={general.id}>
+                    {general.name}（政{politics}）
+                    {general.isRuler ? ' · 君主' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {workerCandidates.length === 0 && (
+              <div style={{ fontSize: 11, color: '#f5a599' }}>
+                此城無可指派的閒置武將，無法組工作隊。
+              </div>
+            )}
+
+            <label style={{ fontSize: 11, color: '#d8c298', display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span>戰鬥部隊帶隊武將（編組戰鬥部隊必填；預設武勇或統率最高者）</span>
+              <select
+                className="input-field"
+                value={effectiveCombatExecutorId}
+                disabled={combatCandidates.length === 0}
+                onChange={(e) => setCombatExecutorId(e.target.value)}
+              >
+                {combatCandidates.map(({ general, leadership, combat }) => (
+                  <option key={general.id} value={general.id}>
+                    {general.name}（統{leadership}／武{combat}）
+                    {general.isRuler ? ' · 君主' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {combatCandidates.length === 0 && (
+              <div style={{ fontSize: 11, color: '#f5a599' }}>
+                此城無可指派的閒置武將，無法編組戰鬥部隊。
+              </div>
+            )}
+
           <div className="action-grid">
             {(['worker', 'scout', ...CULTURAL_UNIT_ORDER] as UnitType[]).map((uType) => {
               const spec = UNIT_COSTS[uType];
-              const recCheck = canRecruitUnit(state, tileCity.id, uType);
+              const executorId =
+                uType === 'worker'
+                  ? effectiveWorkerExecutorId || undefined
+                  : effectiveCombatExecutorId || undefined;
+              const recCheck = canRecruitUnit(
+                state,
+                tileCity.id,
+                uType,
+                executorId
+              );
+              // 招募兵力加成（Phase 3B-27 斡耳朵 +15%；Phase 3C 君主 +30%／一門 +15%，
+              // 乘法疊加；工作隊不適用）：顯示提高後的兵力與加成來源。
+              const recruit = getRecruitStrengthBreakdown(state, uType, executorId);
+              const recruitStrength = recruit.strength;
+              const recruitBoostText =
+                recruit.sources.length > 0 ? `（${recruit.sources.join('・')}）` : '';
               return (
                 <button
                   key={uType}
@@ -1057,14 +1678,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className="build-btn"
                   disabled={!recCheck.allowed}
                   title={spec.description}
-                  onClick={() => onRecruitUnit(tileCity.id, uType)}
+                  onClick={() =>
+                    onRecruitUnit(
+                      tileCity.id,
+                      uType,
+                      executorId
+                    )
+                  }
                 >
                   <span className="build-btn-title">{spec.label}</span>
                   <span className="build-btn-cost">
                     金{spec.gold} · 糧{spec.food} · AP{spec.maxAp}
                   </span>
                   <span style={{ fontSize: 10.5, color: '#a8d5ff' }}>
-                    攻{spec.attack} 防{spec.defense} 射{spec.range} · {spec.cultureTag}
+                    戰力 {recruitStrength}
+                    {recruitBoostText} · 攻{spec.attack} 防{spec.defense} 射{spec.range} · {spec.cultureTag}
                     {spec.canCrossOcean ? ' · 渡海' : ''}
                   </span>
                   {!recCheck.allowed && recCheck.reason && (
@@ -1074,6 +1702,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               );
             })}
           </div>
+          </>
         )}
 
         {isPlayerCity && cityTab === 'trade' && (

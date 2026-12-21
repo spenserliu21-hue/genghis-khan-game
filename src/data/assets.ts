@@ -1,10 +1,93 @@
 import type { CultureId, GeneralGender, MapStyleId, RegionTag } from '../types/game';
 
+/**
+ * 十三大文化圈 3D 等距寫實風格圖（Phase 3B-14 上地圖）。
+ * 來源：~/workspace/imagine_media/ 的 3D 預覽圖，經人工逐張辨認後
+ * 縮放至 800px、存入 public/assets/cultures/，檔名即文化 id。
+ * 城市橫幅（CITY_BANNERS）與 2D／3D 地圖文化主視覺皆取自此表。
+ */
+export const CULTURE_ART: Record<CultureId, string> = {
+  mongol: '/assets/cultures/mongol.webp',
+  north_chinese: '/assets/cultures/north_chinese.webp',
+  south_chinese: '/assets/cultures/south_chinese.webp',
+  islamic: '/assets/cultures/islamic.webp',
+  indian: '/assets/cultures/indian.webp',
+  japanese: '/assets/cultures/japanese.webp',
+  southeast: '/assets/cultures/southeast.webp',
+  west_european: '/assets/cultures/west_european.webp',
+  east_european: '/assets/cultures/east_european.webp',
+  byzantine: '/assets/cultures/byzantine.webp',
+  egyptian: '/assets/cultures/egyptian.webp',
+  north_european: '/assets/cultures/north_european.webp',
+  korean: '/assets/cultures/korean.webp',
+};
+
 export const CITY_BANNERS: Record<CultureId, string> = {
+  ...CULTURE_ART,
+};
+
+/**
+ * 34 則事件配圖（Phase 3C 劇場）。
+ * 歷史事件 EV-01～EV-22、季節奇遇 SE-01～SE-12 各一張，寫實歷史油畫風、
+ * 寬 800px webp，存入 public/assets/events/，檔名即事件 id。
+ * 遊戲內事件視窗（EventChoiceModal／EncounterChoiceModal）與標題畫面
+ * 事件劇場瀏覽器共用同一份對照表，另見 src/utils/eventArt.ts。
+ */
+export const EVENT_ART: Record<string, string> = {
+  'EV-01': '/assets/events/EV-01.webp',
+  'EV-02': '/assets/events/EV-02.webp',
+  'EV-03': '/assets/events/EV-03.webp',
+  'EV-04': '/assets/events/EV-04.webp',
+  'EV-05': '/assets/events/EV-05.webp',
+  'EV-06': '/assets/events/EV-06.webp',
+  'EV-07': '/assets/events/EV-07.webp',
+  'EV-08': '/assets/events/EV-08.webp',
+  'EV-09': '/assets/events/EV-09.webp',
+  'EV-10': '/assets/events/EV-10.webp',
+  'EV-11': '/assets/events/EV-11.webp',
+  'EV-12': '/assets/events/EV-12.webp',
+  'EV-13': '/assets/events/EV-13.webp',
+  'EV-14': '/assets/events/EV-14.webp',
+  'EV-15': '/assets/events/EV-15.webp',
+  'EV-16': '/assets/events/EV-16.webp',
+  'EV-17': '/assets/events/EV-17.webp',
+  'EV-18': '/assets/events/EV-18.webp',
+  'EV-19': '/assets/events/EV-19.webp',
+  'EV-20': '/assets/events/EV-20.webp',
+  'EV-21': '/assets/events/EV-21.webp',
+  'EV-22': '/assets/events/EV-22.webp',
+  'SE-01': '/assets/events/SE-01.webp',
+  'SE-02': '/assets/events/SE-02.webp',
+  'SE-03': '/assets/events/SE-03.webp',
+  'SE-04': '/assets/events/SE-04.webp',
+  'SE-05': '/assets/events/SE-05.webp',
+  'SE-06': '/assets/events/SE-06.webp',
+  'SE-07': '/assets/events/SE-07.webp',
+  'SE-08': '/assets/events/SE-08.webp',
+  'SE-09': '/assets/events/SE-09.webp',
+  'SE-10': '/assets/events/SE-10.webp',
+  'SE-11': '/assets/events/SE-11.webp',
+  'SE-12': '/assets/events/SE-12.webp',
+};
+
+/**
+ * 橫幅載入失敗時的備援圖（舊的佔位圖仍保留在 public/assets/cities/，
+ * 只做備援，不再是任何文化圈的主視覺）。
+ */
+export const CULTURE_BANNER_FALLBACK: Record<CultureId, string> = {
   mongol: '/assets/cities/mongol.jpg',
-  chinese: '/assets/cities/chinese.jpg',
+  north_chinese: '/assets/cities/chinese.jpg',
+  south_chinese: '/assets/cities/chinese.jpg',
   islamic: '/assets/cities/islamic.jpg',
-  european: '/assets/cities/european.jpg',
+  west_european: '/assets/cities/european.jpg',
+  east_european: '/assets/cities/european.jpg',
+  byzantine: '/assets/cities/european.jpg',
+  egyptian: '/assets/cities/islamic.jpg',
+  indian: '/assets/cities/islamic.jpg',
+  japanese: '/assets/cities/chinese.jpg',
+  southeast: '/assets/cities/chinese.jpg',
+  north_european: '/assets/cities/european.jpg',
+  korean: '/assets/cities/chinese.jpg',
 };
 
 export const RULER_PORTRAITS: Record<string, string> = {
@@ -18,6 +101,9 @@ export const RULER_PORTRAITS: Record<string, string> = {
   khwarazm: '/assets/portraits/khwarazm.jpg',
   europe: '/assets/portraits/europe.jpg',
   east_europe: '/assets/portraits/east_europe.jpg',
+  southeast: '/assets/portraits/custom/custom_14.svg',
+  frontier: '/assets/portraits/custom/custom_34.svg',
+  north_europe: '/assets/portraits/custom/custom_25.svg',
 };
 
 export interface CustomPortraitDef {
@@ -80,6 +166,7 @@ export const REGION_LABELS: Record<RegionTag, string> = {
   islamic: '伊斯蘭',
   west_europe: '西歐',
   east_europe: '東歐羅斯',
+  north_europe: '北歐',
   southeast_asia: '東南亞',
   frontier: '邊疆四方',
 };

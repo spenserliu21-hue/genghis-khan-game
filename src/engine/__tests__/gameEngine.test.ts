@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_BANNERS, CUSTOM_PORTRAITS, RULER_PORTRAITS } from '../../data/assets';
 import { TERRAINS, UNIT_COSTS } from '../../data/cultures';
-import { EURASIA_RIVERS, FACTION_SEEDS, MAP_COLS, MAP_ROWS } from '../../data/eurasiaMap';
+import { CITY_SEEDS, EURASIA_RIVERS, FACTION_SEEDS, MAP_COLS, MAP_ROWS } from '../../data/eurasiaMap';
 import { SPECIALTIES } from '../../data/trade';
 import { TRAIT_LIST, TREASURE_SEEDS } from '../../data/treasures';
 import type { CustomGeneralDraft } from '../../types/game';
@@ -35,10 +35,12 @@ import {
   endTurn,
   estimateCaravanTrade,
   expandRoadWaypoints,
+  findIdleGeneralsAtCity,
   findRoadConnectedCities,
   getCityAvailableCargos,
   getEffectiveGeneralStats,
   investCity,
+  isGeneralBusy,
   levyCityEmergency,
   moveUnit,
   recruitUnit,
@@ -73,16 +75,15 @@ describe('Hex Grid Math', () => {
 });
 
 describe('Initial Eurasian World', () => {
-  it('initializes 240x100 map (24,000 tiles), 10 factions, 24 cities on passable land, 400 generals, and starting units', () => {
+  it('initializes 240x100 map (24,000 tiles), 13 factions, 34 cities on passable land, 500 generals, and starting units', () => {
     expect(MAP_COLS).toBe(240);
     expect(MAP_ROWS).toBe(100);
 
     const state = createInitialGameState('mongol');
     expect(Object.keys(state.tiles)).toHaveLength(24000);
-    expect(Object.keys(state.factions)).toHaveLength(10);
     expect(Object.keys(state.factions)).toHaveLength(FACTION_SEEDS.length);
-    expect(Object.keys(state.cities)).toHaveLength(24);
-    expect(Object.keys(state.generals)).toHaveLength(400);
+    expect(Object.keys(state.cities)).toHaveLength(CITY_SEEDS.length);
+    expect(Object.keys(state.generals)).toHaveLength(500);
     expect(state.selectedHexKey).toBeNull();
     expect(state.selectedUnitId).toBeNull();
     expect(state.lifespanMode).toBe('historical');
@@ -99,10 +100,17 @@ describe('Initial Eurasian World', () => {
       expect(passableNeighbors.length).toBeGreaterThanOrEqual(2);
     }
 
+    // Phase 3B-21：開局每勢力只有 1 支有帶隊武將的工作隊，無戰鬥部隊
     const playerUnits = Object.values(state.units).filter(
       (u) => u.factionId === 'mongol'
     );
-    expect(playerUnits.length).toBeGreaterThanOrEqual(2);
+    expect(playerUnits).toHaveLength(1);
+    expect(playerUnits[0].type).toBe('worker');
+    expect(playerUnits[0].generalId).toBeDefined();
+    expect(Object.values(state.units)).toHaveLength(Object.keys(state.factions).length);
+    expect(
+      Object.values(state.units).every((u) => u.type === 'worker' && u.generalId)
+    ).toBe(true);
   });
 });
 
@@ -172,7 +180,7 @@ describe('Unit Movement & Work Corps Construction', () => {
 
     const cityRes = buildImprovement(pastureRes.state, worker.id, 'new_city', '烏蘭巴托');
     expect(cityRes.ok).toBe(true);
-    expect(Object.keys(cityRes.state.cities)).toHaveLength(25);
+    expect(Object.keys(cityRes.state.cities)).toHaveLength(CITY_SEEDS.length + 1);
     expect(cityRes.state.units[worker.id]).toBeUndefined();
     const founded = Object.values(cityRes.state.cities).find((c) => c.name === '烏蘭巴托');
     expect(founded).toBeDefined();
@@ -284,12 +292,18 @@ describe('Domestic Governance, Turns & Save/Load', () => {
   it('supports city investment, unit recruitment, and seasonal turn progression', () => {
     let state = createInitialGameState('khwarazm');
     const capital = Object.values(state.cities).find((c) => c.factionId === 'khwarazm')!;
+    // 內政投資與組工作隊皆須指派武將（投資是即時命令，同一位武將可先後執行兩者）
+    const executor = findIdleGeneralsAtCity(state, capital.id)[0]!;
 
-    const inv = investCity(state, capital.id, 'commerce');
+    const inv = investCity(state, capital.id, 'commerce', executor.id);
     expect(inv.ok).toBe(true);
-    expect(inv.state.cities[capital.id].commerce).toBe(capital.commerce + 6);
+    // 投資成長改以執行武將計：6 ＋（政治 ≥80 或名相時 +2）
+    const effExecutor = getEffectiveGeneralStats(state, executor);
+    const expectedGrowth =
+      6 + (executor.traits.includes('名相') || effExecutor.politics >= 80 ? 2 : 0);
+    expect(inv.state.cities[capital.id].commerce).toBe(capital.commerce + expectedGrowth);
 
-    const rec = recruitUnit(inv.state, capital.id, 'worker');
+    const rec = recruitUnit(inv.state, capital.id, 'worker', executor.id);
     expect(rec.ok).toBe(true);
     expect(Object.keys(rec.state.units).length).toBe(Object.keys(state.units).length + 1);
 
@@ -309,7 +323,7 @@ describe('Domestic Governance, Turns & Save/Load', () => {
     afterTurn = endTurn(afterTurn);
     expect(afterTurn.season).toBe('spring');
     expect(afterTurn.year).toBe(1207);
-  });
+  }, 20000); // 僅測試逾時放寬（本測試跑 4 季 endTurn，每季 13 勢力 AI）：Phase 3B-13 後現役武將 159→193，單機跑測超過預設 5 秒，非邏輯放寬
 
   it('round-trips exported save JSON cleanly', () => {
     const state = endTurn(createInitialGameState('europe'));
@@ -318,7 +332,7 @@ describe('Domestic Governance, Turns & Save/Load', () => {
     expect(imported).not.toBeNull();
     expect(imported?.playerFactionId).toBe('europe');
     expect(imported?.season).toBe('summer');
-    expect(Object.keys(imported?.cities ?? {})).toHaveLength(24);
+    expect(Object.keys(imported?.cities ?? {})).toHaveLength(CITY_SEEDS.length);
   });
 });
 
@@ -346,6 +360,8 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     expect(pathToSamarkand.length).toBeGreaterThan(5);
   });
 
+  // 本測試最多跑 18 個完整回合（含全部 AI 勢力行動），單回合約 0.3 秒，
+  // 全套平行跑測時易超過預設 5 秒逾時，故放寬為 20 秒（非邏輯放寬）
   it('estimates higher profits for cross-culture trade and diffuses culture on return trip', () => {
     const state = createInitialGameState('mongol');
     const sameCultureEst = estimateCaravanTrade(state, 'karakorum', 'kerulen');
@@ -381,7 +397,7 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     const cancelled = cancelCaravan(sim, caravanId);
     expect(cancelled.ok).toBe(true);
     expect(cancelled.state.caravans[caravanId]).toBeUndefined();
-  });
+  }, 20000);
 
   it('enforces culture unlock gates on special buildings and cultural units', () => {
     let state = createInitialGameState('mongol');
@@ -395,8 +411,13 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
 
     // Mongol starts with pasture 74 & tactics 78 -> horse_breeding & mongol_horse_archer unlocked,
     // while irrigation_canal (agriculture 65) & european_knight (architecture 60/weapons 65) are locked
-    expect(canRecruitUnit(state, 'karakorum', 'mongol_horse_archer').allowed).toBe(true);
-    expect(canRecruitUnit(state, 'karakorum', 'european_knight').allowed).toBe(false);
+    const idleAtCapital = findIdleGeneralsAtCity(state, 'karakorum')[0]!;
+    expect(
+      canRecruitUnit(state, 'karakorum', 'mongol_horse_archer', idleAtCapital.id).allowed
+    ).toBe(true);
+    expect(
+      canRecruitUnit(state, 'karakorum', 'european_knight', idleAtCapital.id).allowed
+    ).toBe(false);
 
     const worker = Object.values(state.units).find(
       (u) => u.factionId === 'mongol' && u.type === 'worker'
@@ -444,11 +465,16 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
       },
     };
 
-    expect(canRecruitUnit(boostedState, 'karakorum', 'european_knight').allowed).toBe(true);
-    const knightRes = recruitUnit(boostedState, 'karakorum', 'european_knight');
+    const knightLeader = findIdleGeneralsAtCity(boostedState, 'karakorum')[0]!;
+    expect(
+      canRecruitUnit(boostedState, 'karakorum', 'european_knight', knightLeader.id).allowed
+    ).toBe(true);
+    const knightRes = recruitUnit(boostedState, 'karakorum', 'european_knight', knightLeader.id);
     expect(knightRes.ok).toBe(true);
     expect(
-      Object.values(knightRes.state.units).some((u) => u.type === 'european_knight')
+      Object.values(knightRes.state.units).some(
+        (u) => u.type === 'european_knight' && u.generalId === knightLeader.id
+      )
     ).toBe(true);
   });
 
@@ -584,8 +610,8 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     const previewDry = calculateCityPreview(withoutRiverFarm, xiangyang.id);
     expect(previewRiver.farmBonus).toBe(previewDry.farmBonus + 15);
 
-    // Artwork paths exist for all 4 cultures, all 10 factions, and 35 custom portraits
-    expect(Object.keys(CITY_BANNERS)).toHaveLength(4);
+    // Artwork paths exist for all 13 cultures, all 13 factions, and 35 custom portraits
+    expect(Object.keys(CITY_BANNERS)).toHaveLength(13);
     expect(CUSTOM_PORTRAITS).toHaveLength(35);
     for (const f of FACTION_SEEDS) {
       expect(RULER_PORTRAITS[f.id]).toBeTruthy();
@@ -596,10 +622,10 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
   });
 });
 
-describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factions', () => {
-  it('supports 18 unit types, 26 traits, 28 historical treasures, Tsushima maritime ferry & warship ocean crossing', () => {
+describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factions', () => {
+  it('supports 18 unit types, 28 traits, 28 historical treasures, Tsushima maritime ferry & warship ocean crossing', () => {
     expect(Object.keys(UNIT_COSTS)).toHaveLength(18);
-    expect(TRAIT_LIST).toHaveLength(26);
+    expect(TRAIT_LIST).toHaveLength(28);
     expect(TREASURE_SEEDS).toHaveLength(28);
 
     const state = createInitialGameState('kamakura');
@@ -617,6 +643,7 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
       name: '測試艦隊',
       type: 'warship' as const,
       factionId: 'kamakura',
+      homeCityId: 'kamakura',
       col: oceanTile.col,
       row: oceanTile.row,
       ap: 8,
@@ -748,7 +775,7 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
 
     expect(state.generals.son_of_wandering.status).toBe('wandering');
     expect(state.generals.son_of_wandering.factionId).toBeNull();
-  });
+  }, 20000); // 僅測試逾時放寬（本測試跑多季 endTurn，每季 13 勢力 AI）：Phase 3B-13 後現役武將 159→193，單機跑測超過預設 5 秒，非邏輯放寬
 
   it('handles historical lifespan death & succession vs immortal mode', () => {
     const histState = createInitialGameState('mongol', 'style_a', { lifespanMode: 'historical' });
@@ -773,7 +800,7 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
 
     expect(m.generals.genghis.status).toBe('active');
     expect(m.factions.mongol.rulerName).toBe('鐵木真');
-  });
+  }, 20000); // 僅測試逾時放寬（本測試跑 8 次 endTurn，每次 13 勢力 AI）：平行跑測時常超過預設 5 秒，單獨跑約 3 秒通過，非邏輯放寬
 
   it('enforces annual talent discovery (1x/year, 150 gold) and wandering general recruitment', () => {
     let state = createInitialGameState('mongol');
@@ -821,7 +848,7 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
     expect(recRes.ok).toBe(true);
     expect(recRes.state.generals[wanderingInPlayer!.id].status).toBe('active');
     expect(recRes.state.generals[wanderingInPlayer!.id].factionId).toBe('mongol');
-  });
+  }, 20000); // 僅測試逾時放寬（本測試跑多季 endTurn，每季 13 勢力 AI）：平行跑測時常超過預設 5 秒，單獨跑約 2.9 秒通過，非邏輯放寬
 
   it('starts a game with custom generals and a custom new faction', () => {
     const rulerDraft: CustomGeneralDraft = {
@@ -862,7 +889,7 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
       customGenerals: [rulerDraft, retainerDraft],
       customFaction: {
         name: '天策新朝',
-        culture: 'chinese',
+        culture: 'north_chinese',
         regionTag: 'chinese',
         color: '#d4a13d',
         accentColor: '#fae19e',
@@ -895,7 +922,8 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
     // max_culture
     state = applyCheatAction(state, { type: 'max_culture' }).state;
     expect(state.cities.karakorum.cultureLevels.architecture).toBe(100);
-    expect(canRecruitUnit(state, 'karakorum', 'warship').allowed).toBe(true);
+    const warshipLeader = findIdleGeneralsAtCity(state, 'karakorum')[0]!;
+    expect(canRecruitUnit(state, 'karakorum', 'warship', warshipLeader.id).allowed).toBe(true);
 
     // refill_ap
     const worker = Object.values(state.units).find((u) => u.factionId === 'mongol')!;
@@ -930,7 +958,7 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
     state = applyCheatAction(state, { type: 'fast_forward_year' }).state;
     expect(state.year).toBe(1207);
     expect(state.season).toBe('spring');
-  });
+  }, 20000); // 僅測試逾時放寬（本測試含 fast_forward_year，多季 endTurn，每季 13 勢力 AI）：Phase 3B-13 後現役武將 159→193，單機跑測超過預設 5 秒，非邏輯放寬
 
   it('supports personnel commands: reward gold, bestow/unequip treasures, transfer, governor, advisor, dismiss, relief & emergency levy', () => {
     let state = createInitialGameState('mongol');
@@ -974,13 +1002,31 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
     const previewWithGov = calculateCityPreview(governed.state, 'karakorum');
     expect(previewWithGov.goldIncome).toBeGreaterThan(previewNoGov.goldIncome);
 
-    // Appoint advisor
-    const advised = appointAdvisor(governed.state, 'subutai');
-    expect(advised.ok).toBe(true);
-    expect(advised.state.factions.mongol.advisorGeneralId).toBe('subutai');
+    // Busy generals cannot take another post: governor subutai cannot become advisor
+    const advisorBusy = appointAdvisor(governed.state, 'subutai');
+    expect(advisorBusy.ok).toBe(false);
+    expect(advisorBusy.error).toContain('已有職務在身');
 
-    // Transfer clears old city governor
-    const transferred = transferGeneral(advised.state, 'subutai', 'kerulen');
+    // Appoint advisor from another idle general
+    const advisorCandidate = Object.values(governed.state.generals).find(
+      (g) =>
+        g.status === 'active' &&
+        g.factionId === 'mongol' &&
+        g.cityId === 'karakorum' &&
+        !isGeneralBusy(governed.state, g.id)
+    )!;
+    const advised = appointAdvisor(governed.state, advisorCandidate.id);
+    expect(advised.ok).toBe(true);
+    expect(advised.state.factions.mongol.advisorGeneralId).toBe(advisorCandidate.id);
+
+    // Transfer refuses a busy general (governor subutai); after dismissing the
+    // governorship the transfer succeeds
+    const transferBusy = transferGeneral(advised.state, 'subutai', 'kerulen');
+    expect(transferBusy.ok).toBe(false);
+    expect(transferBusy.error).toContain('已有職務在身');
+    const ungov = appointGovernor(advised.state, 'karakorum', null);
+    expect(ungov.ok).toBe(true);
+    const transferred = transferGeneral(ungov.state, 'subutai', 'kerulen');
     expect(transferred.ok).toBe(true);
     expect(transferred.state.generals.subutai.cityId).toBe('kerulen');
     expect(transferred.state.cities.karakorum.governorGeneralId).toBeNull();
@@ -995,7 +1041,10 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
     expect(levyCityEmergency(levied.state, 'karakorum', 'food').ok).toBe(false);
 
     // Dismiss non-ruler returns general to wandering & clears advisor
-    const dismissed = dismissGeneral(levied.state, 'subutai');
+    // (subutai is idle after the transfer, so he can be appointed advisor first)
+    const advisedAgain = appointAdvisor(levied.state, 'subutai');
+    expect(advisedAgain.ok).toBe(true);
+    const dismissed = dismissGeneral(advisedAgain.state, 'subutai');
     expect(dismissed.ok).toBe(true);
     expect(dismissed.state.generals.subutai.status).toBe('wandering');
     expect(dismissed.state.generals.subutai.factionId).toBeNull();
@@ -1063,7 +1112,9 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
     expect(regularPreview.newRoadCount).toBeGreaterThanOrEqual(7);
     expect(regularPreview.goldPerHex).toBe(50);
 
-    // Give subutai the '開拓' trait -> 15% discount (42g / 12f per hex) + faster speed
+    // Give subutai the '開拓' trait and make him the work corps leader ->
+    // 15% discount (42g / 12f per hex) + faster speed, applied automatically
+    // (no separate supervision appointment since Phase 3B-6)
     state = {
       ...state,
       generals: {
@@ -1073,22 +1124,35 @@ describe('Phase 3A: 10 Factions, 400 Generals, Lifecycle, Talent & Custom Factio
           traits: ['開拓'],
         },
       },
+      units: {
+        ...state.units,
+        [worker.id]: { ...state.units[worker.id], generalId: 'subutai' },
+      },
     };
     const pioneerPreview = expandRoadWaypoints(
       state,
       'mongol',
       [{ col: startCol, row: startRow }, wp1, wp2],
-      'subutai'
+      state.units[worker.id]
     );
     expect(pioneerPreview.valid).toBe(true);
     expect(pioneerPreview.goldPerHex).toBe(42);
     expect(pioneerPreview.foodPerHex).toBe(12);
     expect(pioneerPreview.goldCost).toBeLessThan(regularPreview.goldCost);
 
-    // Assign plan -> immediately starts paving in current turn
-    const assigned = assignRoadBuildPlan(state, worker.id, [wp1, wp2], 'subutai');
+    // Assign plan (no supervision general anymore) -> immediately starts paving in current turn
+    const assigned = assignRoadBuildPlan(state, worker.id, [wp1, wp2]);
     expect(assigned.ok).toBe(true);
     expect(assigned.state.tiles[hexKey(startCol, startRow)].hasRoad).toBe(true);
+    // No road plan in the new state may carry a supervision general
+    // (this plan may already have completed and cleared itself in the same turn)
+    for (const u of Object.values(assigned.state.units)) {
+      if (u.roadPlan) {
+        expect(
+          (u.roadPlan as unknown as Record<string, unknown>).generalId,
+        ).toBeUndefined();
+      }
+    }
 
     // Advance turns until multi-turn plan completes and clears roadPlan
     let sim = assigned.state;

@@ -4,8 +4,10 @@ import {
   Building2,
   ClipboardList,
   Coins,
+  Crown,
   FastForward,
   FolderOpen,
+  Handshake,
   Home,
   MapPin,
   Save,
@@ -20,6 +22,7 @@ import {
 import { RULER_PORTRAITS } from '../data/assets';
 import { CULTURES, SEASON_LABELS } from '../data/cultures';
 import { getFactionSummary } from '../engine/gameEngine';
+import { HISTORICAL_GENERALS_400 } from '../data/generals400';
 import type { GameState } from '../types/game';
 
 interface TopBarProps {
@@ -29,6 +32,8 @@ interface TopBarProps {
   onEndTurn: () => void;
   onOpenCultureTrade: () => void;
   onOpenIntelligence: () => void;
+  onOpenDiplomacy: () => void;
+  onOpenRoyalFamily: () => void;
   onOpenGeneralRoster: () => void;
   onOpenTalentDiscovery: () => void;
   onOpenRoster: (mode: 'cities' | 'units' | 'caravans') => void;
@@ -46,6 +51,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onEndTurn,
   onOpenCultureTrade,
   onOpenIntelligence,
+  onOpenDiplomacy,
+  onOpenRoyalFamily,
   onOpenGeneralRoster,
   onOpenTalentDiscovery,
   onOpenRoster,
@@ -62,6 +69,12 @@ export const TopBar: React.FC<TopBarProps> = ({
     ? faction.rulerPortraitUrl || RULER_PORTRAITS[faction.id]
     : undefined;
   const canDiscoverTalent = state.lastTalentDiscoveryYear < state.year;
+  // Phase 4：王室角標＝待嫁公主數＋未成年王室子嗣數。
+  const royalBadge =
+    (faction?.princesses?.length ?? 0) +
+    Object.values(state.generals).filter(
+      (g) => g.isRoyalChild && g.status === 'unborn' && g.factionId === state.playerFactionId
+    ).length;
 
   return (
     <header className="top-bar">
@@ -148,7 +161,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           <ClipboardList size={13} color="#f5ce74" />
           情報
         </button>
-        <button type="button" className="btn btn-sm" onClick={onOpenGeneralRoster} title="開啟 400 位歐亞武將名鑑與血緣">
+        <button type="button" className="btn btn-sm" onClick={onOpenDiplomacy} title="外交：與 13 大勢力的關係、8 項外交命令">
+          <Handshake size={13} color="#a8d5ff" />
+          外交
+        </button>
+        <button type="button" className="btn btn-sm" onClick={onOpenRoyalFamily} title="王室：後宮宴飲、王室子嗣與導師、待嫁公主與一門聯姻">
+          <Crown size={13} color="#f0c067" />
+          王室{royalBadge > 0 ? `(${royalBadge})` : ''}
+        </button>
+        <button type="button" className="btn btn-sm" onClick={onOpenGeneralRoster} title={`開啟 ${HISTORICAL_GENERALS_400.length} 位歐亞武將名鑑與血緣`}>
           <Users size={13} color="#a8ccf5" />
           武將
         </button>

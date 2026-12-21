@@ -22,6 +22,7 @@ import {
   pixelToHex,
   reconstructPath,
 } from '../utils/hex';
+import { getCultureArtMedallion, preloadCultureArt } from '../utils/cultureArt';
 
 interface HexMapCanvasProps {
   state: GameState;
@@ -627,7 +628,9 @@ function drawCitySprite(
         ctx.fill();
         ctx.fillRect(cx - 1.5, cy - 10, 3, 4);
         break;
-      case 'chinese':
+      case 'north_chinese':
+        // 灰磚城牆＋城門樓：厚重灰磚牆身＋重簷門樓
+        ctx.fillRect(cx - 9, cy - 1, 18, 6);
         ctx.beginPath();
         ctx.moveTo(cx - 10, cy - 1);
         ctx.lineTo(cx, cy - 10);
@@ -635,6 +638,24 @@ function drawCitySprite(
         ctx.closePath();
         ctx.fill();
         ctx.fillRect(cx - 6, cy - 1, 12, 7);
+        ctx.fillRect(cx - 1.5, cy - 13, 3, 4);
+        break;
+      case 'south_chinese':
+        // 白牆黛瓦水鄉：石拱橋＋白牆黑瓦民居
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, cy + 5);
+        ctx.quadraticCurveTo(cx, cy - 8, cx + 10, cy + 5);
+        ctx.lineTo(cx + 10, cy + 8);
+        ctx.quadraticCurveTo(cx, cy - 3, cx - 10, cy + 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(cx - 6, cy - 2);
+        ctx.lineTo(cx - 2, cy - 9);
+        ctx.lineTo(cx + 2, cy - 9);
+        ctx.lineTo(cx + 6, cy - 2);
+        ctx.closePath();
+        ctx.fill();
         break;
       case 'islamic':
         ctx.beginPath();
@@ -645,15 +666,139 @@ function drawCitySprite(
         ctx.fill();
         ctx.fillRect(cx + 5, cy - 9, 3, 14);
         break;
-      case 'european':
-        ctx.fillRect(cx - 7, cy - 5, 14, 10);
-        ctx.fillRect(cx - 7, cy - 9, 3, 4);
-        ctx.fillRect(cx - 1.5, cy - 9, 3, 4);
-        ctx.fillRect(cx + 4, cy - 9, 3, 4);
+      case 'west_european':
+        // 哥德式教堂：高聳尖塔＋尖拱門身
+        ctx.fillRect(cx - 6, cy - 4, 12, 9);
+        ctx.beginPath();
+        ctx.moveTo(cx - 6, cy - 4);
+        ctx.lineTo(cx, cy - 13);
+        ctx.lineTo(cx + 6, cy - 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(cx - 1, cy - 16, 2, 4);
+        break;
+      case 'east_european':
+        // 金色圓頂與洋蔥頂：雙圓頂＋木造教堂底座
+        ctx.beginPath();
+        ctx.arc(cx - 4, cy - 4, 4.5, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx + 4, cy - 4, 4.5, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(cx - 8, cy, 16, 5);
+        ctx.fillRect(cx - 4, cy - 11, 1.5, 3);
+        ctx.fillRect(cx + 2.5, cy - 11, 1.5, 3);
+        break;
+      case 'byzantine':
+        // 大金頂教堂：單一大圓頂＋寬基座＋十字尖頂
+        ctx.beginPath();
+        ctx.arc(cx, cy - 1, 8, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(cx - 9, cy - 1, 18, 6);
+        ctx.fillRect(cx - 1, cy - 12, 2, 4);
+        ctx.fillRect(cx - 2.5, cy - 13, 5, 1.5);
+        break;
+      case 'egyptian':
+        // 馬穆魯克清真寺：石造圓頂＋高聳細宣禮塔
+        ctx.beginPath();
+        ctx.arc(cx - 3, cy - 1, 5.5, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(cx - 8, cy - 1, 10, 6);
+        ctx.fillRect(cx + 5, cy - 12, 2.5, 17);
+        ctx.beginPath();
+        ctx.moveTo(cx + 3.5, cy - 12);
+        ctx.lineTo(cx + 6.2, cy - 16);
+        ctx.lineTo(cx + 9, cy - 12);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'indian':
+        // 階梯式神廟高塔：三層遞減底座＋塔尖
+        ctx.fillRect(cx - 8, cy + 1, 16, 4);
+        ctx.fillRect(cx - 6, cy - 3, 12, 4);
+        ctx.fillRect(cx - 4, cy - 7, 8, 4);
+        ctx.beginPath();
+        ctx.moveTo(cx - 3, cy - 7);
+        ctx.lineTo(cx, cy - 12);
+        ctx.lineTo(cx + 3, cy - 7);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'japanese':
+        // 五重塔：三層遞減屋簷＋中柱
+        ctx.fillRect(cx - 9, cy + 2, 18, 2.5);
+        ctx.fillRect(cx - 7, cy - 2, 14, 2.5);
+        ctx.fillRect(cx - 5, cy - 6, 10, 2.5);
+        ctx.fillRect(cx - 1, cy - 11, 2, 6);
+        ctx.fillRect(cx - 6, cy + 4.5, 12, 2.5);
+        break;
+      case 'southeast':
+        // 蓮花塔／佛塔：圓頂＋尖塔
+        ctx.beginPath();
+        ctx.arc(cx, cy + 2, 7, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(cx - 7, cy + 2, 14, 3);
+        ctx.fillRect(cx - 1, cy - 11, 2, 9);
+        ctx.beginPath();
+        ctx.moveTo(cx - 2.5, cy - 11);
+        ctx.lineTo(cx, cy - 14);
+        ctx.lineTo(cx + 2.5, cy - 11);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'north_european':
+        // 木造教堂＋長屋＋長船：尖頂教堂＋橫向長屋＋船身弧線
+        ctx.fillRect(cx - 7, cy - 3, 14, 8);
+        ctx.beginPath();
+        ctx.moveTo(cx - 7, cy - 3);
+        ctx.lineTo(cx, cy - 13);
+        ctx.lineTo(cx + 7, cy - 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(cx - 1, cy - 16, 2, 4);
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, cy + 8);
+        ctx.quadraticCurveTo(cx, cy + 3, cx + 10, cy + 8);
+        ctx.lineTo(cx + 10, cy + 10);
+        ctx.quadraticCurveTo(cx, cy + 6, cx - 10, cy + 10);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'korean':
+        // 丹青宮殿＋石塔：重簷曲線屋頂＋三層石塔
+        ctx.beginPath();
+        ctx.moveTo(cx - 10, cy - 2);
+        ctx.quadraticCurveTo(cx, cy - 9, cx + 10, cy - 2);
+        ctx.lineTo(cx + 10, cy + 1);
+        ctx.quadraticCurveTo(cx, cy - 5, cx - 10, cy + 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(cx - 7, cy + 1, 14, 4);
+        ctx.fillRect(cx - 4, cy - 7, 8, 2);
+        ctx.fillRect(cx - 3, cy - 10, 6, 2);
+        ctx.fillRect(cx - 1.5, cy - 14, 3, 4);
         break;
     }
   };
-  drawCultureIcon(city.culture);
+
+  // 3D 文化貼圖圓形徽章為主；圖片未載入／載入失敗時回退到程式繪製圖示
+  const medallion = getCultureArtMedallion(city.culture);
+  if (medallion) {
+    const r = radius - 1;
+    ctx.drawImage(medallion, cx - r, cy - 2 - r, r * 2, r * 2);
+    ctx.strokeStyle = factionColor;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 2, r, 0, Math.PI * 2);
+    ctx.stroke();
+  } else {
+    drawCultureIcon(city.culture);
+  }
 
   const spec = SPECIALTIES[city.specialtyId];
   const label =
@@ -837,6 +982,12 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
   useEffect(() => {
     togglesRef.current = { showTradeRoutes, showResources, showGrid };
   }, [showTradeRoutes, showResources, showGrid]);
+
+  // 預載十三圈 3D 文化貼圖；60fps 迴圈每幀重繪，圖片載入完成後
+  // 下一幀城市格即改畫貼圖徽章，載入失敗則續用程式繪製圖示
+  useEffect(() => {
+    preloadCultureArt();
+  }, []);
 
   // Detect unit & caravan coordinate changes for smooth tweening
   useEffect(() => {

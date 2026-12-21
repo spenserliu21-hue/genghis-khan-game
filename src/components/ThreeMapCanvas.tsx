@@ -12,6 +12,7 @@ import { MAP_STYLE_ORDER, MAP_STYLES } from '../data/assets';
 import { CULTURES, IMPROVEMENT_LABELS, TERRAINS, UNIT_COSTS } from '../data/cultures';
 import { decodeBakedElevation } from '../data/eurasiaBakedData';
 import { SPECIALTIES } from '../data/trade';
+import { getCultureArtMedallion, preloadCultureArt, removeCultureArtListener } from '../utils/cultureArt';
 import type {
   Caravan,
   City,
@@ -1427,27 +1428,57 @@ function createCityModel(culture: CultureId, factionColor: string, cityScale: nu
       gd.position.set(ox * s, 0.7 * s, oz * s);
       group.add(gd);
     }
-  } else if (culture === 'chinese') {
+  } else if (culture === 'north_chinese') {
+    // 華北：灰磚城牆＋重簷城門樓（灰磚牆身、深灰瓦頂）
     const wall = new THREE.Mesh(new THREE.BoxGeometry(1.55 * s, 0.52 * s, 1.45 * s), stoneMat);
     wall.position.y = 0.55 * s;
     wall.castShadow = true;
     group.add(wall);
 
-    const roof1 = new THREE.Mesh(new THREE.ConeGeometry(1.22 * s, 0.42 * s, 4), accentMat);
+    const roof1 = new THREE.Mesh(new THREE.ConeGeometry(1.22 * s, 0.42 * s, 4), roofDarkMat);
     roof1.rotation.y = Math.PI / 4;
     roof1.position.y = 1.0 * s;
     roof1.castShadow = true;
     group.add(roof1);
 
-    const tier2 = new THREE.Mesh(new THREE.BoxGeometry(0.72 * s, 0.48 * s, 0.72 * s), new THREE.MeshStandardMaterial({ color: '#9f3327', roughness: 0.6 }));
+    const tier2 = new THREE.Mesh(new THREE.BoxGeometry(0.72 * s, 0.48 * s, 0.72 * s), new THREE.MeshStandardMaterial({ color: '#6e6a63', roughness: 0.75 }));
     tier2.position.y = 1.25 * s;
     group.add(tier2);
 
-    const roof2 = new THREE.Mesh(new THREE.ConeGeometry(0.78 * s, 0.4 * s, 4), goldMat);
+    const roof2 = new THREE.Mesh(new THREE.ConeGeometry(0.78 * s, 0.4 * s, 4), roofDarkMat);
     roof2.rotation.y = Math.PI / 4;
     roof2.position.y = 1.66 * s;
     roof2.castShadow = true;
     group.add(roof2);
+  } else if (culture === 'south_chinese') {
+    // 華南：白牆黛瓦水鄉（白牆主體、黛瓦重簷、石拱橋）
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#efe9dc', roughness: 0.7 });
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(1.35 * s, 0.5 * s, 1.25 * s), wallMat);
+    hall.position.y = 0.52 * s;
+    hall.castShadow = true;
+    group.add(hall);
+
+    const roof1 = new THREE.Mesh(new THREE.ConeGeometry(1.05 * s, 0.36 * s, 4), roofDarkMat);
+    roof1.rotation.y = Math.PI / 4;
+    roof1.position.y = 0.92 * s;
+    roof1.castShadow = true;
+    group.add(roof1);
+
+    const pavilion = new THREE.Mesh(new THREE.BoxGeometry(0.55 * s, 0.4 * s, 0.55 * s), wallMat);
+    pavilion.position.set(0.45 * s, 1.28 * s, 0.4 * s);
+    group.add(pavilion);
+
+    const roof2 = new THREE.Mesh(new THREE.ConeGeometry(0.5 * s, 0.32 * s, 4), goldMat);
+    roof2.rotation.y = Math.PI / 4;
+    roof2.position.set(0.45 * s, 1.62 * s, 0.4 * s);
+    roof2.castShadow = true;
+    group.add(roof2);
+
+    // 石拱橋：半圓拱橫跨門前水道
+    const bridge = new THREE.Mesh(new THREE.TorusGeometry(0.42 * s, 0.09 * s, 8, 12, Math.PI), stoneMat);
+    bridge.position.set(-0.5 * s, 0.32 * s, 0.68 * s);
+    bridge.castShadow = true;
+    group.add(bridge);
   } else if (culture === 'islamic') {
     const hall = new THREE.Mesh(new THREE.BoxGeometry(1.35 * s, 0.55 * s, 1.35 * s), stoneMat);
     hall.position.y = 0.55 * s;
@@ -1475,7 +1506,247 @@ function createCityModel(culture: CultureId, factionColor: string, cityScale: nu
       top.position.set(ox * s, 1.85 * s, oz * s);
       group.add(top);
     }
+  } else if (culture === 'indian') {
+    // 紅砂岩神廟：紅砂岩基座＋階梯式神廟高塔＋小圓頂
+    const sandstoneMat = new THREE.MeshStandardMaterial({ color: '#b65a3c', roughness: 0.7 });
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(1.35 * s, 0.5 * s, 1.35 * s), sandstoneMat);
+    hall.position.y = 0.52 * s;
+    hall.castShadow = true;
+    group.add(hall);
+
+    // 階梯式高塔（三層遞減）
+    const tierSizes = [0.95, 0.68, 0.44];
+    tierSizes.forEach((w, i) => {
+      const tier = new THREE.Mesh(new THREE.BoxGeometry(w * s, 0.34 * s, w * s), sandstoneMat);
+      tier.position.y = (0.94 + i * 0.34) * s;
+      tier.castShadow = true;
+      group.add(tier);
+    });
+    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.16 * s, 0.4 * s, 4), goldMat);
+    finial.rotation.y = Math.PI / 4;
+    finial.position.y = 2.1 * s;
+    group.add(finial);
+
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.3 * s, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshStandardMaterial({ color: '#e6b852', roughness: 0.4, metalness: 0.4 })
+    );
+    dome.position.set(0.55 * s, 0.78 * s, 0.45 * s);
+    dome.castShadow = true;
+    group.add(dome);
+  } else if (culture === 'japanese') {
+    // 五重塔：三層遞減塔身＋翹角屋簷（四角錐屋頂）
+    const vermilionMat = new THREE.MeshStandardMaterial({ color: '#9f3327', roughness: 0.6 });
+    const tierWidths = [1.15, 0.85, 0.58];
+    tierWidths.forEach((w, i) => {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w * s, 0.34 * s, w * s), vermilionMat);
+      body.position.y = (0.55 + i * 0.52) * s;
+      body.castShadow = true;
+      group.add(body);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry((w + 0.28) * s, 0.26 * s, 4), roofDarkMat);
+      roof.rotation.y = Math.PI / 4;
+      roof.position.y = (0.85 + i * 0.52) * s;
+      roof.castShadow = true;
+      group.add(roof);
+    });
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * s, 0.05 * s, 0.3 * s, 6), goldMat);
+    spire.position.y = 2.2 * s;
+    group.add(spire);
+  } else if (culture === 'southeast') {
+    // 蓮花塔／佛塔：石基座＋蓮花圓頂＋高尖塔
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(1.3 * s, 0.5 * s, 1.3 * s), stoneMat);
+    hall.position.y = 0.52 * s;
+    hall.castShadow = true;
+    group.add(hall);
+
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55 * s, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      new THREE.MeshStandardMaterial({ color: '#c9a24b', roughness: 0.5, metalness: 0.3 })
+    );
+    dome.position.y = 0.78 * s;
+    dome.castShadow = true;
+    group.add(dome);
+
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.14 * s, 0.75 * s, 8), goldMat);
+    spire.position.y = 1.65 * s;
+    group.add(spire);
+
+    for (const [ox, oz] of [[-0.62, 0.55], [0.62, 0.55]]) {
+      const hut = new THREE.Mesh(new THREE.BoxGeometry(0.42 * s, 0.3 * s, 0.42 * s), wallMat);
+      hut.position.set(ox * s, 0.42 * s, oz * s);
+      group.add(hut);
+      const hutRoof = new THREE.Mesh(new THREE.ConeGeometry(0.36 * s, 0.26 * s, 4), roofDarkMat);
+      hutRoof.rotation.y = Math.PI / 4;
+      hutRoof.position.set(ox * s, 0.7 * s, oz * s);
+      group.add(hutRoof);
+    }
+  } else if (culture === 'west_european') {
+    // 哥德式教堂：高聳尖塔＋長形教堂主體＋尖拱側牆
+    const nave = new THREE.Mesh(new THREE.BoxGeometry(1.5 * s, 0.55 * s, 0.9 * s), stoneMat);
+    nave.position.y = 0.55 * s;
+    nave.castShadow = true;
+    group.add(nave);
+
+    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.42 * s, 1.15 * s, 4), accentMat);
+    spire.rotation.y = Math.PI / 4;
+    spire.position.set(-0.45 * s, 1.4 * s, 0);
+    spire.castShadow = true;
+    group.add(spire);
+
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.5 * s, 0.85 * s, 0.5 * s), wallMat);
+    tower.position.set(-0.45 * s, 0.7 * s, 0);
+    tower.castShadow = true;
+    group.add(tower);
+
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.85 * s, 0.35 * s, 4), roofDarkMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.set(0.35 * s, 1.0 * s, 0);
+    roof.castShadow = true;
+    group.add(roof);
+  } else if (culture === 'east_european') {
+    // 金色圓頂與洋蔥頂：木造教堂＋三座金頂（中大兩小）
+    const church = new THREE.Mesh(new THREE.BoxGeometry(1.3 * s, 0.55 * s, 1.1 * s), new THREE.MeshStandardMaterial({ color: '#8a6b45', roughness: 0.8 }));
+    church.position.y = 0.55 * s;
+    church.castShadow = true;
+    group.add(church);
+
+    const domes: Array<[number, number, number]> = [[0, 0.62, 1.05], [-0.45, 0.4, 1.5], [0.45, 0.4, 1.5]];
+    for (const [dx, r, y] of domes) {
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(r * s, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), goldMat);
+      dome.position.set(dx * s, y * s, 0);
+      dome.castShadow = true;
+      group.add(dome);
+      const cross = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 0.28 * s, 6), goldMat);
+      cross.position.set(dx * s, (y + r * 0.62 + 0.12) * s, 0);
+      group.add(cross);
+    }
+  } else if (culture === 'byzantine') {
+    // 大金頂教堂：聖索菲亞式大圓頂＋環繞小圓頂＋石造主體
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(1.5 * s, 0.6 * s, 1.4 * s), new THREE.MeshStandardMaterial({ color: '#cbb9a0', roughness: 0.7 }));
+    hall.position.y = 0.58 * s;
+    hall.castShadow = true;
+    group.add(hall);
+
+    const bigDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.72 * s, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      goldMat
+    );
+    bigDome.position.y = 0.9 * s;
+    bigDome.castShadow = true;
+    group.add(bigDome);
+
+    const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.04 * s, 0.04 * s, 0.3 * s, 6), goldMat);
+    finial.position.y = 1.75 * s;
+    group.add(finial);
+
+    for (const [ox, oz] of [[-0.62, 0.5], [0.62, 0.5]]) {
+      const small = new THREE.Mesh(
+        new THREE.SphereGeometry(0.26 * s, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        new THREE.MeshStandardMaterial({ color: '#7fa08a', roughness: 0.4, metalness: 0.3 })
+      );
+      small.position.set(ox * s, 0.9 * s, oz * s);
+      small.castShadow = true;
+      group.add(small);
+    }
+  } else if (culture === 'egyptian') {
+    // 馬穆魯克石造清真寺：砂岩主體＋石造圓頂＋兩座高聳細宣禮塔
+    const sandMat = new THREE.MeshStandardMaterial({ color: '#c9a77a', roughness: 0.75 });
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(1.35 * s, 0.55 * s, 1.35 * s), sandMat);
+    hall.position.y = 0.55 * s;
+    hall.castShadow = true;
+    group.add(hall);
+
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.5 * s, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      new THREE.MeshStandardMaterial({ color: '#b8ab90', roughness: 0.6 })
+    );
+    dome.position.y = 0.85 * s;
+    dome.castShadow = true;
+    group.add(dome);
+
+    for (const [ox, oz] of [[-0.68, -0.58], [0.68, -0.58]]) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.09 * s, 0.12 * s, 1.6 * s, 8), sandMat);
+      m.position.set(ox * s, 1.05 * s, oz * s);
+      m.castShadow = true;
+      group.add(m);
+      const top = new THREE.Mesh(new THREE.ConeGeometry(0.13 * s, 0.3 * s, 8), goldMat);
+      top.position.set(ox * s, 1.98 * s, oz * s);
+      group.add(top);
+    }
+  } else if (culture === 'north_european') {
+    // 木造教堂＋長屋＋長船：木造尖頂教堂、橫向長屋、船首龍首長船
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4a2f', roughness: 0.8 });
+    const church = new THREE.Mesh(new THREE.BoxGeometry(0.9 * s, 0.7 * s, 0.9 * s), woodMat);
+    church.position.set(-0.25 * s, 0.62 * s, -0.2 * s);
+    church.castShadow = true;
+    group.add(church);
+
+    const steeple = new THREE.Mesh(new THREE.ConeGeometry(0.55 * s, 0.9 * s, 4), roofDarkMat);
+    steeple.rotation.y = Math.PI / 4;
+    steeple.position.set(-0.25 * s, 1.42 * s, -0.2 * s);
+    steeple.castShadow = true;
+    group.add(steeple);
+
+    // 長屋：橫向木屋＋陡斜屋頂
+    const longhouse = new THREE.Mesh(new THREE.BoxGeometry(1.15 * s, 0.42 * s, 0.6 * s), woodMat);
+    longhouse.position.set(0.35 * s, 0.48 * s, 0.55 * s);
+    longhouse.castShadow = true;
+    group.add(longhouse);
+
+    const longRoof = new THREE.Mesh(new THREE.ConeGeometry(0.72 * s, 0.4 * s, 4), roofDarkMat);
+    longRoof.rotation.y = Math.PI / 4;
+    longRoof.scale.set(1.6, 1, 0.85);
+    longRoof.position.set(0.35 * s, 0.88 * s, 0.55 * s);
+    longRoof.castShadow = true;
+    group.add(longRoof);
+
+    // 長船：細長船身＋龍首船頭
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.0 * s, 0.18 * s, 0.22 * s), woodMat);
+    hull.position.set(0.15 * s, 0.44 * s, -0.85 * s);
+    group.add(hull);
+    const dragonHead = new THREE.Mesh(new THREE.ConeGeometry(0.12 * s, 0.3 * s, 6), goldMat);
+    dragonHead.rotation.z = -Math.PI / 2;
+    dragonHead.position.set(0.72 * s, 0.52 * s, -0.85 * s);
+    group.add(dragonHead);
+  } else if (culture === 'korean') {
+    // 丹青宮殿＋石塔：丹青重簷宮殿、青瓦屋頂、三層石塔
+    const dancheongMat = new THREE.MeshStandardMaterial({ color: '#2e6b4f', roughness: 0.55 });
+    const redMat = new THREE.MeshStandardMaterial({ color: '#a33327', roughness: 0.6 });
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(1.45 * s, 0.5 * s, 1.2 * s), redMat);
+    hall.position.y = 0.52 * s;
+    hall.castShadow = true;
+    group.add(hall);
+
+    const roof1 = new THREE.Mesh(new THREE.ConeGeometry(1.12 * s, 0.36 * s, 4), dancheongMat);
+    roof1.rotation.y = Math.PI / 4;
+    roof1.position.y = 0.92 * s;
+    roof1.castShadow = true;
+    group.add(roof1);
+
+    const tier2 = new THREE.Mesh(new THREE.BoxGeometry(0.7 * s, 0.42 * s, 0.7 * s), redMat);
+    tier2.position.y = 1.22 * s;
+    group.add(tier2);
+
+    const roof2 = new THREE.Mesh(new THREE.ConeGeometry(0.72 * s, 0.34 * s, 4), dancheongMat);
+    roof2.rotation.y = Math.PI / 4;
+    roof2.position.y = 1.6 * s;
+    roof2.castShadow = true;
+    group.add(roof2);
+
+    // 三層石塔
+    const pagodaSizes = [0.42, 0.32, 0.22];
+    pagodaSizes.forEach((w, i) => {
+      const tier = new THREE.Mesh(new THREE.BoxGeometry(w * s, 0.22 * s, w * s), stoneMat);
+      tier.position.set(0.62 * s, (0.46 + i * 0.28) * s, 0.55 * s);
+      tier.castShadow = true;
+      group.add(tier);
+    });
+    const pagodaTop = new THREE.Mesh(new THREE.ConeGeometry(0.12 * s, 0.26 * s, 4), goldMat);
+    pagodaTop.rotation.y = Math.PI / 4;
+    pagodaTop.position.set(0.62 * s, 1.38 * s, 0.55 * s);
+    group.add(pagodaTop);
   } else {
+    // 安全兜底：十三大文化圈皆已有專屬分支，此處僅防未知文化值
     const keep = new THREE.Mesh(new THREE.BoxGeometry(1.1 * s, 1.05 * s, 1.1 * s), new THREE.MeshStandardMaterial({ color: '#b4afa4', roughness: 0.78 }));
     keep.position.y = 0.8 * s;
     keep.castShadow = true;
@@ -1548,6 +1819,8 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     tile: HexTile;
   } | null>(null);
   const [popups, setPopups] = useState<PopupScreenItem[]>([]);
+  // 文化貼圖載入進度：任一圈貼圖載入完成／失敗時重建城市徽章
+  const [cultureArtTick, setCultureArtTick] = useState(0);
 
   const imgCacheRef = useRef<Map<MapStyleId, HTMLImageElement>>(new Map());
   const stateRef = useRef(state);
@@ -1652,6 +1925,14 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       cancelled = true;
     };
   }, [state.mapStyle]);
+
+  // 預載十三圈 3D 文化貼圖；任一圈載入完成／失敗即 bump tick，
+  // 觸發下方城市同步 effect 重建徽章（模型本體不受影響）
+  useEffect(() => {
+    const bump = () => setCultureArtTick((t) => t + 1);
+    preloadCultureArt(bump);
+    return () => removeCultureArtListener(bump);
+  }, []);
 
   const jumpCameraToHex = useCallback(
     (col: number, row: number, dist?: number) => {
@@ -2445,8 +2726,24 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       });
       label.position.set(w.wx, wy + 3.6 + city.scale * 0.42, w.wz);
       api.citiesGroup.add(label);
+
+      // 文化貼圖圓形徽章：浮在城市模型上方、名牌下方的文化主視覺。
+      // 3D 模型本體不動；貼圖未載入／載入失敗時不掛徽章，只留模型與名牌。
+      const medallion = getCultureArtMedallion(city.culture);
+      if (medallion) {
+        const texture = new THREE.CanvasTexture(medallion);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.needsUpdate = true;
+        const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
+        const sprite = new THREE.Sprite(mat);
+        const medallionSize = 1.5 + city.scale * 0.08;
+        sprite.scale.set(medallionSize, medallionSize, 1);
+        sprite.position.set(w.wx, wy + 3.1 + city.scale * 0.42, w.wz);
+        sprite.renderOrder = 20;
+        api.citiesGroup.add(sprite);
+      }
     }
-  }, [state.cities, state.factions, state.mapCols, state.mapRows, state.mapStyle]);
+  }, [state.cities, state.factions, state.mapCols, state.mapRows, state.mapStyle, cultureArtTick]);
 
   // Sync 3D Detailed Architectural Improvement Models
   useEffect(() => {
@@ -2461,7 +2758,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const ownerFaction = tile.ownerFactionId ? state.factions[tile.ownerFactionId] : null;
       const model = createImprovementModel(
         tile.improvement,
-        ownerFaction?.culture ?? 'chinese',
+        ownerFaction?.culture ?? 'north_chinese',
         ownerFaction?.color ?? '#c98a2c'
       );
       if (!model) continue;

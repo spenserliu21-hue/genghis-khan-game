@@ -19,8 +19,16 @@ const SECTION_META = [
   { prefix: '#### H.', factionId: 'khwarazm', regionTag: 'islamic' },
   { prefix: '#### I-1.', factionId: 'europe', regionTag: 'west_europe' },
   { prefix: '#### I-2.', factionId: 'east_europe', regionTag: 'east_europe' },
-  { prefix: '#### J.', factionId: null, regionTag: 'southeast_asia' },
-  { prefix: '#### K.', factionId: null, regionTag: 'frontier' },
+  // J/K became playable factions in v8 (Phase 3B-2): Southeast Asia Alliance & Frontier Alliance.
+  // Their rows no longer carry the "(在野)" city marker (except envoy 周達觀), so the
+  // generator's wandering fallback no longer strips their factionId.
+  { prefix: '#### J.', factionId: 'southeast', regionTag: 'southeast_asia' },
+  { prefix: '#### K.', factionId: 'frontier', regionTag: 'frontier' },
+  // L became a playable faction in v8 (Phase 3B-12): North Europe Alliance.
+  // Four of its 16 generals (Henry III, Richard of Cornwall, Edward I,
+  // Simon de Montfort) moved here from I-1 (Paris -> London); their stats,
+  // birth/death years, loyalty, traits and aptitudes are unchanged.
+  { prefix: '#### L.', factionId: 'north_europe', regionTag: 'north_europe' },
 ];
 
 const CITY_MAP = {
@@ -48,11 +56,18 @@ const CITY_MAP = {
   開城: 'kaesong',
   德里: 'delhi',
   拉合爾: 'lahore',
-  // Southeast Asia mapped to nearest Eurasian hubs in 24-city map
-  河內: 'chengdu',
-  占城: 'linan',
-  吳哥: 'chengdu',
-  蒲甘: 'delhi',
+  // Southeast Asia now has its own cities (v8, 28-city map)
+  河內: 'thanglong',
+  占城: 'thanglong',
+  吳哥: 'angkor',
+  蒲甘: 'angkor',
+  // North Europe & Korea now have their own cities (v8, Phase 3B-12, 34-city map)
+  倫敦: 'london',
+  哥本哈根: 'copenhagen',
+  斯德哥爾摩: 'stockholm',
+  卑爾根: 'bergen',
+  平壤: 'pyongyang',
+  慶州: 'gyeongju',
 };
 
 const LEGACY_IDS = {
@@ -79,7 +94,7 @@ const LEGACY_IDS = {
   姆斯季斯拉夫: 'mstislav',
 };
 
-// The 10 starting faction rulers in 1206
+// The 13 starting faction rulers in 1206 (v8: + southeast 李朝高宗, frontier 塔瑪爾女王, north_europe 亨利三世)
 const STARTING_RULERS = {
   mongol: '鐵木真',
   jin: '完顏璟',
@@ -91,6 +106,9 @@ const STARTING_RULERS = {
   khwarazm: '摩訶末',
   europe: '腓力二世',
   east_europe: '姆斯季斯拉夫',
+  southeast: '李朝高宗',
+  frontier: '塔瑪爾女王',
+  north_europe: '亨利三世',
 };
 
 const RULER_PORTRAIT_URLS = {
@@ -104,6 +122,9 @@ const RULER_PORTRAIT_URLS = {
   khwarazm: '/assets/portraits/khwarazm.jpg',
   europe: '/assets/portraits/europe.jpg',
   east_europe: '/assets/portraits/east_europe.jpg',
+  southeast: '/assets/portraits/custom/custom_14.svg',
+  frontier: '/assets/portraits/custom/custom_34.svg',
+  north_europe: '/assets/portraits/custom/custom_25.svg',
 };
 
 // Portrait pool indices (1..35) per region and gender
@@ -118,6 +139,7 @@ const PORTRAIT_POOLS = {
   east_europe: { male: [31, 32, 33], female: [34] },
   southeast_asia: { male: [14, 16, 5, 10], female: [15, 8] },
   frontier: { male: [24, 32, 33, 2, 4], female: [34, 3] },
+  north_europe: { male: [25, 26, 28, 29, 30], female: [27, 35] },
 };
 
 // 21 Historical father-son lineages from spec 2.2.1 (childName -> fatherName)
@@ -193,6 +215,50 @@ const FATHER_LINKS = {
   // Rus Vladimir
   雅羅斯拉夫二世: '弗謝沃洛德三世',
   '亞歷山大·涅夫斯基': '雅羅斯拉夫二世',
+  // Scotland (Phase 3B-12)
+  '亞歷山大三世': '亞歷山大二世',
+  // Norway (Phase 3B-12)
+  '馬格努斯六世': '哈康四世',
+  // Denmark (Phase 3B-12)
+  '埃里克四世': '瓦爾德馬二世',
+  // Goryeo (Phase 3B-12)
+  '忠宣王王璋': '高麗忠烈王王賰',
+  // Phase 3B-13 (v9, 83 new generals): only new children are linked here,
+  // so no existing general gains a fatherId.
+  // Western Xia
+  '李德任': '李遵頊',
+  '李惟忠': '李德任',
+  '李承禎': '李安全',
+  '察哈公主': '李安全',
+  '察罕': '曲也怯律',
+  '愛魯': '昔里鈐部',
+  // Goryeo
+  '洪茶丘': '洪福源',
+  // Delhi
+  '布格拉汗': '巴爾班',
+  '納西爾丁·穆罕默德': '巴爾班',
+  // Southeast Asia
+  '陳國峴': '陳興道',
+  '班孟': '頗坤西因陀羅提',
+  '樂泰': '蘭甘亨',
+  // Frontier
+  '魯速丹': '塔瑪爾女王',
+  '斯特凡·拉多斯拉夫': '斯特凡·尼曼雅二世',
+  '斯特凡·弗拉迪斯拉夫': '斯特凡·尼曼雅二世',
+  // East Europe
+  '尤里二世': '弗謝沃洛德三世',
+  '德米特里·亞歷山德羅維奇': '亞歷山大·涅夫斯基',
+  '安德洛尼卡二世': '米海爾八世',
+  '斯特凡五世': '貝拉四世',
+  '瓦茨拉夫一世': '普熱米斯爾·奧托卡一世',
+  // North Europe
+  '瓦爾德馬·比爾格松': '比爾格·雅爾',
+  '馬格努斯·拉杜洛斯': '比爾格·雅爾',
+  // West Europe
+  '腓力四世': '腓力三世',
+  '桑喬四世': '阿方索十世',
+  '佩德羅三世': '詹姆士一世',
+  '曼弗雷德': '腓特烈二世',
 };
 
 function stripMd(s) {
@@ -270,7 +336,19 @@ let currentSection = null;
 const records = [];
 let seq = 1;
 
-for (let i = 107; i <= 568; i++) {
+// 分級制度已於 2026-12-21 由使用者決定移除（帶隊傷害一律相同）：
+// 生成器不再解析 SPEC §2.2.2 的分級表、不再產出 tier／signatureTrait 欄位。
+// §2.2.2 兩表已自規格書移除，僅作歷史說明。
+
+// Locate the roster table dynamically (was hardcoded 107..568; doc edits above §2.2 shifted it)
+const rosterStart = lines.findIndex((l) => l.startsWith('### 2.2'));
+const rosterEnd = lines.findIndex((l) => l.startsWith('#### 2.2.1'));
+if (rosterStart < 0 || rosterEnd < 0 || rosterEnd <= rosterStart) {
+  console.error('Roster section boundaries not found in spec');
+  process.exit(1);
+}
+
+for (let i = rosterStart; i < rosterEnd; i++) {
   const line = lines[i] ?? '';
   if (line.startsWith('#### ')) {
     const matched = SECTION_META.find((m) => line.startsWith(m.prefix));
@@ -367,8 +445,8 @@ for (let i = 107; i <= 568; i++) {
   });
 }
 
-if (records.length !== 400) {
-  console.error(`Expected 400 generals, got ${records.length}`);
+if (records.length !== 500) {
+  console.error(`Expected 500 generals, got ${records.length}`);
   process.exit(1);
 }
 
@@ -397,7 +475,7 @@ const finalRecords = records.map(({ fatherName, ...rest }) => {
   return fatherId ? { ...rest, fatherId } : rest;
 });
 
-// Ensure all 10 starting rulers exist and are unique
+// Ensure all 13 starting rulers exist and are unique
 for (const [fid, rName] of Object.entries(STARTING_RULERS)) {
   const found = finalRecords.find((g) => g.factionId === fid && g.isRuler);
   if (!found) {
@@ -468,6 +546,10 @@ export const NAME_POOLS: Record<RegionTag, Record<GeneralGender, string[]>> = {
   frontier: {
     male: ['札木齊', '闊端', '索南堅贊', '巴圖汗', '亞塞', '科斯特亞', '阿爾達', '達賴'],
     female: ['卓瑪', '央金', '塔瑪拉', '阿依努爾', '娜仁', '尼娜', '米娜', '薩拉'],
+  },
+  north_europe: {
+    male: ['埃里克', '哈康', '奧拉夫', '斯韋恩', '克努特', '比爾格', '瓦爾德馬', '馬格努斯', '亨利', '愛德華'],
+    female: ['英格麗德', '西格麗德', '阿斯特麗德', '瑪格麗特', '埃莉諾', '布蘭奇', '伊莎貝拉', '索菲亞'],
   },
 };
 `;

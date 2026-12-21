@@ -165,7 +165,7 @@ export const TalentDiscoveryModal: React.FC<TalentDiscoveryModalProps> = ({
                   {([
                     ['domestic', '內政專長', '智 70–92 / 政 74–94，擅長理財、建設與外交'],
                     ['military', '武力打仗', '統 74–94 / 武 76–95，擅長野戰突擊與攻城'],
-                    ['balanced', '能力平衡', '四維 65–86（10% 奇才 82–92），雙特技'],
+                    ['balanced', '能力平衡', '四維 65–86（10% 奇才 85–96），雙特技'],
                   ] as const).map(([id, title, desc]) => (
                     <button
                       key={id}

@@ -3,13 +3,21 @@ import { Award, Gift, Search, UserCheck, Users, X } from 'lucide-react';
 import {
   getEffectiveGeneralStats,
   getFactionAvailableTreasures,
+  getGeneralDuty,
+  GENERAL_DUTY_LABELS,
+  isGeneralBusy,
   REWARD_GOLD_COST,
   WANDERING_RECRUIT_COST,
 } from '../engine/gameEngine';
 import type { GameState } from '../types/game';
+import { isLoyaltyExempt } from '../types/game';
 
 interface GeneralRosterModalProps {
   state: GameState;
+  /** 開啟時預設分頁（例如尋訪找到人後直達在野分頁）；未指定為「我方現役」 */
+  initialTab?: RosterTab;
+  /** 開啟時預填的搜尋文字（例如尋訪找到的武將名） */
+  initialQuery?: string;
   onRecruitWandering: (generalId: string) => void;
   onRewardGold: (generalId: string) => void;
   onBestowTreasure: (generalId: string, treasureId: string) => void;
@@ -22,11 +30,13 @@ interface GeneralRosterModalProps {
   onClose: () => void;
 }
 
-type RosterTab = 'mine' | 'wandering' | 'unborn' | 'all' | 'deceased' | 'treasures';
+export type RosterTab = 'mine' | 'wandering' | 'unborn' | 'all' | 'deceased' | 'treasures';
 type RosterSortKey = 'total' | 'loyalty' | 'leadership' | 'combat' | 'intellect' | 'politics' | 'age';
 
 export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
   state,
+  initialTab,
+  initialQuery,
   onRecruitWandering,
   onRewardGold,
   onBestowTreasure,
@@ -38,8 +48,8 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
   onFocusCity,
   onClose,
 }) => {
-  const [tab, setTab] = useState<RosterTab>('mine');
-  const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<RosterTab>(initialTab ?? 'mine');
+  const [query, setQuery] = useState(initialQuery ?? '');
   const [factionFilter, setFactionFilter] = useState<string>('all');
   const [sortKey, setSortKey] = useState<RosterSortKey>('total');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -248,6 +258,12 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
           </div>
         )}
 
+        {tab === 'wandering' && (
+          <div style={{ fontSize: 11.5, color: '#bba98b', padding: '8px 18px 0', lineHeight: 1.5 }}>
+            在野武將每季可能流動到其他都市（25% 留在原城），想登庸要趁早；但本季剛尋訪到的人當季不會流動，下一季才恢復流動。流動紀錄見遊戲畫面下方的編年史。
+          </div>
+        )}
+
         <div className="modal-body" style={{ overflowY: 'auto', maxHeight: '66vh' }}>
           {tab === 'treasures' ? (
             <div className="treasure-grid">
@@ -301,7 +317,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                           >
                             {playerActiveGenerals.map((g) => (
                               <option key={g.id} value={g.id}>
-                                {g.name}（忠{g.loyalty}）
+                                {g.name}{isLoyaltyExempt(g) ? '' : `（忠${g.loyalty}）`}
                               </option>
                             ))}
                           </select>
@@ -347,6 +363,14 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                   const isMineActive = g.status === 'active' && g.factionId === state.playerFactionId;
                   const isGovernor = Boolean(city && city.governorGeneralId === g.id);
                   const isAdvisor = advisorId === g.id;
+                  // 目前職務（太守／軍師／帶隊／閒置）：忙碌者不可再任命或調任
+                  const duty = getGeneralDuty(state, g.id);
+                  const dutyClass =
+                    duty === 'governor' ? 'role-gov'
+                    : duty === 'advisor' ? 'role-adv'
+                    : duty === 'leader' ? 'role-leader'
+                    : 'role-idle';
+                  const busy = isGeneralBusy(state, g.id);
                   const eff = getEffectiveGeneralStats(state, g);
                   const canRecruitHere = g.status === 'wandering' && playerCityIds.has(g.cityId);
 
@@ -368,8 +392,9 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                           <strong style={{ fontSize: 13.5 }}>
                             {g.isRuler ? '👑 ' : ''}{g.name}
-                            {isGovernor && <span className="role-badge role-gov">太守</span>}
-                            {isAdvisor && <span className="role-badge role-adv">軍師</span>}
+                            {isMineActive && (
+                              <span className={`role-badge ${dutyClass}`}>{GENERAL_DUTY_LABELS[duty]}</span>
+                            )}
                           </strong>
                           <span
                             className="culture-pill"
@@ -399,7 +424,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                           <span>武 <b>{eff.combat}</b>{eff.bonus.combat > 0 ? <em className="stat-up">+{eff.bonus.combat}</em> : null}</span>
                           <span>智 <b>{eff.intellect}</b>{eff.bonus.intellect > 0 ? <em className="stat-up">+{eff.bonus.intellect}</em> : null}</span>
                           <span>政 <b>{eff.politics}</b>{eff.bonus.politics > 0 ? <em className="stat-up">+{eff.bonus.politics}</em> : null}</span>
-                          <span>忠 <b>{g.loyalty}</b></span>
+                          <span>忠 <b>{isLoyaltyExempt(g) ? '—' : g.loyalty}</b></span>
                         </div>
 
                         <div style={{ fontSize: 10.5, color: '#a8c7b8', marginTop: 2 }}>
@@ -457,18 +482,23 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
 
                         {isMineActive && (
                           <div className="personnel-actions-bar">
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-xs"
-                              onClick={() => onRewardGold(g.id)}
-                              title={`賞賜金 ${REWARD_GOLD_COST}（忠誠 +10）`}
-                            >
-                              賞金{REWARD_GOLD_COST}
-                            </button>
+                            {/* Phase 3C 使用者追加決定：君主／一門忠誠固定 100，賞金按鈕隱藏。 */}
+                            {!isLoyaltyExempt(g) && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-xs"
+                                onClick={() => onRewardGold(g.id)}
+                                title={`賞賜金 ${REWARD_GOLD_COST}（忠誠 +10）`}
+                              >
+                                賞金{REWARD_GOLD_COST}
+                              </button>
+                            )}
                             {city && (
                               <button
                                 type="button"
                                 className="btn btn-sm btn-xs"
+                                disabled={!isGovernor && busy}
+                                title={!isGovernor && busy ? `「${g.name}」已有職務在身（${GENERAL_DUTY_LABELS[duty]}），請先解除職務再任命` : undefined}
                                 onClick={() => onAppointGovernor(city.id, isGovernor ? null : g.id)}
                               >
                                 {isGovernor ? '卸太守' : '任太守'}
@@ -477,6 +507,8 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                             <button
                               type="button"
                               className="btn btn-sm btn-xs"
+                              disabled={!isAdvisor && busy}
+                              title={!isAdvisor && busy ? `「${g.name}」已有職務在身（${GENERAL_DUTY_LABELS[duty]}），請先解除職務再任命` : undefined}
                               onClick={() => onAppointAdvisor(isAdvisor ? null : g.id)}
                             >
                               {isAdvisor ? '卸軍師' : '任軍師'}
@@ -533,6 +565,8 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                                 <button
                                   type="button"
                                   className="btn btn-sm btn-xs"
+                                  disabled={busy}
+                                  title={busy ? `「${g.name}」已有職務在身（${GENERAL_DUTY_LABELS[duty]}），請先解除職務再調任` : undefined}
                                   onClick={() => pickedCity && onTransferGeneral(g.id, pickedCity)}
                                 >
                                   調任
