@@ -39,6 +39,7 @@ import {
   findRoadConnectedCities,
   getCityAvailableCargos,
   getEffectiveGeneralStats,
+  getMoveEncounter,
   investCity,
   isGeneralBusy,
   levyCityEmergency,
@@ -1171,5 +1172,96 @@ describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factio
     const cancelled = cancelRoadBuildPlan(longPlan.state, worker.id);
     expect(cancelled.ok).toBe(true);
     expect(cancelled.state.units[worker.id].roadPlan).toBeNull();
+  });
+
+  it('assigns an active leader in cheat spawn_unit (even when all generals are busy) so units survive endTurn', () => {
+    let state = createInitialGameState('mongol', 'style_a', { lifespanMode: 'immortal' });
+
+    // Case 1: normal idle general available
+    const res1 = applyCheatAction(state, {
+      type: 'spawn_unit',
+      unitType: 'kheshig_guard',
+      cityId: 'karakorum',
+    });
+    expect(res1.ok).toBe(true);
+    const spawnedId1 = res1.state.selectedUnitId!;
+    const spawned1 = res1.state.units[spawnedId1];
+    expect(spawned1).toBeDefined();
+    expect(spawned1.generalId).toBeTruthy();
+    expect(res1.state.generals[spawned1.generalId!].status).toBe('active');
+    const afterTurn1 = endTurn(res1.state);
+    expect(afterTurn1.units[spawnedId1]).toBeDefined();
+
+    // Case 2: all existing Mongol generals are marked busy (leading dummy units)
+    const busyUnits = { ...afterTurn1.units };
+    let seq = 1;
+    for (const g of Object.values(afterTurn1.generals)) {
+      if (g.factionId === 'mongol' && g.status === 'active' && !isGeneralBusy(afterTurn1, g.id)) {
+        const did = `dummy_busy_${seq++}`;
+        busyUnits[did] = {
+          id: did,
+          name: `busy_${g.id}`,
+          type: 'scout',
+          factionId: 'mongol',
+          generalId: g.id,
+          homeCityId: 'karakorum',
+          col: state.cities.karakorum.col,
+          row: state.cities.karakorum.row,
+          ap: 4,
+          maxAp: 4,
+          strength: 100,
+        };
+      }
+    }
+    state = { ...afterTurn1, units: busyUnits };
+    const res2 = applyCheatAction(state, {
+      type: 'spawn_unit',
+      unitType: 'scout',
+      cityId: 'karakorum',
+    });
+    expect(res2.ok).toBe(true);
+    const spawnedId2 = res2.state.selectedUnitId!;
+    const spawned2 = res2.state.units[spawnedId2];
+    expect(spawned2.generalId).toBeTruthy();
+    expect(res2.state.generals[spawned2.generalId!].status).toBe('active');
+    expect(res2.state.generals[spawned2.generalId!].factionId).toBe('mongol');
+    const afterTurn2 = endTurn(res2.state);
+    expect(afterTurn2.units[spawnedId2]).toBeDefined();
+  });
+
+  it('returns an empty-city siege encounter (targetUnitId: null) for undefended enemy cities', () => {
+    let state = createInitialGameState('mongol', 'style_a', { lifespanMode: 'immortal' });
+    const idle = findIdleGeneralsAtCity(state, 'karakorum')[0];
+    const rec = recruitUnit(state, 'karakorum', 'scout', idle.id);
+    expect(rec.ok).toBe(true);
+    state = rec.state;
+    const scout = Object.values(state.units).find(
+      (u) => u.factionId === 'mongol' && u.type === 'scout' && u.generalId === idle.id
+    )!;
+    const enemyCity = state.cities.zhongdu;
+
+    // Remove any units stationed at or adjacent to enemyCity belonging to enemyCity.factionId
+    const cleanedUnits = Object.fromEntries(
+      Object.entries(state.units).filter(
+        ([, u]) =>
+          !(
+            u.factionId === enemyCity.factionId &&
+            hexDistance({ col: u.col, row: u.row }, { col: enemyCity.col, row: enemyCity.row }) <= 1
+          )
+      )
+    );
+    cleanedUnits[scout.id] = {
+      ...scout,
+      col: enemyCity.col - 1,
+      row: enemyCity.row,
+    };
+    state = { ...state, units: cleanedUnits };
+
+    const enc = getMoveEncounter(state, scout.id, enemyCity.col, enemyCity.row);
+    expect(enc).not.toBeNull();
+    expect(enc!.kind).toBe('siege');
+    expect(enc!.targetCityId).toBe(enemyCity.id);
+    expect(enc!.targetUnitId).toBeNull();
+    expect(enc!.cityName).toBe(enemyCity.name);
   });
 });

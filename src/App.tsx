@@ -332,21 +332,36 @@ export const App: React.FC = () => {
   ]);
 
   // Phase 4：消費待顯示結局（沿用 pendingEvent 模式）。
-  // 女兒冊封先決斷（daughterModal 存在時先等），結局達成時彈結局畫面；
+  // 歷史事件／季節奇遇／女兒冊封先決斷，再彈結局畫面；
   // 結局後按「繼續遊戲」即清除，遊戲繼續進行。
   useEffect(() => {
     if (
       !gameState?.pendingEnding ||
       tacticalBattle ||
       battleConfirm ||
+      eventModal ||
+      encounterModal ||
       daughterModal ||
-      endingModal
+      endingModal ||
+      gameState?.pendingEvent ||
+      gameState?.pendingEncounter ||
+      gameState?.pendingDaughterChoice
     )
       return;
     setEndingModal(gameState.pendingEnding);
-    // 只在 pendingEnding 出現／冊封視窗關閉時消費一次。
+    // 只在 pendingEnding 出現／前置視窗關閉時消費一次。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameState?.pendingEnding, tacticalBattle, battleConfirm, daughterModal]);
+  }, [
+    gameState?.pendingEnding,
+    gameState?.pendingEvent,
+    gameState?.pendingEncounter,
+    gameState?.pendingDaughterChoice,
+    tacticalBattle,
+    battleConfirm,
+    eventModal,
+    encounterModal,
+    daughterModal,
+  ]);
 
   // Secret hotkey: Ctrl+Shift+G (or Cmd+Shift+G) toggles the hidden playtest cheat console
   useEffect(() => {
@@ -414,15 +429,35 @@ export const App: React.FC = () => {
     setFocusTarget({ col, row, nonce: Date.now() + Math.random() });
   }, []);
 
+  const resetSessionModals = useCallback(() => {
+    setDrawerMode(null);
+    setRoadPlanDraft(null);
+    setShowCheatModal(false);
+    setShowDiplomacyModal(false);
+    setShowRoyalFamilyModal(false);
+    setShowIntelligenceModal(false);
+    setShowCultureTradeModal(false);
+    setShowGeneralRosterModal(false);
+    setRosterPreset(null);
+    setTalentModalCityId(null);
+    setTacticalBattle(null);
+    setTacticalBattleSession(null);
+    setBattleConfirm(null);
+    setEventModal(null);
+    setEncounterModal(null);
+    setDaughterModal(null);
+    setEndingModal(null);
+  }, []);
+
   const handleStartNewGame = (
     factionId: string,
     mapStyle: MapStyleId,
     options?: NewGameOptions
   ) => {
     playSfx('milestone', soundEnabled);
+    resetSessionModals();
     const initial = createInitialGameState(factionId, mapStyle, options);
     setGameState(initial);
-    setDrawerMode(null);
     const capital = Object.values(initial.cities).find(
       (c) => c.factionId === initial.playerFactionId
     );
@@ -627,7 +662,7 @@ export const App: React.FC = () => {
 
   const handleLoadState = (loaded: GameState) => {
     playSfx('click', soundEnabled);
-    setRoadPlanDraft(null);
+    resetSessionModals();
     setGameState(loaded);
     const cap = Object.values(loaded.cities).find((c) => c.factionId === loaded.playerFactionId);
     if (cap) {
@@ -1378,9 +1413,7 @@ export const App: React.FC = () => {
             onOpenSaveLoad={() => setShowSaveModal(true)}
             onOpenHelp={() => setShowHelpModal(true)}
             onReturnTitle={() => {
-              setDrawerMode(null);
-              setRoadPlanDraft(null);
-              setShowCheatModal(false);
+              resetSessionModals();
               setGameState(null);
             }}
             onQuickSave={handleQuickSave}

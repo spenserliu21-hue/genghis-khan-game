@@ -3,6 +3,7 @@ import { Compass, Gem, Grid3X3, Minus, Plus, Route } from 'lucide-react';
 import { CULTURES, IMPROVEMENT_LABELS, TERRAINS, UNIT_COSTS } from '../data/cultures';
 import { EURASIA_RIVERS } from '../data/eurasiaMap';
 import { SPECIALTIES } from '../data/trade';
+import { getMoveEncounter, type MoveEncounter } from '../engine/gameEngine';
 import type {
   Caravan,
   City,
@@ -1106,6 +1107,20 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     return getReachableHexes(state, selectedUnit);
   }, [state, selectedUnit]);
 
+  const attackableTargets = useMemo(() => {
+    const map = new Map<string, MoveEncounter>();
+    if (!selectedUnit || selectedUnit.factionId !== state.playerFactionId || selectedUnit.type === 'worker') {
+      return map;
+    }
+    for (const n of getNeighbors(selectedUnit.col, selectedUnit.row, state.mapCols, state.mapRows)) {
+      const enc = getMoveEncounter(state, selectedUnit.id, n.col, n.row);
+      if (enc) {
+        map.set(hexKey(n.col, n.row), enc);
+      }
+    }
+    return map;
+  }, [state, selectedUnit]);
+
   const hoveredPath = useMemo(() => {
     if (!reachable || !hoveredKey || !reachable.has(hoveredKey)) return [];
     return reconstructPath(reachable, hoveredKey);
@@ -1707,9 +1722,13 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
     if (
       selectedUnit &&
       selectedUnit.factionId === state.playerFactionId &&
-      reachable?.has(clickedKey) &&
+      (reachable?.has(clickedKey) || attackableTargets.has(clickedKey)) &&
       !(selectedUnit.col === coord.col && selectedUnit.row === coord.row)
     ) {
+      if (attackableTargets.has(clickedKey)) {
+        onMoveUnit(selectedUnit.id, coord.col, coord.row);
+        return;
+      }
       const otherPlayerUnitHere = Object.values(state.units).some(
         (u) =>
           u.id !== selectedUnit.id &&
@@ -1847,6 +1866,16 @@ export const HexMapCanvas: React.FC<HexMapCanvasProps> = ({
           {hoveredTile.hasRoad && !hoveredCity && ' ｜ 街道'}
           {hoveredTile.improvement !== 'none' &&
             ` ｜ ${IMPROVEMENT_LABELS[hoveredTile.improvement]}`}
+          {selectedUnit &&
+            hoveredKey &&
+            attackableTargets.has(hoveredKey) &&
+            (() => {
+              const enc = attackableTargets.get(hoveredKey)!;
+              if (enc.blockedReason) return ` ｜ 無法攻擊：${enc.blockedReason}`;
+              return enc.targetUnitId
+                ? ` ｜ ⚔ 點擊開戰（${enc.kind === 'siege' ? '攻城戰' : '野戰'}）`
+                : ` ｜ ⚑ 點擊直接佔領空城「${enc.cityName ?? ''}」`;
+            })()}
           {selectedUnit &&
             reachable?.has(hoveredKey!) &&
             hoveredKey !== hexKey(selectedUnit.col, selectedUnit.row) &&
