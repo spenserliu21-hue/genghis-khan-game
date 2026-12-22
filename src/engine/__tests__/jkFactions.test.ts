@@ -64,8 +64,8 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
     expect(coords.size).toBe(34);
 
     const expected: Record<string, { col: number; row: number; factionId: string }> = {
-      thanglong: { col: 180, row: 77, factionId: 'southeast' },
-      angkor: { col: 172, row: 80, factionId: 'southeast' },
+      thanglong: { col: 175, row: 79, factionId: 'southeast' },
+      angkor: { col: 173, row: 85, factionId: 'southeast' },
       sarai: { col: 94, row: 40, factionId: 'frontier' },
       tbilisi: { col: 90, row: 52, factionId: 'frontier' },
     };

@@ -31,8 +31,8 @@ import type { CultureId, ImprovementType, MapStyleId } from '../types/game';
 
 export type ImprovementArtType = Exclude<ImprovementType, 'none'>;
 
-/** 設施圖版本：'scene' 場景式（A–E）、'single' 單棟大型建築（F）。 */
-export type ImprovementArtVariant = 'scene' | 'single';
+/** 設施圖版本：'scene' 場景式（A/B/C/E）、'single' 單棟建築（F）、'culture_d' 13×9 全文化單棟（D）。 */
+export type ImprovementArtVariant = 'scene' | 'single' | 'culture_d';
 
 type ArtStatus = 'loading' | 'ready' | 'failed';
 
@@ -52,22 +52,32 @@ function notify(): void {
   listeners.forEach((fn) => fn());
 }
 
-/** 地圖風格對應的設施圖版本：只有風格 F 用單棟圖，其餘皆場景圖。 */
+/** 地圖風格對應的設施圖版本：風格 D/G/H 用 13×9 全文化無縫單棟圖，風格 F 用單棟圖，其餘皆場景圖。 */
 export function getImprovementArtVariant(styleId: MapStyleId): ImprovementArtVariant {
+  if (styleId === 'style_d' || styleId === 'style_g' || styleId === 'style_h') return 'culture_d';
   return styleId === 'style_f' ? 'single' : 'scene';
 }
 
 /**
  * 該設施在該格文化圈下的文化 id（按文化分版擴充口）：
- * 農田不列入按文化分版（使用者決定），永遠回傳 undefined、
- * 用共用麥田圖；其餘設施原樣回傳該格文化圈。
+ * 風格 F（'single'）農田不列入按文化分版，永遠回傳 undefined；
+ * 風格 D（'culture_d'）全 9 種設施（含農田）皆按文化分版。
  */
 export function getImprovementCultureId(
   type: ImprovementArtType,
   cultureId?: CultureId,
+  variant: ImprovementArtVariant = 'single',
 ): CultureId | undefined {
-  if (type === 'farm') return undefined;
+  if (variant !== 'culture_d' && type === 'farm') return undefined;
   return cultureId;
+}
+
+/** 風格 D 某文化圈的專屬無縫單棟圖路徑（13 文化 × 9 種設施＝117 張，含農田）。 */
+export function getImprovementArtStyleDPath(
+  type: ImprovementArtType,
+  cultureId: CultureId = 'west_european',
+): string {
+  return `/assets/improvements/d/${cultureId}/${type}.webp`;
 }
 
 /** 風格 F 某文化圈的專屬單棟圖路徑（下一批 104 張圖的落點）。 */
@@ -80,17 +90,20 @@ export function getImprovementArtCulturePath(
 
 /**
  * 某設施在某版本的圖片路徑（純函式，供測試與除錯）。
- * 查圖順序：'scene' 版一律用場景圖（文化不影響）；'single' 版
- * 有文化 id 時先指該文化專屬圖（檔案不存在時載入器自動退回
- * 通用版，見 ensureImprovementArt），無文化 id 或農田時用通用版。
+ * 查圖順序：'scene' 版一律用場景圖；'culture_d' 版（風格 D）全 9 種
+ * 設施（含農田）依文化指到 `/assets/improvements/d/<culture>/<type>.webp`；
+ * 'single' 版（風格 F）有文化 id 時先指專屬圖，無文化 id 或農田用通用版。
  */
 export function getImprovementArtPath(
   type: ImprovementArtType,
   variant: ImprovementArtVariant = 'scene',
   cultureId?: CultureId,
 ): string {
+  if (variant === 'culture_d') {
+    return getImprovementArtStyleDPath(type, cultureId ?? 'west_european');
+  }
   if (variant === 'single') {
-    const culture = getImprovementCultureId(type, cultureId);
+    const culture = getImprovementCultureId(type, cultureId, variant);
     if (culture) return getImprovementArtCulturePath(type, culture);
     return IMPROVEMENT_ART_STYLE_F[type];
   }
@@ -102,7 +115,7 @@ function cacheKey(
   variant: ImprovementArtVariant,
   cultureId?: CultureId,
 ): string {
-  const culture = getImprovementCultureId(type, cultureId);
+  const culture = getImprovementCultureId(type, cultureId, variant);
   return `${variant}:${culture ?? 'generic'}:${type}`;
 }
 
@@ -118,13 +131,16 @@ export function ensureImprovementArt(
   const img = new Image();
   const entry: ArtEntry = { img, status: 'loading' };
   cache.set(key, entry);
-  // 文化專屬圖不存在時退回通用版（只重試一次）：先試專屬圖路徑，
-  // 失敗再試同版本的通用圖；通用圖也失敗才標 failed。
+  // 文化專屬圖不存在時退回預設／通用版（只重試一次）。
   const primaryPath = getImprovementArtPath(type, variant, cultureId);
   const fallbackPath =
-    variant === 'single' && getImprovementCultureId(type, cultureId)
-      ? IMPROVEMENT_ART_STYLE_F[type]
-      : null;
+    variant === 'culture_d'
+      ? cultureId && cultureId !== 'west_european'
+        ? getImprovementArtStyleDPath(type, 'west_european')
+        : null
+      : variant === 'single' && getImprovementCultureId(type, cultureId, variant)
+        ? IMPROVEMENT_ART_STYLE_F[type]
+        : null;
   let fallbackTried = false;
   img.onload = () => {
     entry.status = 'ready';

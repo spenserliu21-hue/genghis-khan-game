@@ -112,10 +112,21 @@ describe('Phase 3B-13: roster 500, skill alignment', () => {
       'leadership', 'combat', 'intellect', 'politics',
       'loyalty', 'isRuler', 'title', 'aptitudes', 'traits', 'traitNote',
     ] as const;
+    // 開局現役卻誤駐他國城市的 20 位已知資料錯配，已修正改駐己方都市。
+    const fixedStation = new Set([
+      '嚴實', '張柔',
+      '薩迦·班智達',
+      '科丹汗', '弗謝沃洛德三世', '斯特凡·尼曼雅二世', '亨利克一世',
+      '康拉德一世·馬佐夫舍', '雅羅斯拉夫二世', '聖薩瓦', '萊謝克一世', '鮑里爾',
+      '塔瑪爾女王', '喬治四世', '扎卡雷·姆哈爾格爾澤利', '利奧一世',
+      '狄奧多爾一世·拉斯卡利斯', '阿萊克修斯一世·科穆寧',
+      '狄奧多爾·科穆寧·杜卡斯', '伊凡·扎卡良',
+    ]);
     for (const old of snapshot) {
       const now = byName.get(old.name);
       expect(now, `missing general: ${old.name}`).toBeDefined();
       for (const f of fields) {
+        if (fixedStation.has(old.name) && (f === 'cityId' || f === 'homeCityId')) continue;
         expect(JSON.stringify(now![f] ?? null), `${old.name}.${f}`).toBe(JSON.stringify(old[f] ?? null));
       }
       expect(fatherName(now!), `${old.name}.fatherId`).toBe(oldFatherName(old));

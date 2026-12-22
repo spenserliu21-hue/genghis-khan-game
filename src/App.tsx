@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Scroll } from 'lucide-react';
 import { CheatConsoleModal } from './components/CheatConsoleModal';
+import { CityCaptureModal } from './components/CityCaptureModal';
 import { ChronicleLog } from './components/ChronicleLog';
 import { CultureTradeModal } from './components/CultureTradeModal';
 import { DiplomacyModal } from './components/DiplomacyModal';
@@ -38,6 +39,7 @@ import {
   disbandUnit,
   discoverNewGeneral,
   dismissGeneral,
+  dismissPendingCityCapture,
   dispatchCaravan,
   endTurn,
   expandRoadWaypoints,
@@ -54,9 +56,12 @@ import {
   recruitWanderingGeneral,
   replaceUnitLeader,
   reliefCity,
+  resolveCityCaptureCaptive,
   rewardGeneralGold,
   searchGenerals,
+  setCityDelegated,
   setCityTaxRate,
+  setNationDelegated,
   transferGeneral,
   unequipTreasure,
   upgradeCityScale,
@@ -88,6 +93,7 @@ import {
 } from './engine/seasonalEncounters';
 import type {
   BuildActionType,
+  CaptiveDisposalAction,
   CultureId,
   GameState,
   General,
@@ -222,7 +228,7 @@ export const App: React.FC = () => {
     const playerInvolved =
       attacker.factionId === gameState.playerFactionId ||
       target.factionId === gameState.playerFactionId;
-    if (playerInvolved) {
+    if (playerInvolved && !gameState.nationDelegated) {
       const session = createBattleSession(
         gameState,
         pending.attackerUnitId,
@@ -254,7 +260,8 @@ export const App: React.FC = () => {
       const res = resolvePendingBattle(gameState);
       setGameState(res.state);
       if (res.summary) {
-        const parts = [`AI 遭遇戰：${res.summary.winnerName}獲勝`];
+        const prefix = playerInvolved ? '【全國委任】自動戰鬥結算' : 'AI 遭遇戰';
+        const parts = [`${prefix}：${res.summary.winnerName}獲勝`];
         if (res.summary.killedUnitNames.length > 0) {
           parts.push(`陣亡：${res.summary.killedUnitNames.join('、')}`);
         }
@@ -271,15 +278,24 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameState?.pendingBattle, tacticalBattle, battleConfirm]);
 
+  const activeCityCapture = gameState?.pendingCityCaptures?.[0] ?? null;
+
   // Phase 3C-3：消費待決歷史事件（沿用 pendingBattle 模式）。
   // 玩家勢力事件由 endTurn 評估後寫入 pendingEvent；戰術戰場或遭遇
   // 確認視窗開啟時先等，關閉後再彈事件視窗；選完分支才套用效果。
   useEffect(() => {
-    if (!gameState?.pendingEvent || tacticalBattle || battleConfirm || eventModal) return;
+    if (
+      !gameState?.pendingEvent ||
+      tacticalBattle ||
+      battleConfirm ||
+      activeCityCapture ||
+      eventModal
+    )
+      return;
     setEventModal(gameState.pendingEvent);
     // 只在 pendingEvent 出現／戰場關閉時消費一次。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameState?.pendingEvent, tacticalBattle, battleConfirm]);
+  }, [gameState?.pendingEvent, tacticalBattle, battleConfirm, activeCityCapture]);
 
   // Phase 3C-4：消費待決季節奇遇（沿用 pendingEvent 模式）。
   // 玩家勢力選擇型奇遇（SE-03／SE-09）由 endTurn 評估後寫入
@@ -290,6 +306,7 @@ export const App: React.FC = () => {
       !gameState?.pendingEncounter ||
       tacticalBattle ||
       battleConfirm ||
+      activeCityCapture ||
       eventModal ||
       encounterModal ||
       gameState?.pendingEvent
@@ -299,7 +316,13 @@ export const App: React.FC = () => {
     // 只在 pendingEncounter 出現／事件視窗關閉時消費一次；pendingEvent
     // 列入依賴，歷史事件決斷後（pendingEvent 清除）才輪到奇遇視窗。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameState?.pendingEncounter, gameState?.pendingEvent, tacticalBattle, battleConfirm]);
+  }, [
+    gameState?.pendingEncounter,
+    gameState?.pendingEvent,
+    tacticalBattle,
+    battleConfirm,
+    activeCityCapture,
+  ]);
 
   // Phase 4：消費待決君主女兒冊封（沿用 pendingEvent 模式）。
   // 女兒滿 15 歲（快速成長為 6 歲）時由 endTurn 寫入 pendingDaughterChoice；
@@ -310,6 +333,7 @@ export const App: React.FC = () => {
       !gameState?.pendingDaughterChoice ||
       tacticalBattle ||
       battleConfirm ||
+      activeCityCapture ||
       eventModal ||
       encounterModal ||
       daughterModal ||
@@ -327,6 +351,7 @@ export const App: React.FC = () => {
     gameState?.pendingEncounter,
     tacticalBattle,
     battleConfirm,
+    activeCityCapture,
     eventModal,
     encounterModal,
   ]);
@@ -339,6 +364,7 @@ export const App: React.FC = () => {
       !gameState?.pendingEnding ||
       tacticalBattle ||
       battleConfirm ||
+      activeCityCapture ||
       eventModal ||
       encounterModal ||
       daughterModal ||
@@ -358,6 +384,7 @@ export const App: React.FC = () => {
     gameState?.pendingDaughterChoice,
     tacticalBattle,
     battleConfirm,
+    activeCityCapture,
     eventModal,
     encounterModal,
     daughterModal,
@@ -1344,7 +1371,7 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleEndTurn = () => {
+  const handleEndTurn = useCallback(() => {
     setGameState((prev) => {
       if (!prev) return prev;
       const prevGold = prev.factions[prev.playerFactionId]?.gold ?? 0;
@@ -1369,7 +1396,141 @@ export const App: React.FC = () => {
       saveGameToSlot(AUTO_SAVE_SLOT, '自動存檔（每季更新）', next);
       return { ...next, aiDiplomacyAlerts: [] };
     });
-  };
+  }, [soundEnabled, pushMapEffect, notify]);
+
+  const handleToggleNationDelegation = useCallback(
+    (explicit?: boolean) => {
+      setGameState((prev) => {
+        if (!prev) return prev;
+        const target = explicit !== undefined ? explicit : !prev.nationDelegated;
+        const res = setNationDelegated(prev, target);
+        if (!res.ok && res.error) {
+          notify(res.error, 'error');
+          return res.state;
+        }
+        playSfx('click', soundEnabled);
+        notify(
+          target
+            ? '已開啟「全國 AI 委任」，AI 將自動接管內政、外交與作戰（隨時可解除）！'
+            : '已解除全國委任，回歸玩家親自統治。',
+          'info'
+        );
+        return res.state;
+      });
+    },
+    [soundEnabled, notify]
+  );
+
+  const handleToggleCityDelegation = useCallback(
+    (cityId: string, delegated: boolean) => {
+      setGameState((prev) => {
+        if (!prev) return prev;
+        const res = setCityDelegated(prev, cityId, delegated);
+        if (!res.ok && res.error) {
+          notify(res.error, 'error');
+          return res.state;
+        }
+        const cityName = prev.cities[cityId]?.name ?? '都市';
+        playSfx('click', soundEnabled);
+        notify(
+          delegated
+            ? `已將「${cityName}」委任 AI 治理（僅接管本城內政／建設／商隊）。`
+            : `已解除「${cityName}」委任，回歸手動管理。`,
+          'info'
+        );
+        return res.state;
+      });
+    },
+    [soundEnabled, notify]
+  );
+
+  const handleResolveCaptive = useCallback(
+    (generalId: string, action: CaptiveDisposalAction) => {
+      setGameState((prev) => {
+        if (!prev) return prev;
+        const res = resolveCityCaptureCaptive(prev, generalId, action);
+        if (!res.ok && res.error) {
+          notify(res.error, 'error');
+          return res.state;
+        }
+        playSfx(action === 'execute' ? 'demolish' : action === 'recruit' ? 'milestone' : 'click', soundEnabled);
+        return res.state;
+      });
+    },
+    [soundEnabled, notify]
+  );
+
+  const handleDismissCityCapture = useCallback(() => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = dismissPendingCityCapture(prev);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+        return res.state;
+      }
+      playSfx('click', soundEnabled);
+      return res.state;
+    });
+  }, [soundEnabled, notify]);
+
+  // 全國 AI 委任自動推進回合：有阻擋式彈窗或待決事件時自動暫停，避免覆蓋選擇。
+  useEffect(() => {
+    if (!gameState?.started || !gameState.nationDelegated) return;
+    const isBlocked = Boolean(
+      tacticalBattle ||
+        battleConfirm ||
+        activeCityCapture ||
+        eventModal ||
+        encounterModal ||
+        daughterModal ||
+        endingModal ||
+        showSaveModal ||
+        showDiplomacyModal ||
+        showIntelligenceModal ||
+        showRoyalFamilyModal ||
+        showGeneralRosterModal ||
+        showCultureTradeModal ||
+        showCheatModal ||
+        showHelpModal ||
+        talentModalCityId ||
+        gameState.pendingBattle ||
+        gameState.pendingEvent ||
+        gameState.pendingEncounter ||
+        gameState.pendingDaughterChoice ||
+        gameState.pendingEnding
+    );
+    if (isBlocked) return;
+    const timer = window.setTimeout(() => {
+      handleEndTurn();
+    }, 1300);
+    return () => window.clearTimeout(timer);
+  }, [
+    gameState?.started,
+    gameState?.nationDelegated,
+    gameState?.turn,
+    gameState?.pendingBattle,
+    gameState?.pendingEvent,
+    gameState?.pendingEncounter,
+    gameState?.pendingDaughterChoice,
+    gameState?.pendingEnding,
+    tacticalBattle,
+    battleConfirm,
+    activeCityCapture,
+    eventModal,
+    encounterModal,
+    daughterModal,
+    endingModal,
+    showSaveModal,
+    showDiplomacyModal,
+    showIntelligenceModal,
+    showRoyalFamilyModal,
+    showGeneralRosterModal,
+    showCultureTradeModal,
+    showCheatModal,
+    showHelpModal,
+    talentModalCityId,
+    handleEndTurn,
+  ]);
 
   const handleQuickSave = () => {
     if (!gameState) return;
@@ -1417,6 +1578,7 @@ export const App: React.FC = () => {
               setGameState(null);
             }}
             onQuickSave={handleQuickSave}
+            onToggleNationDelegation={() => handleToggleNationDelegation()}
             onSecretSeasonClick={handleSecretSeasonClick}
           />
 
@@ -1478,6 +1640,8 @@ export const App: React.FC = () => {
                   onAppointGovernor={handleAppointGovernor}
                   onReliefCity={handleReliefCity}
                   onLevyCityEmergency={handleLevyCityEmergency}
+                  onToggleCityDelegation={handleToggleCityDelegation}
+                  onToggleNationDelegation={(val) => handleToggleNationDelegation(val)}
                   roadPlanDraft={roadPlanDraft}
                   roadPlanPreview={roadPlanPreview}
                   onStartRoadPlan={handleStartRoadPlan}
@@ -1496,6 +1660,19 @@ export const App: React.FC = () => {
               )}
 
               <ChronicleLog logs={gameState.logs} />
+
+              {gameState.nationDelegated && (
+                <div className="delegation-banner">
+                  <span>🤖 全國 AI 委任接管中 — AI 正在自動治理內政、外交與作戰</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-delegated-active"
+                    onClick={() => handleToggleNationDelegation(false)}
+                  >
+                    解除全國委任（回歸玩家控制）
+                  </button>
+                </div>
+              )}
 
               {toast && (
                 <div className={`event-scroll-banner ${toast.kind === 'error' ? 'is-error' : ''}`}>
@@ -1552,7 +1729,15 @@ export const App: React.FC = () => {
         />
       )}
 
-      {eventModal && gameState && getHistoricalEvent(eventModal.eventId) && (
+      {activeCityCapture && !tacticalBattle && !battleConfirm && (
+        <CityCaptureModal
+          capture={activeCityCapture}
+          onResolveCaptive={handleResolveCaptive}
+          onClose={handleDismissCityCapture}
+        />
+      )}
+
+      {eventModal && !activeCityCapture && gameState && getHistoricalEvent(eventModal.eventId) && (
         <EventChoiceModal
           state={gameState}
           event={getHistoricalEvent(eventModal.eventId)!}

@@ -218,13 +218,12 @@ describe('getMoveEncounter（玩家移動遭遇判定）', () => {
 });
 
 describe('captureCity（佔領都市）', () => {
-  it('都市改屬、太守與駐軍武將下野在野、軍師清除、寶物歸入城庫', () => {
+  it('原勢力仍有其他都市時：城內太守與駐軍撤退至最近友城，保留寶物與忠誠', () => {
     const { state, city } = siegeWorldState();
     const withGov = stationSongGenerals(state, city);
     const governorId = withGov.cities[city.id].governorGeneralId!;
     const advisorId = withGov.factions.song.advisorGeneralId!;
     const governor = withGov.generals[governorId];
-    // 給太守一件寶物，驗證歸入城庫
     const treasureId = Object.keys(withGov.treasures)[0];
     const patched: GameState = {
       ...withGov,
@@ -243,22 +242,25 @@ describe('captureCity（佔領都市）', () => {
     };
     const cap = captureCity(patched, city.id, 'mongol');
     expect(cap.ok).toBe(true);
+    expect(cap.factionEliminated).toBe(false);
+    expect(cap.retreatCityId).toBeTruthy();
     expect(cap.state.cities[city.id].factionId).toBe('mongol');
     expect(cap.state.cities[city.id].governorGeneralId).toBeNull();
     // 城格地塊領土一併改屬
     expect(cap.state.tiles[`${city.col},${city.row}`].ownerFactionId).toBe('mongol');
+    // 太守與軍師皆撤退至友城，維持現役與寶物
     const govAfter = cap.state.generals[governorId];
-    expect(govAfter.status).toBe('wandering');
-    expect(govAfter.factionId).toBeNull();
-    expect(govAfter.role).toBe('wandering');
-    expect(govAfter.cityId).toBe(city.id);
-    expect(govAfter.treasureIds).toEqual([]);
-    expect(cap.state.treasures[treasureId].ownerGeneralId).toBeNull();
-    expect(cap.state.treasures[treasureId].cityId).toBe(city.id);
+    expect(govAfter.status).toBe('active');
+    expect(govAfter.factionId).toBe('song');
+    expect(govAfter.cityId).toBe(cap.retreatCityId);
+    expect(govAfter.treasureIds).toEqual([treasureId]);
+    expect(cap.state.treasures[treasureId].ownerGeneralId).toBe(governorId);
     const advisorAfter = cap.state.generals[advisorId];
-    expect(advisorAfter.status).toBe('wandering');
-    expect(cap.state.factions.song.advisorGeneralId).toBeNull();
-    expect(cap.releasedGeneralNames).toContain(governor.name);
+    expect(advisorAfter.status).toBe('active');
+    expect(advisorAfter.cityId).toBe(cap.retreatCityId);
+    expect(cap.retreatedGeneralNames).toContain(governor.name);
+    expect(cap.state.pendingCityCaptures?.length).toBe(1);
+    expect(cap.state.pendingCityCaptures?.[0].factionEliminated).toBe(false);
     expect(cap.state.logs[0].text).toContain(city.name);
     // 未參戰的原勢力部隊留在原地
     expect(cap.state.units).toBeDefined();
@@ -389,9 +391,10 @@ describe('攻城勝利回寫（applyBattleResultToState）', () => {
     expect(next.units[attacker.id].row).toBe(city.row);
     // 守方部隊陣亡刪除
     expect(next.units[defender.id]).toBeUndefined();
-    // 太守下野在野
+    // 原勢力仍有其他都市，太守撤退至友城維持現役
     const governorId = withGov.cities[city.id].governorGeneralId!;
-    expect(next.generals[governorId].status).toBe('wandering');
+    expect(next.generals[governorId].status).toBe('active');
+    expect(next.generals[governorId].cityId).not.toBe(city.id);
     expect(next.logs.some((l) => l.text.includes(`攻陷「${city.name}」`))).toBe(true);
   });
 

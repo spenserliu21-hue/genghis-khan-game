@@ -94,6 +94,7 @@ export function migrateGameState(raw: GameState): GameState {
       culture,
       specialtyId,
       specialty: city.specialty ?? SPECIALTIES[specialtyId].name,
+      delegated: Boolean(city.delegated),
       cultureLevels: {
         ...baseLevels,
         ...city.cultureLevels,
@@ -138,6 +139,8 @@ export function migrateGameState(raw: GameState): GameState {
     // Phase 4（王室傳承）：子嗣成長模式預設 15 歲成年；待決女兒／已達成
     // 結局／待顯示結局補預設值（舊存檔讀入時不彈出未決斷的視窗）。
     growthMode: raw.growthMode ?? 'normal',
+    nationDelegated: Boolean(raw.nationDelegated),
+    pendingCityCaptures: Array.isArray(raw.pendingCityCaptures) ? raw.pendingCityCaptures : [],
     pendingDaughterChoice: raw.pendingDaughterChoice ?? null,
     endingsAchieved: Array.isArray(raw.endingsAchieved) ? raw.endingsAchieved : [],
     pendingEnding: raw.pendingEnding ?? null,

@@ -499,8 +499,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'baghdad',
     name: '巴格達',
-    col: 90,
-    row: 62,
+    col: 98,
+    row: 63,
     factionId: 'khwarazm',
     culture: 'islamic',
     scale: 4,
@@ -514,7 +514,7 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'cairo',
     name: '開羅',
-    col: 69,
+    col: 72,
     row: 71,
     factionId: 'khwarazm',
     culture: 'egyptian',
@@ -546,7 +546,7 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'venice',
     name: '威尼斯',
-    col: 42,
+    col: 45,
     row: 48,
     factionId: 'europe',
     culture: 'west_european',
@@ -561,7 +561,7 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'rome',
     name: '羅馬',
-    col: 45,
+    col: 46,
     row: 53,
     factionId: 'europe',
     culture: 'west_european',
@@ -614,7 +614,7 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'london',
     name: '倫敦',
-    col: 14,
+    col: 25,
     row: 39,
     factionId: 'north_europe',
     culture: 'north_european',
@@ -629,8 +629,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'copenhagen',
     name: '哥本哈根',
-    col: 35,
-    row: 28,
+    col: 40,
+    row: 33,
     factionId: 'north_europe',
     culture: 'north_european',
     scale: 3,
@@ -644,8 +644,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'stockholm',
     name: '斯德哥爾摩',
-    col: 38,
-    row: 24,
+    col: 47,
+    row: 25,
     factionId: 'north_europe',
     culture: 'north_european',
     scale: 3,
@@ -659,8 +659,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'bergen',
     name: '卑爾根',
-    col: 22,
-    row: 30,
+    col: 36,
+    row: 26,
     factionId: 'north_europe',
     culture: 'north_european',
     scale: 3,
@@ -723,8 +723,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'pyongyang',
     name: '平壤',
-    col: 200,
-    row: 55,
+    col: 202,
+    row: 56,
     factionId: 'goryeo',
     culture: 'korean',
     scale: 3,
@@ -738,8 +738,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'gyeongju',
     name: '慶州',
-    col: 204,
-    row: 62,
+    col: 206,
+    row: 61,
     factionId: 'goryeo',
     culture: 'korean',
     scale: 3,
@@ -787,8 +787,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'thanglong',
     name: '昇龍',
-    col: 180,
-    row: 77,
+    col: 175,
+    row: 79,
     factionId: 'southeast',
     culture: 'southeast',
     scale: 3,
@@ -802,8 +802,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'angkor',
     name: '吳哥',
-    col: 172,
-    row: 80,
+    col: 173,
+    row: 85,
     factionId: 'southeast',
     culture: 'southeast',
     scale: 4,
@@ -1268,8 +1268,24 @@ export function buildEurasiaWorld(playerFactionId: string): {
 
   const generals: Record<string, General> = {};
   for (const g of GENERAL_SEEDS) {
+    let cityId = g.cityId;
+    let homeCityId = g.homeCityId;
+    // 防呆校正：開局現役武將的駐城若不屬於所屬勢力，自動改派回該勢力首座都市。
+    if (
+      g.status === 'active' &&
+      g.factionId &&
+      (!cities[cityId] || cities[cityId].factionId !== g.factionId)
+    ) {
+      const fallbackCity = Object.values(cities).find((c) => c.factionId === g.factionId);
+      if (fallbackCity) {
+        cityId = fallbackCity.id;
+        homeCityId = fallbackCity.id;
+      }
+    }
     generals[g.id] = {
       ...g,
+      cityId,
+      homeCityId,
       aptitudes: { ...g.aptitudes },
       traits: [...g.traits],
       treasureIds: [...g.treasureIds],

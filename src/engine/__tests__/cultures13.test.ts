@@ -68,12 +68,12 @@ const NEW_CITIES: Record<
   string,
   { col: number; row: number; factionId: string; culture: string; specialtyId: string }
 > = {
-  london: { col: 14, row: 39, factionId: 'north_europe', culture: 'north_european', specialtyId: 'wine_wool' },
-  copenhagen: { col: 35, row: 28, factionId: 'north_europe', culture: 'north_european', specialtyId: 'amber_honey' },
-  stockholm: { col: 38, row: 24, factionId: 'north_europe', culture: 'north_european', specialtyId: 'furs_dairy' },
-  bergen: { col: 22, row: 30, factionId: 'north_europe', culture: 'north_european', specialtyId: 'furs_dairy' },
-  pyongyang: { col: 200, row: 55, factionId: 'goryeo', culture: 'korean', specialtyId: 'korean_ginseng' },
-  gyeongju: { col: 204, row: 62, factionId: 'goryeo', culture: 'korean', specialtyId: 'korean_ginseng' },
+  london: { col: 25, row: 39, factionId: 'north_europe', culture: 'north_european', specialtyId: 'wine_wool' },
+  copenhagen: { col: 40, row: 33, factionId: 'north_europe', culture: 'north_european', specialtyId: 'amber_honey' },
+  stockholm: { col: 47, row: 25, factionId: 'north_europe', culture: 'north_european', specialtyId: 'furs_dairy' },
+  bergen: { col: 36, row: 26, factionId: 'north_europe', culture: 'north_european', specialtyId: 'furs_dairy' },
+  pyongyang: { col: 202, row: 56, factionId: 'goryeo', culture: 'korean', specialtyId: 'korean_ginseng' },
+  gyeongju: { col: 206, row: 61, factionId: 'goryeo', culture: 'korean', specialtyId: 'korean_ginseng' },
 };
 
 /** 在指定都市附近找一塊可築新城的空地（距離現有都市 ≥3 格，離目標都市最近；
@@ -427,12 +427,12 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
   it('places London and Pyongyang surroundings in the new culture circles (Voronoi)', () => {
     const state = createInitialGameState('mongol');
     // 倫敦周邊 → 北歐圈；平壤周邊 → 高麗圈；哥本哈根周邊 → 北歐圈
-    expect(getCultureAt(state.cities, 16, 38)).toBe('north_european');
-    expect(getNearestCity(state.cities, 16, 38)?.id).toBe('london');
-    expect(getCultureAt(state.cities, 198, 54)).toBe('korean');
-    expect(getNearestCity(state.cities, 198, 54)?.id).toBe('pyongyang');
-    expect(getCultureAt(state.cities, 36, 27)).toBe('north_european');
-    expect(getNearestCity(state.cities, 36, 27)?.id).toBe('copenhagen');
+    expect(getCultureAt(state.cities, 24, 38)).toBe('north_european');
+    expect(getNearestCity(state.cities, 24, 38)?.id).toBe('london');
+    expect(getCultureAt(state.cities, 200, 55)).toBe('korean');
+    expect(getNearestCity(state.cities, 200, 55)?.id).toBe('pyongyang');
+    expect(getCultureAt(state.cities, 40, 32)).toBe('north_european');
+    expect(getNearestCity(state.cities, 40, 32)?.id).toBe('copenhagen');
     // 既有判定不變：臨安附近仍是華南、巴黎附近仍是西歐
     expect(getCultureAt(state.cities, 192, 62)).toBe('south_chinese');
     expect(getCultureAt(state.cities, 28, 45)).toBe('west_european');

@@ -301,14 +301,17 @@ function buildStyledAlbedoTexture(
   ctx.drawImage(img, 0, 0, tw, th);
 
   // Subtle tiled micro-detail terrain grain so close-up zooming feels crisp & tactile
-  const grainPat = ctx.createPattern(getMicroDetailCanvas(), 'repeat');
-  if (grainPat) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'soft-light';
-    ctx.globalAlpha = 0.24;
-    ctx.fillStyle = grainPat;
-    ctx.fillRect(0, 0, tw, th);
-    ctx.restore();
+  // (Skip on indexed 256-color styles G/H to keep stepped pixel colors razor sharp)
+  if (style !== 'style_g' && style !== 'style_h') {
+    const grainPat = ctx.createPattern(getMicroDetailCanvas(), 'repeat');
+    if (grainPat) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'soft-light';
+      ctx.globalAlpha = 0.24;
+      ctx.fillStyle = grainPat;
+      ctx.fillRect(0, 0, tw, th);
+      ctx.restore();
+    }
   }
 
   // Style-specific artistic color grading so all 4 options stand apart clearly
@@ -330,16 +333,8 @@ function buildStyledAlbedoTexture(
     ctx.fillStyle = 'rgba(220, 210, 178, 0.28)';
     ctx.fillRect(0, 0, tw, th);
     ctx.globalCompositeOperation = 'source-over';
-  } else if (style === 'style_d') {
-    // Imperial war-room carved walnut/bronze diorama contrast boost
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.fillStyle = 'rgba(196, 168, 128, 0.28)';
-    ctx.fillRect(0, 0, tw, th);
-    ctx.globalCompositeOperation = 'overlay';
-    ctx.fillStyle = 'rgba(148, 112, 68, 0.22)';
-    ctx.fillRect(0, 0, tw, th);
-    ctx.globalCompositeOperation = 'source-over';
   }
+  // style_d uses the full-resolution 4096×2048 13-culture painted composite directly without dark glaze.
 
   // Subtle seasonal atmosphere tint (kept gentle so artwork stays crisp)
   if (season === 'winter') {
@@ -1794,6 +1789,16 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         rig.desiredYaw = clamp(rig.desiredYaw - dx * 0.0055, -0.66, 0.66);
         rig.desiredPitch = clamp(rig.desiredPitch + dy * 0.0055, 0.56, 1.38);
       } else {
+        if (e.target !== renderer.domElement) {
+          setHoverInfo(null);
+          updateHoverRing(null);
+          if (hoverHexRef.current !== null) {
+            hoverHexRef.current = null;
+            rebuildPathPreview(null);
+            rebuildRoadHoverPreview(null);
+          }
+          return;
+        }
         const hit = getRaycastHit(e.clientX, e.clientY);
         if (!hit) {
           setHoverInfo(null);
@@ -1906,7 +1911,18 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(container);
 
+    const onPointerLeave = () => {
+      setHoverInfo(null);
+      updateHoverRing(null);
+      if (hoverHexRef.current !== null) {
+        hoverHexRef.current = null;
+        rebuildPathPreview(null);
+        rebuildRoadHoverPreview(null);
+      }
+    };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
@@ -2056,6 +2072,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     return () => {
       cancelAnimationFrame(animId);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('wheel', onWheel);
@@ -2107,16 +2124,16 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     const newNormal = buildNormalMapTexture(
       loadedStyleImg,
       api.sampler,
-      styleId === 'style_d' ? 7.2 : styleId === 'style_b' ? 5.2 : 4.4
+      styleId === 'style_b' ? 5.2 : 4.4
     );
 
     if (mat.map) mat.map.dispose();
     if (mat.normalMap) mat.normalMap.dispose();
     mat.map = newAlbedo;
     mat.normalMap = newNormal;
-    mat.roughness = styleId === 'style_d' ? 0.56 : styleId === 'style_b' ? 0.92 : 0.84;
-    mat.metalness = styleId === 'style_d' ? 0.18 : 0.04;
-    mat.normalScale.set(styleId === 'style_d' ? 1.85 : 1.3, styleId === 'style_d' ? 1.85 : 1.3);
+    mat.roughness = styleId === 'style_b' ? 0.92 : 0.84;
+    mat.metalness = 0.04;
+    mat.normalScale.set(1.3, 1.3);
     mat.needsUpdate = true;
 
     api.snowPoints.visible = state.season === 'winter';
@@ -2328,6 +2345,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       const tileCulture = getImprovementCultureId(
         tile.improvement,
         getCultureAt(state.cities, tile.col, tile.row),
+        artVariant,
       );
       ensureImprovementArt(tile.improvement, artVariant, tileCulture);
 
@@ -2905,7 +2923,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           className="map-hover-tooltip"
           style={{
             left: Math.min(window.innerWidth - 220, hoverInfo.x + 16),
-            top: Math.max(58, hoverInfo.y - 12),
+            top: Math.min(
+              window.innerHeight - 110,
+              Math.max(
+                (containerRef.current?.getBoundingClientRect().top ?? 58) + 8,
+                hoverInfo.y + 18
+              )
+            ),
           }}
         >
           <strong>

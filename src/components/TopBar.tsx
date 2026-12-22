@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   BookOpen,
+  Bot,
   Building2,
   ClipboardList,
   Coins,
@@ -41,6 +42,7 @@ interface TopBarProps {
   onOpenHelp: () => void;
   onReturnTitle: () => void;
   onQuickSave: () => void;
+  onToggleNationDelegation: () => void;
   onSecretSeasonClick?: () => void;
 }
 
@@ -60,6 +62,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenHelp,
   onReturnTitle,
   onQuickSave,
+  onToggleNationDelegation,
   onSecretSeasonClick,
 }) => {
   const faction = state.factions[state.playerFactionId];
@@ -185,6 +188,19 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button type="button" className="btn btn-sm" onClick={onOpenCultureTrade} title="文化與商隊總覽">
           <Sparkles size={13} color="#f0c067" />
           商隊
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${state.nationDelegated ? 'btn-delegated-active' : ''}`}
+          onClick={onToggleNationDelegation}
+          title={
+            state.nationDelegated
+              ? 'AI 正在接管全國，點擊立即解除委任回歸手動控制'
+              : '全國委任：委託 AI 接管我方全國內政、外交與作戰'
+          }
+        >
+          <Bot size={13} color={state.nationDelegated ? '#fff4cf' : '#9edbff'} />
+          {state.nationDelegated ? '解除委任' : '委任'}
         </button>
         <button
           type="button"

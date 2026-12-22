@@ -571,7 +571,7 @@ export function runAiDiplomacy(state: GameState, seedBase?: string): AiDiplomacy
 
   const factionIds = Object.keys(working.factions).sort();
   for (const factionId of factionIds) {
-    if (factionId === playerId) continue;
+    if (factionId === playerId && !working.nationDelegated) continue;
     if (countFactionCities(working, factionId) === 0) continue;
 
     // 外交行動（至多 1 次）

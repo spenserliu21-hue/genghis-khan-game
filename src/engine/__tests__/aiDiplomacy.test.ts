@@ -432,6 +432,7 @@ describe('AI 策略決策', () => {
     // 無共同敵人（不結盟）、金國無盟友（不請出兵）。
     state = setRel(state, 'jin', 'song', { value: 50, status: 'neutral' });
     state = setRel(state, 'jin', 'goryeo', { value: 50, status: 'neutral' });
+    state = setRel(state, 'jin', 'xia', { value: 50, status: 'neutral' });
     state = setRel(state, 'jin', 'mongol', {
       value: -30,
       status: 'war',

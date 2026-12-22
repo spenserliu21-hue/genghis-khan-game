@@ -43,7 +43,7 @@ export type GeneralStatus = 'active' | 'wandering' | 'unborn' | 'deceased';
 
 export type TalentFocus = 'domestic' | 'military' | 'balanced';
 
-export type MapStyleId = 'style_a' | 'style_b' | 'style_c' | 'style_d' | 'style_e' | 'style_f';
+export type MapStyleId = 'style_a' | 'style_b' | 'style_c' | 'style_d' | 'style_e' | 'style_f' | 'style_g' | 'style_h';
 
 export type TerrainType =
   | 'ocean'
@@ -222,6 +222,8 @@ export interface City {
   /** 內應買通到期回合（Phase 3C-2「內應開門」成功後 8 季內有效；
    * 下一次對該城的攻城戰城門初始 HP 由 300 降為 200，用掉後清除） */
   sabotagedUntilTurn?: number;
+  /** 城市委任 AI 治理標記（僅接管此城內政／建設／商隊，預設 false）。 */
+  delegated?: boolean;
 }
 
 export interface General {
@@ -304,6 +306,41 @@ export interface PendingEnding {
   kind: EndingKind;
   year: number;
   season: Season;
+}
+
+/** 勢力消滅後對被俘武將（含君主）的處置選項。 */
+export type CaptiveDisposalAction = 'recruit' | 'exile' | 'execute';
+
+/** 勢力消滅事件中紀錄的俘虜武將資訊。 */
+export interface PendingCaptureGeneral {
+  generalId: string;
+  name: string;
+  isRuler: boolean;
+  title: string;
+  portraitUrl: string;
+  leadership: number;
+  combat: number;
+  intellect: number;
+  politics: number;
+  resolved?: CaptiveDisposalAction;
+}
+
+/** 城池攻陷／勢力消滅通知與俘虜處置視窗資料。 */
+export interface PendingCityCapture {
+  cityId: string;
+  cityName: string;
+  cityCulture: CultureId;
+  attackerFactionId: string;
+  attackerFactionName: string;
+  defenderFactionId: string;
+  defenderFactionName: string;
+  factionEliminated: boolean;
+  retreatCityId: string | null;
+  retreatCityName: string | null;
+  retreatedGeneralNames: string[];
+  wanderingGeneralNames: string[];
+  captives: PendingCaptureGeneral[];
+  requiresPlayerDisposal: boolean;
 }
 
 /**
@@ -626,6 +663,10 @@ export interface GameState {
   /** 待顯示的結局（Phase 4，SPEC §4.6）：季末結算檢查後寫入，App 用 effect
    * 消費、彈結局畫面；玩家按「繼續遊戲」後清除，遊戲繼續進行；舊存檔遷移補 null。 */
   pendingEnding?: PendingEnding | null;
+  /** 全國委任 AI 接管標記（true 時由 AI 全權代管玩家勢力，預設 false）。 */
+  nationDelegated?: boolean;
+  /** 待顯示的城池攻陷／勢力消滅與俘虜處置佇列（舊存檔遷移補 []）。 */
+  pendingCityCaptures?: PendingCityCapture[];
 }
 
 /** 待玩家選擇分支的歷史事件（Phase 3C-3）。 */

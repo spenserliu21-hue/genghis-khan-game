@@ -20,7 +20,7 @@ interface ArtEntry {
 }
 
 const cache = new Map<CultureId, ArtEntry>();
-const medallionCache = new Map<CultureId, HTMLCanvasElement>();
+const medallionCache = new Map<string, HTMLCanvasElement>();
 const listeners = new Set<() => void>();
 
 function hasImage(): boolean {
@@ -80,8 +80,9 @@ export function getCultureArtImage(culture: CultureId): HTMLImageElement | null 
  * 貼在地圖上不會帶出方形羊皮紙邊角。
  * 圖片未就緒時回傳 null。
  */
-export function getCultureArtMedallion(culture: CultureId, size = 128): HTMLCanvasElement | null {
-  const cached = medallionCache.get(culture);
+export function getCultureArtMedallion(culture: CultureId, size = 256): HTMLCanvasElement | null {
+  const key = `${culture}|${size}`;
+  const cached = medallionCache.get(key);
   if (cached) return cached;
   const img = getCultureArtImage(culture);
   if (!img || typeof document === 'undefined') return null;
@@ -100,7 +101,7 @@ export function getCultureArtMedallion(culture: CultureId, size = 128): HTMLCanv
   const side = img.naturalWidth - crop * 2;
   ctx.drawImage(img, crop, crop, side, side, 0, 0, size, size);
   ctx.restore();
-  medallionCache.set(culture, canvas);
+  medallionCache.set(key, canvas);
   return canvas;
 }
 

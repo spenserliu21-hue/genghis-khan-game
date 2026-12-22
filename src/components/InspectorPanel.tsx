@@ -112,6 +112,8 @@ interface InspectorPanelProps {
   onAppointGovernor?: (cityId: string, generalId: string | null) => void;
   onReliefCity?: (cityId: string) => void;
   onLevyCityEmergency?: (cityId: string, resource: 'gold' | 'food') => void;
+  onToggleCityDelegation?: (cityId: string, delegated: boolean) => void;
+  onToggleNationDelegation?: (delegated: boolean) => void;
   roadPlanDraft?: {
     unitId: string;
     waypoints: Array<{ col: number; row: number }>;
@@ -171,6 +173,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onAppointGovernor,
   onReliefCity,
   onLevyCityEmergency,
+  onToggleCityDelegation,
+  onToggleNationDelegation,
   roadPlanDraft,
   roadPlanPreview,
   onStartRoadPlan,
@@ -1151,6 +1155,60 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </button>
             )}
 
+            {isPlayerCity && (onToggleCityDelegation || onToggleNationDelegation) && (
+              <div className="city-delegation-box">
+                {state.nationDelegated ? (
+                  <>
+                    <div className="city-delegation-status">
+                      🤖 目前為「全國 AI 委任中」（全城與全軍皆由 AI 接管）
+                    </div>
+                    {onToggleNationDelegation && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-delegated-active"
+                        style={{ width: '100%' }}
+                        onClick={() => onToggleNationDelegation(false)}
+                      >
+                        解除全國委任（回歸手動）
+                      </button>
+                    )}
+                  </>
+                ) : tileCity.delegated ? (
+                  <>
+                    <div className="city-delegation-status">
+                      🤖 此城由 AI 委任治理中（僅接管本城內政、周邊建設與商隊）
+                    </div>
+                    {onToggleCityDelegation && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-delegated-active"
+                        style={{ width: '100%' }}
+                        onClick={() => onToggleCityDelegation(tileCity.id, false)}
+                      >
+                        解除城市委任（回歸手動）
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {onToggleCityDelegation && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ width: '100%' }}
+                        onClick={() => onToggleCityDelegation(tileCity.id, true)}
+                      >
+                        🤖 委任 AI 治理此城
+                      </button>
+                    )}
+                    <div className="city-delegation-hint">
+                      僅由 AI 接管本城內政／建設／商隊，不影響其他城市與部隊
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
             {isPlayerCity && (
               <>
                 <div className="tax-group">
@@ -1885,7 +1943,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   }}
                 >
                   <div>
-                    <strong>{city.name} (Lv.{city.scale})</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <strong>{city.name} (Lv.{city.scale})</strong>
+                      {state.nationDelegated ? (
+                        <span className="city-delegated-badge is-nation">全國委任</span>
+                      ) : city.delegated ? (
+                        <span className="city-delegated-badge">AI委任</span>
+                      ) : null}
+                    </div>
                     <div style={{ fontSize: 11, color: '#bba98b' }}>
                       {SPECIALTIES[city.specialtyId]?.name} · {city.population.toLocaleString()} 人
                     </div>

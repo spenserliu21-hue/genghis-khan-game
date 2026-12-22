@@ -234,7 +234,7 @@ export interface MapStyleDef {
   waterTint: string;
 }
 
-export const MAP_STYLE_ORDER: MapStyleId[] = ['style_a', 'style_b', 'style_c', 'style_d', 'style_e', 'style_f'];
+export const MAP_STYLE_ORDER: MapStyleId[] = ['style_a', 'style_b', 'style_c', 'style_d', 'style_e', 'style_f', 'style_g', 'style_h'];
 
 export const MAP_STYLES: Record<MapStyleId, MapStyleDef> = {
   style_a: {
@@ -272,14 +272,14 @@ export const MAP_STYLES: Record<MapStyleId, MapStyleDef> = {
   },
   style_d: {
     id: 'style_d',
-    name: '風格 D · 帝國兵棋立體沙盤',
-    shortName: 'D 沙盤',
-    subtitle: '胡桃木與青銅雕刻質感、高聳浮雕與深藍釉彩海域',
+    name: '風格 D · 十三文化繪畫與單棟建築',
+    shortName: 'D 13區',
+    subtitle: '4096×2048 十三文化圈合成總貼圖＋13×9 文化專屬無縫單棟建築',
     texturePath: '/assets/maps/eurasia_style_d.jpg',
-    reliefScale: 1.38,
-    fogColor: '#6a5d4a',
-    bgColor: '#3f372d',
-    waterTint: '#113c59',
+    reliefScale: 1.0,
+    fogColor: '#9ab3ba',
+    bgColor: '#6f92a3',
+    waterTint: '#1f6f91',
   },
   style_e: {
     id: 'style_e',
@@ -302,5 +302,27 @@ export const MAP_STYLES: Record<MapStyleId, MapStyleDef> = {
     fogColor: '#a8b89a',
     bgColor: '#7d9b7a',
     waterTint: '#2f7d8c',
+  },
+  style_g: {
+    id: 'style_g',
+    name: '風格 G · 256色像素復古地形',
+    shortName: 'G 像素',
+    subtitle: '4096×2048 AI 手繪像素風 256 色階無損圖＋13×9 文化專屬單棟建築',
+    texturePath: '/assets/maps/eurasia_style_g.png',
+    reliefScale: 1.0,
+    fogColor: '#7eb8cc',
+    bgColor: '#2e5b88',
+    waterTint: '#2873a8',
+  },
+  style_h: {
+    id: 'style_h',
+    name: '風格 H · 256色日光復古色帶',
+    shortName: 'H 色帶',
+    subtitle: '4096×2048 風格三純地形 256 色階復古色帶無損圖＋13×9 文化專屬單棟建築',
+    texturePath: '/assets/maps/eurasia_style_h.png',
+    reliefScale: 1.0,
+    fogColor: '#82bfd4',
+    bgColor: '#33719e',
+    waterTint: '#2380b0',
   },
 };

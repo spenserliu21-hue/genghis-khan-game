@@ -57,7 +57,7 @@ const SINGLE_TYPES = [
 ] as const;
 
 describe('風格 F · 單棟建築繪畫地形（第 6 種大地圖風格）', () => {
-  it('registers style_f in MAP_STYLES and MAP_STYLE_ORDER (A–E untouched)', () => {
+  it('registers style_f in MAP_STYLES and MAP_STYLE_ORDER (A–H total 8 styles)', () => {
     expect(MAP_STYLE_ORDER).toEqual([
       'style_a',
       'style_b',
@@ -65,8 +65,10 @@ describe('風格 F · 單棟建築繪畫地形（第 6 種大地圖風格）', (
       'style_d',
       'style_e',
       'style_f',
+      'style_g',
+      'style_h',
     ]);
-    expect(Object.keys(MAP_STYLES)).toHaveLength(6);
+    expect(Object.keys(MAP_STYLES)).toHaveLength(8);
     const def = MAP_STYLES.style_f;
     expect(def.shortName).toBe('F 單棟');
     expect(def.reliefScale).toBe(1.0);
@@ -102,7 +104,10 @@ describe('風格 F · 單棟建築繪畫地形（第 6 種大地圖風格）', (
 
   it('resolves the facility art variant from the map style', () => {
     expect(getImprovementArtVariant('style_f')).toBe('single');
-    for (const id of ['style_a', 'style_b', 'style_c', 'style_d', 'style_e'] as const) {
+    expect(getImprovementArtVariant('style_d')).toBe('culture_d');
+    expect(getImprovementArtVariant('style_g')).toBe('culture_d');
+    expect(getImprovementArtVariant('style_h')).toBe('culture_d');
+    for (const id of ['style_a', 'style_b', 'style_c', 'style_e'] as const) {
       expect(getImprovementArtVariant(id)).toBe('scene');
     }
   });

@@ -28,6 +28,7 @@ import {
   performStrategy,
   recruitUnit,
   recruitWanderingGeneral,
+  resolveCityCaptureCaptive,
   rewardGeneralGold,
   REWARD_GOLD_COST,
 } from '../gameEngine';
@@ -193,34 +194,53 @@ describe('離間／反間對君主／一門的拒絕', () => {
 });
 
 describe('投降改身分：忠誠 70，改身分後可賞賜', () => {
-  it('城陷：金君主完顏璟下野在野，忠誠降為 70（一般武將不變）', () => {
-    const state = mongolState();
-    const chenghuiBefore = state.generals['gen_075'].loyalty;
-    const res = captureCity(state, 'zhongdu', 'mongol');
+  it('滅亡城陷：金君主完顏璟必定被俘，放逐後在野且忠誠降為 70', () => {
+    const base = mongolState();
+    // 令中都成為大金最後一座都市
+    const state = {
+      ...base,
+      cities: {
+        ...base.cities,
+        taiyuan: { ...base.cities.taiyuan, factionId: 'mongol' },
+        bianjing: { ...base.cities.bianjing, factionId: 'mongol' },
+      },
+    };
+    const res = captureCity(state, 'zhongdu', 'mongol', { seed: 42 });
     expect(res.ok).toBe(true);
-    const wanyan = res.state.generals['wanyanjing'];
+    expect(res.factionEliminated).toBe(true);
+    expect(res.capturedGeneralIds).toContain('wanyanjing');
+
+    const exiled = resolveCityCaptureCaptive(res.state, 'wanyanjing', 'exile');
+    expect(exiled.ok).toBe(true);
+    const wanyan = exiled.state.generals['wanyanjing'];
     expect(wanyan.status).toBe('wandering');
     expect(wanyan.role).toBe('wandering');
     expect(wanyan.factionId).toBeNull();
     expect(wanyan.loyalty).toBe(70);
-    // 同城一般武將（完顏承暉）忠誠不變。
-    expect(res.state.generals['gen_075'].loyalty).toBe(chenghuiBefore);
   });
 
-  it('城陷君主登庸入隊後可賞賜（忠誠 82 → 賞賜 92），isRuler 已清除', () => {
-    const state = mongolState();
-    const captured = captureCity(state, 'zhongdu', 'mongol');
-    const recruited = recruitWanderingGeneral(captured.state, 'wanyanjing');
+  it('滅亡城陷君主登用入隊後可賞賜（忠誠 70 → 賞賜 80），isRuler 已清除', () => {
+    const base = mongolState();
+    const state = {
+      ...base,
+      cities: {
+        ...base.cities,
+        taiyuan: { ...base.cities.taiyuan, factionId: 'mongol' },
+        bianjing: { ...base.cities.bianjing, factionId: 'mongol' },
+      },
+    };
+    const captured = captureCity(state, 'zhongdu', 'mongol', { seed: 42 });
+    const recruited = resolveCityCaptureCaptive(captured.state, 'wanyanjing', 'recruit');
     expect(recruited.ok).toBe(true);
     const gen = recruited.state.generals['wanyanjing'];
     expect(gen.status).toBe('active');
     expect(gen.factionId).toBe('mongol');
     expect(gen.role).toBe('general');
     expect(gen.isRuler).toBe(false);
-    expect(gen.loyalty).toBe(82);
+    expect(gen.loyalty).toBe(70);
     const rewarded = rewardGeneralGold(recruited.state, 'wanyanjing');
     expect(rewarded.ok).toBe(true);
-    expect(rewarded.state.generals['wanyanjing'].loyalty).toBe(92);
+    expect(rewarded.state.generals['wanyanjing'].loyalty).toBe(80);
   });
 
   it('一門辭官下野：忠誠降為 70；君主不可下野（既有規則）', () => {
