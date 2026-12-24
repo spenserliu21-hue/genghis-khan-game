@@ -18,6 +18,8 @@ interface GeneralRosterModalProps {
   initialTab?: RosterTab;
   /** 開啟時預填的搜尋文字（例如尋訪找到的武將名） */
   initialQuery?: string;
+  /** 開啟「在野」分頁時預設僅顯示我方領地都市內可登庸的在野武將 */
+  initialOwnTerritoryOnly?: boolean;
   onRecruitWandering: (generalId: string) => void;
   onRewardGold: (generalId: string) => void;
   onBestowTreasure: (generalId: string, treasureId: string) => void;
@@ -37,6 +39,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
   state,
   initialTab,
   initialQuery,
+  initialOwnTerritoryOnly,
   onRecruitWandering,
   onRewardGold,
   onBestowTreasure,
@@ -50,6 +53,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
 }) => {
   const [tab, setTab] = useState<RosterTab>(initialTab ?? 'mine');
   const [query, setQuery] = useState(initialQuery ?? '');
+  const [ownTerritoryOnly, setOwnTerritoryOnly] = useState(Boolean(initialOwnTerritoryOnly));
   const [factionFilter, setFactionFilter] = useState<string>('all');
   const [sortKey, setSortKey] = useState<RosterSortKey>('total');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -84,23 +88,28 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
   const counts = useMemo(() => {
     let mine = 0;
     let wandering = 0;
+    let ownWandering = 0;
     let unborn = 0;
     let deceased = 0;
     for (const g of allGenerals) {
       if (g.status === 'active' && g.factionId === state.playerFactionId) mine++;
-      if (g.status === 'wandering') wandering++;
+      if (g.status === 'wandering') {
+        wandering++;
+        if (playerCityIds.has(g.cityId)) ownWandering++;
+      }
       if (g.status === 'unborn') unborn++;
       if (g.status === 'deceased') deceased++;
     }
     return {
       mine,
       wandering,
+      ownWandering,
       unborn,
       all: allGenerals.length,
       deceased,
       treasures: allTreasuresList.length,
     };
-  }, [allGenerals, state.playerFactionId, allTreasuresList.length]);
+  }, [allGenerals, state.playerFactionId, playerCityIds, allTreasuresList.length]);
 
   const filtered = useMemo(() => {
     if (tab === 'treasures') return [];
@@ -108,7 +117,10 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
     return allGenerals
       .filter((g) => {
         if (tab === 'mine') return g.status === 'active' && g.factionId === state.playerFactionId;
-        if (tab === 'wandering') return g.status === 'wandering';
+        if (tab === 'wandering') {
+          if (g.status !== 'wandering') return false;
+          return ownTerritoryOnly ? playerCityIds.has(g.cityId) : true;
+        }
         if (tab === 'unborn') return g.status === 'unborn';
         if (tab === 'deceased') return g.status === 'deceased';
         return true;
@@ -157,7 +169,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
             );
         }
       });
-  }, [allGenerals, tab, factionFilter, query, state, playerCityIds, sortKey, sortDir]);
+  }, [allGenerals, tab, ownTerritoryOnly, factionFilter, query, state, playerCityIds, sortKey, sortDir]);
 
   const visible = filtered.slice(0, 120);
 
@@ -184,7 +196,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
             <Award size={12} /> 寶物庫 ({counts.treasures})
           </button>
           <button type="button" className={`sub-tab ${tab === 'wandering' ? 'active' : ''}`} onClick={() => setTab('wandering')}>
-            在野 ({counts.wandering})
+            在野 ({ownTerritoryOnly ? counts.ownWandering : counts.wandering})
           </button>
           <button type="button" className={`sub-tab ${tab === 'unborn' ? 'active' : ''}`} onClick={() => setTab('unborn')}>
             子嗣 ({counts.unborn})
@@ -259,8 +271,20 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
         )}
 
         {tab === 'wandering' && (
-          <div style={{ fontSize: 11.5, color: '#bba98b', padding: '8px 18px 0', lineHeight: 1.5 }}>
-            在野武將每季可能流動到其他都市（25% 留在原城），想登庸要趁早；但本季剛尋訪到的人當季不會流動，下一季才恢復流動。流動紀錄見遊戲畫面下方的編年史。
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', fontSize: 11.5, color: '#bba98b', padding: '8px 18px 0', lineHeight: 1.5 }}>
+            <span>
+              在野武將每季可能流動到其他都市（25% 留在原城），想登庸要趁早；本季剛尋訪到的人當季不會流動。
+            </span>
+            <button
+              type="button"
+              className={`btn btn-sm ${ownTerritoryOnly ? 'btn-primary' : ''}`}
+              onClick={() => setOwnTerritoryOnly((v) => !v)}
+              style={{ whiteSpace: 'nowrap' }}
+            >
+              {ownTerritoryOnly
+                ? `僅顯示我方領地可登庸（${counts.ownWandering} 人）`
+                : `顯示全部歐亞在野（${counts.wandering} 人）`}
+            </button>
           </div>
         )}
 
@@ -351,6 +375,24 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
               {filtered.length > visible.length && (
                 <div style={{ fontSize: 11.5, color: '#bba98b', marginBottom: 8 }}>
                   共符合 {filtered.length} 位，顯示前 {visible.length} 位（請使用搜尋欄縮小範圍）。
+                </div>
+              )}
+
+              {tab === 'wandering' && filtered.length === 0 && (
+                <div
+                  style={{
+                    padding: '28px 16px',
+                    textAlign: 'center',
+                    fontSize: 13,
+                    color: '#cbb58c',
+                    background: 'rgba(255,255,255,0.03)',
+                    border: '1px dashed rgba(201,162,82,0.35)',
+                    borderRadius: 8,
+                  }}
+                >
+                  {ownTerritoryOnly
+                    ? '目前我方領地都市內沒有可登庸的在野武將，可先使用「尋訪人才」發掘人才。'
+                    : '目前沒有符合條件的在野武將。'}
                 </div>
               )}
 

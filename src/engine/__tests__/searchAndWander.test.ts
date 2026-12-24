@@ -172,17 +172,26 @@ describe('尋訪武將 searchGenerals', () => {
     expect(res.state.logs[0].text).toContain('一無所獲');
   });
 
-  it('search pool excludes father-linked children but includes near-adult hidden talent', () => {
+  it('search pool excludes father-linked children and underage generals until adulthood', () => {
     const state = mongolState();
     const pool = getSearchableGenerals(state);
     const names = pool.map((g) => g.name);
-    expect(names).toContain('完顏陳和尚');
-    expect(names).toContain('楊妙真');
-    expect(names).toContain('李治');
+    expect(names).toContain('完顏仲德'); // 21 歲，1206 年已成年
+    expect(names).not.toContain('陳守度'); // 12 歲，未成年不可被尋訪出來
+    expect(names).not.toContain('楊妙真'); // 13 歲，未成年不可被尋訪出來
+    expect(names).not.toContain('完顏陳和尚'); // 14 歲，1206 年尚未滿 15 歲
     expect(names).not.toContain('拖雷'); // has fatherId: scripted father-son debut
     expect(pool.every((g) => g.status === 'unborn' && !g.fatherId && !g.isRuler)).toBe(true);
-    expect(pool.every((g) => state.year - g.birthYear >= 12)).toBe(true);
-    expect(pool.length).toBe(15); // Phase 3B-13：新增 朱奈迪、敏哈吉 兩位無父連結、1206 年滿 12 歲的未登場武將
+    expect(pool.every((g) => state.year - g.birthYear >= 15)).toBe(true);
+    expect(pool.length).toBe(1);
+
+    // 推進至 1207 年，滿 15 歲者解鎖進入可尋訪池
+    const nextYearPool = getSearchableGenerals({ ...state, year: 1207 });
+    const nextNames = nextYearPool.map((g) => g.name);
+    expect(nextNames).toContain('完顏陳和尚');
+    expect(nextNames).toContain('李治');
+    expect(nextNames).not.toContain('陳守度'); // 1207 年僅 13 歲
+    expect(nextYearPool.every((g) => 1207 - g.birthYear >= 15)).toBe(true);
   });
 
   it('errors without charging when no hidden talent remains', () => {

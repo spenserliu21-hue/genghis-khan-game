@@ -9,7 +9,8 @@ import {
   Swords,
   Users,
 } from 'lucide-react';
-import { CULTURES } from '../data/cultures';
+import { CULTURES, UNIT_COSTS } from '../data/cultures';
+import { CARAVAN_COST } from '../data/trade';
 import { getCityWorkingRadius } from '../engine/gameEngine';
 import {
   ensureCityWarehouse,
@@ -31,6 +32,8 @@ interface CityCommandBarProps {
   onOpenSidePanel: () => void;
   onInvest: (cityId: string, focus: InvestFocus) => void;
   onOpenMarket: (cityId: string) => void;
+  onRecruitWorker: (cityId: string) => void;
+  onOpenCaravan: (cityId: string) => void;
   onOpenConvoy: (cityId: string) => void;
   onOpenArmyFormation?: (cityId: string) => void;
   onMilitaryOrder: (cityId: string, kind: MilitaryOrderKind) => void;
@@ -42,7 +45,6 @@ interface CityCommandBarProps {
   onOpenBanquet: (cityId: string) => void;
   onOpenTalentDiscovery: (cityId: string) => void;
   onOpenIntelligence: () => void;
-  onOpenCultureTrade: () => void;
   onToggleNationDelegation: () => void;
   onToggleCityDelegation: (cityId: string, val: boolean) => void;
   onUpgradeCity: (cityId: string) => void;
@@ -61,6 +63,8 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
   onOpenSidePanel,
   onInvest,
   onOpenMarket,
+  onRecruitWorker,
+  onOpenCaravan,
   onOpenConvoy,
   onOpenArmyFormation,
   onMilitaryOrder,
@@ -72,7 +76,6 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
   onOpenBanquet,
   onOpenTalentDiscovery,
   onOpenIntelligence,
-  onOpenCultureTrade,
   onToggleNationDelegation,
   onToggleCityDelegation,
   onUpgradeCity,
@@ -109,6 +112,12 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
   const banquetDone =
     (state.factions[state.playerFactionId]?.lastBanquetTurn ?? -1) === state.turn;
   const talentDone = state.lastTalentDiscoveryYear >= state.year;
+  const ownWanderingCount = Object.values(state.generals).filter(
+    (g) => g.status === 'wandering' && state.cities[g.cityId]?.factionId === state.playerFactionId
+  ).length;
+  const factionCaravanCount = Object.values(state.caravans).filter(
+    (c) => c.factionId === state.playerFactionId
+  ).length;
 
   const closeMenus = () => {
     setOpenCat(null);
@@ -219,8 +228,17 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
           <button type="button" className="san11-submenu-item" onClick={() => { onOpenMarket(cityId); closeMenus(); }}>
             <span>商行市集與倉庫</span><span className="san11-submenu-meta">糧・軍備・特產</span>
           </button>
-          <button type="button" className="san11-submenu-item" onClick={() => { onOpenCultureTrade(); closeMenus(); }}>
-            <span>派遣商隊</span><span className="san11-submenu-meta">跨文化貿易</span>
+          <button type="button" className="san11-submenu-item" onClick={() => { onRecruitWorker(cityId); closeMenus(); }}>
+            <span>編組工作隊</span>
+            <span className="san11-submenu-meta">
+              金{UNIT_COSTS.worker.gold}・糧{UNIT_COSTS.worker.food}
+            </span>
+          </button>
+          <button type="button" className="san11-submenu-item" onClick={() => { onOpenCaravan(cityId); closeMenus(); }}>
+            <span>商隊組隊（派遣商隊）</span>
+            <span className="san11-submenu-meta">
+              {factionCaravanCount}/{CARAVAN_COST.maxPerFaction} 隊
+            </span>
           </button>
           <button type="button" className="san11-submenu-item" onClick={() => { onUpgradeCity(cityId); closeMenus(); }}>
             <span>擴建都市規模</span><span className="san11-submenu-meta">Lv.{city.scale}→{Math.min(5, city.scale + 1)}</span>
@@ -312,7 +330,8 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
             <span className="san11-submenu-meta">{city.searchedThisTurn ? '✓ 已執行' : '含低機率尋寶'}</span>
           </button>
           <button type="button" className="san11-submenu-item" onClick={() => { onOpenRoster('wandering'); closeMenus(); }}>
-            <span>登用在野</span><span className="san11-submenu-meta">名鑑在野</span>
+            <span>登用在野</span>
+            <span className="san11-submenu-meta">可登庸 {ownWanderingCount} 人</span>
           </button>
           <button type="button" className="san11-submenu-item" onClick={() => { onOpenRoster('active'); closeMenus(); }}>
             <span>賞賜／調動／任免</span><span className="san11-submenu-meta">武將總覽</span>

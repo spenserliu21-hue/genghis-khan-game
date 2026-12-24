@@ -4576,12 +4576,13 @@ export interface SearchGeneralParams {
   seed?: number;
 }
 
-/** 尋訪候選池：符合上述三條件的未登場武將（依名冊順序回傳，保證確定性） */
+/** 尋訪候選池：符合未登場、已達成年出仕年齡（標準 15 歲／快速 6 歲）、無父連結、非君主的武將（依名冊順序回傳，保證確定性） */
 export function getSearchableGenerals(state: GameState): General[] {
+  const minAge = getDebutAge(state);
   return Object.values(state.generals).filter(
     (g) =>
       g.status === 'unborn' &&
-      state.year - g.birthYear >= 12 &&
+      state.year - g.birthYear >= minAge &&
       !g.fatherId &&
       !g.isRuler
   );

@@ -22,7 +22,7 @@ import { TalentDiscoveryModal } from './components/TalentDiscoveryModal';
 import { ThreeMapCanvas } from './components/ThreeMapCanvas';
 import { TitleScreen } from './components/TitleScreen';
 import { TopBar } from './components/TopBar';
-import { BUILD_ACTIONS, IMPROVEMENT_LABELS } from './data/cultures';
+import { BUILD_ACTIONS, IMPROVEMENT_LABELS, UNIT_COSTS } from './data/cultures';
 import { SPECIALTIES } from './data/trade';
 import {
   applyAttackDeclaration,
@@ -129,6 +129,7 @@ import {
 } from './engine/tacticalBattleSession';
 import { ArmyFormationModal } from './components/ArmyFormationModal';
 import { BattlePreviewModal } from './components/BattlePreviewModal';
+import { CaravanDispatchModal } from './components/CaravanDispatchModal';
 import { CityCommandBar } from './components/CityCommandBar';
 import { CityMarketModal } from './components/CityMarketModal';
 import { GeneralPickerModal } from './components/GeneralPickerModal';
@@ -177,6 +178,7 @@ export const App: React.FC = () => {
   const [rosterPreset, setRosterPreset] = useState<{
     tab: 'mine' | 'wandering' | 'unborn' | 'all' | 'deceased' | 'treasures';
     query: string;
+    ownTerritoryOnly?: boolean;
   } | null>(null);
   const [showIntelligenceModal, setShowIntelligenceModal] = useState(false);
   /** 外交視窗（Phase 3C-1）：13 勢力關係與 8 項外交命令 */
@@ -184,12 +186,14 @@ export const App: React.FC = () => {
   const [talentModalCityId, setTalentModalCityId] = useState<string | null>(null);
   const [banquetCityId, setBanquetCityId] = useState<string | null>(null);
   const [marketCityId, setMarketCityId] = useState<string | null>(null);
+  const [caravanCityId, setCaravanCityId] = useState<string | null>(null);
   const [convoyCityId, setConvoyCityId] = useState<string | null>(null);
   const [armyFormationCityId, setArmyFormationCityId] = useState<string | null>(null);
   const [pickerRequest, setPickerRequest] = useState<
     | { type: 'military'; cityId: string; kind: MilitaryOrderKind }
     | { type: 'invest'; cityId: string; focus: InvestFocus }
     | { type: 'search'; cityId: string }
+    | { type: 'worker'; cityId: string }
     | null
   >(null);
   const [pickerAutoRepeat, setPickerAutoRepeat] = useState(false);
@@ -556,6 +560,7 @@ export const App: React.FC = () => {
     setRosterPreset(null);
     setTalentModalCityId(null);
     setBanquetCityId(null);
+    setCaravanCityId(null);
     setTacticalBattle(null);
     setTacticalBattleSession(null);
     setGrandPreview(null);
@@ -1769,6 +1774,7 @@ export const App: React.FC = () => {
         showRoyalFamilyModal ||
         showGeneralRosterModal ||
         showCultureTradeModal ||
+        caravanCityId ||
         showCheatModal ||
         showHelpModal ||
         talentModalCityId ||
@@ -1809,6 +1815,7 @@ export const App: React.FC = () => {
     showRoyalFamilyModal,
     showGeneralRosterModal,
     showCultureTradeModal,
+    caravanCityId,
     showCheatModal,
     showHelpModal,
     talentModalCityId,
@@ -1964,6 +1971,11 @@ export const App: React.FC = () => {
                       setPickerRequest({ type: 'invest', cityId, focus });
                     }}
                     onOpenMarket={(cityId) => setMarketCityId(cityId)}
+                    onRecruitWorker={(cityId) => {
+                      setPickerAutoRepeat(false);
+                      setPickerRequest({ type: 'worker', cityId });
+                    }}
+                    onOpenCaravan={(cityId) => setCaravanCityId(cityId)}
                     onOpenConvoy={(cityId) => setConvoyCityId(cityId)}
                     onOpenArmyFormation={(cityId) => setArmyFormationCityId(cityId)}
                     onMilitaryOrder={(cityId, kind) => {
@@ -1984,7 +1996,11 @@ export const App: React.FC = () => {
                       setPickerRequest({ type: 'search', cityId });
                     }}
                     onOpenRoster={(tab) => {
-                      setRosterPreset({ tab: tab === 'wandering' ? 'wandering' : 'mine', query: '' });
+                      setRosterPreset({
+                        tab: tab === 'wandering' ? 'wandering' : 'mine',
+                        query: '',
+                        ownTerritoryOnly: tab === 'wandering',
+                      });
                       setShowGeneralRosterModal(true);
                     }}
                     onOpenDiplomacy={() => setShowDiplomacyModal(true)}
@@ -1992,7 +2008,6 @@ export const App: React.FC = () => {
                     onOpenBanquet={(cityId) => setBanquetCityId(cityId)}
                     onOpenTalentDiscovery={(cityId) => setTalentModalCityId(cityId)}
                     onOpenIntelligence={() => setShowIntelligenceModal(true)}
-                    onOpenCultureTrade={() => setShowCultureTradeModal(true)}
                     onToggleNationDelegation={() => handleToggleNationDelegation()}
                     onToggleCityDelegation={handleToggleCityDelegation}
                     onUpgradeCity={handleUpgradeCity}
@@ -2031,6 +2046,16 @@ export const App: React.FC = () => {
           onClose={() => setShowSaveModal(false)}
           onLoadState={handleLoadState}
           onNotify={(m) => notify(m, 'info')}
+        />
+      )}
+
+      {caravanCityId && gameState && (
+        <CaravanDispatchModal
+          state={gameState}
+          cityId={caravanCityId}
+          onDispatchCaravan={handleDispatchCaravan}
+          onCancelCaravan={handleCancelCaravan}
+          onClose={() => setCaravanCityId(null)}
         />
       )}
 
@@ -2194,6 +2219,7 @@ export const App: React.FC = () => {
           state={gameState}
           initialTab={rosterPreset?.tab}
           initialQuery={rosterPreset?.query}
+          initialOwnTerritoryOnly={rosterPreset?.ownTerritoryOnly}
           onRecruitWandering={handleRecruitWandering}
           onRewardGold={handleRewardGold}
           onBestowTreasure={handleBestowTreasure}
@@ -2408,6 +2434,41 @@ export const App: React.FC = () => {
               onConfirm={(ids) => {
                 if (ids.length === 0) return;
                 handleInvestCity(pickerRequest.cityId, pickerRequest.focus, ids[0]);
+                setPickerRequest(null);
+              }}
+              onClose={() => setPickerRequest(null)}
+            />
+          );
+        }
+        if (pickerRequest.type === 'worker') {
+          const faction = gameState.factions[gameState.playerFactionId];
+          const canAfford =
+            Boolean(faction) &&
+            faction.gold >= UNIT_COSTS.worker.gold &&
+            faction.food >= UNIT_COSTS.worker.food;
+          return (
+            <GeneralPickerModal
+              state={gameState}
+              cityId={pickerRequest.cityId}
+              title={`${city.name}・編組工作隊`}
+              subtitle="請勾選 1 名駐城閒置武將率領工作隊（具「開拓」特技者鋪路費半價）"
+              defaultSortKey="politics"
+              renderPreview={(ids) => {
+                if (ids.length === 0) {
+                  return { text: '請勾選 1 名帶隊武將。', canConfirm: false };
+                }
+                const g = gameState.generals[ids[0]];
+                const hasPioneer = g?.traits.includes('開拓');
+                return {
+                  text: `將由「${g?.name}」率領工作隊出城（金 -${UNIT_COSTS.worker.gold}、糧 -${UNIT_COSTS.worker.food}）`,
+                  detail: hasPioneer ? '★ 此將具「開拓」特技，鋪設街道費用減半！' : '負責開墾農田、牧場、村落、市集與連續鋪路。',
+                  canConfirm: canAfford,
+                  errorText: canAfford ? undefined : `資源不足（需 金 ${UNIT_COSTS.worker.gold}・糧 ${UNIT_COSTS.worker.food}）`,
+                };
+              }}
+              onConfirm={(ids) => {
+                if (ids.length === 0 || !canAfford) return;
+                handleRecruitUnit(pickerRequest.cityId, 'worker', ids[0]);
                 setPickerRequest(null);
               }}
               onClose={() => setPickerRequest(null)}
