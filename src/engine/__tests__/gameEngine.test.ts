@@ -312,19 +312,27 @@ describe('Domestic Governance, Turns & Save/Load', () => {
     expect(previewBefore.goldIncome).toBeGreaterThan(0);
 
     let afterTurn = endTurn(rec.state);
-    expect(afterTurn.season).toBe('summer');
+    expect(afterTurn.month).toBe(1);
+    expect(afterTurn.halfMonth).toBe('late');
+    expect(afterTurn.season).toBe('spring');
     expect(afterTurn.year).toBe(1206);
     expect(afterTurn.factions.khwarazm.gold).toBeGreaterThan(rec.state.factions.khwarazm.gold);
 
-    // Advance through autumn, winter, and into 1207 spring
-    afterTurn = endTurn(afterTurn);
+    // Advance half-months to cross into summer, autumn, winter, and 1207 spring (24 half-months = 1 year)
+    for (let i = 0; i < 5; i++) afterTurn = endTurn(afterTurn);
+    expect(afterTurn.month).toBe(4);
+    expect(afterTurn.halfMonth).toBe('early');
+    expect(afterTurn.season).toBe('summer');
+    for (let i = 0; i < 6; i++) afterTurn = endTurn(afterTurn);
     expect(afterTurn.season).toBe('autumn');
-    afterTurn = endTurn(afterTurn);
+    for (let i = 0; i < 6; i++) afterTurn = endTurn(afterTurn);
     expect(afterTurn.season).toBe('winter');
-    afterTurn = endTurn(afterTurn);
+    for (let i = 0; i < 6; i++) afterTurn = endTurn(afterTurn);
     expect(afterTurn.season).toBe('spring');
+    expect(afterTurn.month).toBe(1);
+    expect(afterTurn.halfMonth).toBe('early');
     expect(afterTurn.year).toBe(1207);
-  }, 20000); // 僅測試逾時放寬（本測試跑 4 季 endTurn，每季 13 勢力 AI）：Phase 3B-13 後現役武將 159→193，單機跑測超過預設 5 秒，非邏輯放寬
+  }, 45000);
 
   it('round-trips exported save JSON cleanly', () => {
     const state = endTurn(createInitialGameState('europe'));
@@ -332,7 +340,9 @@ describe('Domestic Governance, Turns & Save/Load', () => {
     const imported = importSaveFromJson(json);
     expect(imported).not.toBeNull();
     expect(imported?.playerFactionId).toBe('europe');
-    expect(imported?.season).toBe('summer');
+    expect(imported?.month).toBe(1);
+    expect(imported?.halfMonth).toBe('late');
+    expect(imported?.season).toBe('spring');
     expect(Object.keys(imported?.cities ?? {})).toHaveLength(CITY_SEEDS.length);
   });
 });
@@ -764,11 +774,11 @@ describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factio
       },
     };
 
-    // Advance 4 seasons: summer, autumn, winter, spring 1207
-    for (let i = 0; i < 4; i++) {
-      state = endTurn(state);
-    }
+    // Advance from 1206 late Dec into 1207 early Jan
+    state = endTurn({ ...state, year: 1206, month: 12, halfMonth: 'late', season: 'winter' });
     expect(state.year).toBe(1207);
+    expect(state.month).toBe(1);
+    expect(state.halfMonth).toBe('early');
     expect(state.season).toBe('spring');
     expect(state.generals.son_of_active.status).toBe('active');
     expect(state.generals.son_of_active.factionId).toBe('mongol');
@@ -790,12 +800,8 @@ describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factio
       },
     });
 
-    let h = setExpiringRuler(histState);
-    let m = setExpiringRuler(immState);
-    for (let i = 0; i < 4; i++) {
-      h = endTurn(h);
-      m = endTurn(m);
-    }
+    let h = endTurn({ ...setExpiringRuler(histState), year: 1206, month: 12, halfMonth: 'late', season: 'winter' });
+    let m = endTurn({ ...setExpiringRuler(immState), year: 1206, month: 12, halfMonth: 'late', season: 'winter' });
     expect(h.generals.genghis.status).toBe('deceased');
     expect(h.factions.mongol.rulerName).not.toBe('鐵木真');
 
@@ -828,9 +834,8 @@ describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factio
     });
     expect(second.ok).toBe(false);
 
-    // Advance to 1207 Spring -> quota resets
-    let nextYear = first.state;
-    for (let i = 0; i < 4; i++) nextYear = endTurn(nextYear);
+    // Advance to 1207 Jan early -> quota resets
+    const nextYear = endTurn({ ...first.state, year: 1206, month: 12, halfMonth: 'late', season: 'winter' });
     expect(nextYear.year).toBe(1207);
     const third = discoverNewGeneral(nextYear, {
       cityId: 'karakorum',

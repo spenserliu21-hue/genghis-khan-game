@@ -107,6 +107,7 @@ export const EVENT_ART: Record<string, string> = {
   'EV-20': '/assets/events/EV-20.webp',
   'EV-21': '/assets/events/EV-21.webp',
   'EV-22': '/assets/events/EV-22.webp',
+  'EV-23': '/assets/events/EV-23.webp',
   'SE-01': '/assets/events/SE-01.webp',
   'SE-02': '/assets/events/SE-02.webp',
   'SE-03': '/assets/events/SE-03.webp',

@@ -111,6 +111,8 @@ export interface TacticalUnit extends TacticalCommander {
   isCommander: boolean;
   defending: boolean;
   retreated: boolean;
+  /** 本回合是否已執行過行動（移動或攻擊／指令，每回合僅限一次）。 */
+  actedThisTurn: boolean;
   /** 帶隊武將特技（Phase 3B-25）：戰場加成見 tacticalBonuses */
   traits: string[];
   treasureIds: string[];
@@ -551,6 +553,7 @@ function toTacticalUnit(input: TacticalUnitInput): TacticalUnit {
     isCommander: input.isCommander ?? false,
     defending: false,
     retreated: false,
+    actedThisTurn: false,
     traits,
     treasureIds,
     attackModifier: input.attackModifier ?? 0,
@@ -620,7 +623,7 @@ export function getReachableTacticalHexes(
 ): Map<string, number> {
   const unit = battle.units[unitId];
   const result = new Map<string, number>();
-  if (!unit || unit.hp <= 0 || unit.retreated || unit.ap <= 0) return result;
+  if (!unit || unit.hp <= 0 || unit.retreated || unit.ap <= 0 || unit.actedThisTurn) return result;
   const startKey = hexKey(unit.col, unit.row);
   result.set(startKey, 0);
   const queue: Array<{ key: string; cost: number }> = [{ key: startKey, cost: 0 }];
@@ -633,9 +636,12 @@ export function getReachableTacticalHexes(
     for (const n of getNeighbors(col, row, battle.cols, battle.rows)) {
       const cell = getTacticalCell(battle, n.col, n.row);
       if (!cell) continue;
+      // 守方部隊可從完好城門出城迎戰（消耗 1 AP），避免近戰守軍卡在城內無法主動接敵。
+      const isOwnGate =
+        cell.structure === 'gate' && unit.factionId === battle.defenderFactionId;
       // Phase 3B-25：特技／寶物移動減免（奔襲丘陵、沙行／純血駒沙漠、
       // 水戰戰船渡河各 2→1），其餘按地形基礎消耗。
-      const stepCost = moveCostForUnit(cell, unit, getTacticalMoveCost(cell));
+      const stepCost = isOwnGate ? 1 : moveCostForUnit(cell, unit, getTacticalMoveCost(cell));
       if (!Number.isFinite(stepCost)) continue;
       if (isOccupied(battle, n.col, n.row, unitId)) continue;
       const nextCost = current.cost + stepCost;
@@ -660,6 +666,9 @@ export function moveTacticalUnit(
   if (!unit) return { battle, ok: false, error: '找不到該單位' };
   if (battle.phase !== 'ongoing') return { battle, ok: false, error: '戰鬥已結束' };
   if (unit.hp <= 0 || unit.retreated) return { battle, ok: false, error: '該單位已無法行動' };
+  if (unit.actedThisTurn) {
+    return { battle, ok: false, error: '本回合已行動過（每回合僅能移動或攻擊一次）' };
+  }
   const reachable = getReachableTacticalHexes(battle, unitId);
   const cost = reachable.get(hexKey(col, row));
   if (cost === undefined) return { battle, ok: false, error: '目標格不在可達範圍內' };
@@ -672,6 +681,7 @@ export function moveTacticalUnit(
   u.col = col;
   u.row = row;
   u.ap = Math.max(0, u.ap - cost);
+  u.actedThisTurn = true;
   next.log = [...next.log, `${u.name} 移動至 (${col},${row})，消耗 AP ${cost}`];
   return { battle: next, ok: true };
 }
@@ -851,11 +861,15 @@ export function attackTacticalUnit(
   if (attacker.hp <= 0 || attacker.retreated) return { battle, ok: false, error: '攻擊方已無法行動' };
   if (defender.hp <= 0 || defender.retreated) return { battle, ok: false, error: '守方已不在場上' };
   if (attacker.factionId === defender.factionId) return { battle, ok: false, error: '不可攻擊友軍' };
+  if (attacker.actedThisTurn) {
+    return { battle, ok: false, error: '本回合已行動過（每回合僅能移動或攻擊一次）' };
+  }
   if (attacker.ap < 2) return { battle, ok: false, error: 'AP 不足' };
   if (hexDistance(attacker, defender) > 1) return { battle, ok: false, error: '正面進攻需鄰接目標' };
   const breakdown = calculateDamage(battle, attackerId, defenderId, { kind: 'melee', flanked: opts.flanked });
   if (!breakdown) return { battle, ok: false, error: '傷害計算失敗' };
   let next = spendAp(battle, attackerId, 2);
+  next.units[attackerId].actedThisTurn = true;
   next = applyDamageToUnit(next, defenderId, breakdown.damage);
   next.log = [...next.log, `${attacker.name} 正面進攻 ${defender.name}，造成 ${breakdown.damage} 傷害${formatBonusSuffix(breakdown.bonusSources)}`];
   return { battle: checkVictory(next), ok: true, damage: breakdown.damage, events: next.log.slice(-1) };
@@ -871,6 +885,9 @@ export function rangedVolley(
   const defender = battle.units[defenderId];
   if (!attacker || !defender) return { battle, ok: false, error: '找不到攻守單位' };
   if (battle.phase !== 'ongoing') return { battle, ok: false, error: '戰鬥已結束' };
+  if (attacker.actedThisTurn) {
+    return { battle, ok: false, error: '本回合已行動過（每回合僅能移動或攻擊一次）' };
+  }
   if (attacker.ap < 2) return { battle, ok: false, error: 'AP 不足' };
   const dist = hexDistance(attacker, defender);
   if (dist < 2 || dist > attacker.range) return { battle, ok: false, error: '目標不在射程內' };
@@ -878,6 +895,7 @@ export function rangedVolley(
   if (!breakdown) return { battle, ok: false, error: '傷害計算失敗' };
   const damage = Math.max(1, Math.round(breakdown.damage * 0.85));
   let next = spendAp(battle, attackerId, 2);
+  next.units[attackerId].actedThisTurn = true;
   next = applyDamageToUnit(next, defenderId, damage);
   next.log = [...next.log, `${attacker.name} 遠程齊射 ${defender.name}，造成 ${damage} 傷害${formatBonusSuffix(breakdown.bonusSources)}`];
   return { battle: checkVictory(next), ok: true, damage, events: next.log.slice(-1) };
@@ -894,6 +912,9 @@ export function chargeAttack(
   if (!attacker || !defender) return { battle, ok: false, error: '找不到攻守單位' };
   if (battle.phase !== 'ongoing') return { battle, ok: false, error: '戰鬥已結束' };
   if (attacker.category !== 'cavalry') return { battle, ok: false, error: '只有騎兵可衝鋒' };
+  if (attacker.actedThisTurn) {
+    return { battle, ok: false, error: '本回合已行動過（每回合僅能移動或攻擊一次）' };
+  }
   if (attacker.ap < 3) return { battle, ok: false, error: 'AP 不足' };
   const dist = hexDistance(attacker, defender);
   if (dist < 2 || dist > 3) return { battle, ok: false, error: '衝鋒需直線 2–3 格' };
@@ -909,6 +930,7 @@ export function chargeAttack(
   const breakdown = calculateDamage(battle, attackerId, defenderId, { kind: 'charge' });
   if (!breakdown) return { battle, ok: false, error: '傷害計算失敗' };
   let next = spendAp(battle, attackerId, 3);
+  next.units[attackerId].actedThisTurn = true;
   const isPike = PIKE_UNIT_TYPES.includes(defender.type);
   let damage = breakdown.damage;
   let recoil = 0;
@@ -939,11 +961,15 @@ export function fireAttack(
   const attacker = battle.units[attackerId];
   if (!attacker) return { battle, ok: false, error: '找不到攻擊單位' };
   if (battle.phase !== 'ongoing') return { battle, ok: false, error: '戰鬥已結束' };
+  if (attacker.actedThisTurn) {
+    return { battle, ok: false, error: '本回合已行動過（每回合僅能移動或攻擊一次）' };
+  }
   if (attacker.ap < 2) return { battle, ok: false, error: 'AP 不足' };
   if (hexDistance(attacker, { col, row }) > 2) return { battle, ok: false, error: '火攻射程為 2 格' };
   const cell = getTacticalCell(battle, col, row);
   if (!cell) return { battle, ok: false, error: '目標格不存在' };
   let next = spendAp(battle, attackerId, 2);
+  next.units[attackerId].actedThisTurn = true;
   next = igniteCell(next, col, row, 2);
   const target = Object.values(next.units).find(
     (u) => !u.retreated && u.hp > 0 && u.col === col && u.row === row
@@ -1011,6 +1037,9 @@ export function siegeAttack(
   const attacker = battle.units[attackerId];
   if (!attacker) return { battle, ok: false, error: '找不到攻擊單位' };
   if (battle.phase !== 'ongoing') return { battle, ok: false, error: '戰鬥已結束' };
+  if (attacker.actedThisTurn) {
+    return { battle, ok: false, error: '本回合已行動過（每回合僅能移動或攻擊一次）' };
+  }
   if (attacker.ap < 2) return { battle, ok: false, error: 'AP 不足' };
   const cell = getTacticalCell(battle, col, row);
   if (!cell || !cell.structure || (cell.structureHp ?? 0) <= 0) {
@@ -1033,6 +1062,7 @@ export function siegeAttack(
     Math.round(spec.siege * 0.5 * aptitude * siegeBonus * (0.8 + attacker.leadership / 250) * traitBonus.multiplier * eventSiegeMultiplier)
   );
   let next = spendAp(battle, attackerId, 2);
+  next.units[attackerId].actedThisTurn = true;
   const targetCell = getTacticalCell(next, col, row)!;
   targetCell.structureHp = Math.max(0, (targetCell.structureHp ?? 0) - damage);
   // Phase 3B-26 戰報追蹤：攻城攻擊次數＋城門首次被攻破的回合（只記第一次）。
@@ -1056,8 +1086,12 @@ export function defendStance(battle: TacticalBattle, unitId: string): TacticalRe
   const unit = battle.units[unitId];
   if (!unit) return { battle, ok: false, error: '找不到該單位' };
   if (battle.phase !== 'ongoing') return { battle, ok: false, error: '戰鬥已結束' };
+  if (unit.actedThisTurn) {
+    return { battle, ok: false, error: '本回合已行動過（每回合僅能移動或攻擊一次）' };
+  }
   if (unit.ap < 1) return { battle, ok: false, error: 'AP 不足' };
   let next = spendAp(battle, unitId, 1);
+  next.units[unitId].actedThisTurn = true;
   next.units[unitId].defending = true;
   next.log = [...next.log, `${unit.name} 防禦固守，減傷 35%`];
   return { battle: next, ok: true };
@@ -1069,8 +1103,12 @@ export function rallyMorale(battle: TacticalBattle, unitId: string): TacticalRes
   if (!unit) return { battle, ok: false, error: '找不到該單位' };
   if (battle.phase !== 'ongoing') return { battle, ok: false, error: '戰鬥已結束' };
   if (!unit.isCommander) return { battle, ok: false, error: '只有主將可鼓舞士氣' };
+  if (unit.actedThisTurn) {
+    return { battle, ok: false, error: '本回合已行動過（每回合僅能移動或攻擊一次）' };
+  }
   if (unit.ap < 1) return { battle, ok: false, error: 'AP 不足' };
   let next = spendAp(battle, unitId, 1);
+  next.units[unitId].actedThisTurn = true;
   let affected = 0;
   for (const u of Object.values(next.units)) {
     if (u.factionId === unit.factionId && !u.retreated && u.hp > 0 && hexDistance(u, unit) <= 3) {
@@ -1110,12 +1148,16 @@ export function duelCommanders(
     return { battle, ok: false, error: '單挑需雙方皆為主將' };
   }
   if (hexDistance(attacker, defender) > 1) return { battle, ok: false, error: '單挑需鄰接' };
+  if (attacker.actedThisTurn) {
+    return { battle, ok: false, error: '本回合已行動過（每回合僅能移動或攻擊一次）' };
+  }
   if (attacker.ap < 2) return { battle, ok: false, error: 'AP 不足' };
   const [roll, nextState] = nextRandom(battle);
   // Phase 3B-25：單挑有效武勇（無雙／背水低兵力／武士道各 +10）。
   const attackerScore = effectiveDuelCombat(attacker) + attacker.leadership / 2 + roll * 20;
   const defenderScore = effectiveDuelCombat(defender) + defender.leadership / 2 + (1 - roll) * 20;
   let next = spendAp(battle, attackerId, 2);
+  next.units[attackerId].actedThisTurn = true;
   next.rngState = nextState;
   // 平手：分數差在寬容值以內，雙方各自退出，沒有勝負、士氣與兵力不變。
   if (Math.abs(attackerScore - defenderScore) < DUEL_TIE_EPSILON) {
@@ -1325,6 +1367,7 @@ export function endTacticalRound(battle: TacticalBattle): TacticalBattle {
     if (!u.retreated && u.hp > 0) {
       u.ap = u.maxAp;
       u.defending = false;
+      u.actedThisTurn = false;
     }
   }
   next.log = [...next.log, `第 ${next.round - 1} 回合結束`];

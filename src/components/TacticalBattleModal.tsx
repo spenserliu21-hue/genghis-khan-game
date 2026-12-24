@@ -258,9 +258,20 @@ export const TacticalBattleModal: React.FC<TacticalBattleModalProps> = ({
   battleRef.current = battle;
   const aiActedRef = useRef<string[]>([]);
   const aiTimerRef = useRef<number | null>(null);
+  const [aiStepTick, setAiStepTick] = useState(0);
+  const [aiActionBanner, setAiActionBanner] = useState<string | null>(null);
   const battleEnded = battle.phase !== 'ongoing';
   const playerFactionId = state.playerFactionId;
   const playerWon = battle.winnerFactionId === playerFactionId;
+  const livingPlayerUnits = useMemo(
+    () =>
+      Object.values(battle.units).filter(
+        (u) => u.factionId === playerFactionId && !u.retreated && u.hp > 0
+      ),
+    [battle.units, playerFactionId]
+  );
+  const allPlayerUnitsActed =
+    livingPlayerUnits.length > 0 && livingPlayerUnits.every((u) => u.actedThisTurn);
 
   const selectedUnit: TacticalUnit | null = selectedUnitId
     ? battle.units[selectedUnitId] ?? null
@@ -339,14 +350,19 @@ export const TacticalBattleModal: React.FC<TacticalBattleModalProps> = ({
     ctx.beginPath();
     ctx.arc(cx, cy, HEX_SIZE * 0.62, 0, Math.PI * 2);
     ctx.fillStyle = color;
+    ctx.save();
+    if (unit.actedThisTurn) ctx.globalAlpha = 0.72;
     ctx.fill();
     ctx.lineWidth = isSelected ? 3 : isTargetable ? 3 : 1.5;
     ctx.strokeStyle = isSelected
       ? '#ffd86b'
       : isTargetable
         ? '#ff6b5e'
-        : '#1a140f';
+        : unit.actedThisTurn
+          ? 'rgba(26, 20, 15, 0.55)'
+          : '#1a140f';
     ctx.stroke();
+    ctx.restore();
     // 兵種字
     ctx.fillStyle = '#fff8e6';
     ctx.font = 'bold 13px sans-serif';
@@ -358,6 +374,19 @@ export const TacticalBattleModal: React.FC<TacticalBattleModalProps> = ({
       ctx.fillStyle = '#ffd86b';
       ctx.font = 'bold 11px sans-serif';
       ctx.fillText('★', cx + 13, cy - 13);
+    }
+    // 已行動標記（每回合僅能移動或攻擊一次）
+    if (unit.actedThisTurn) {
+      ctx.fillStyle = '#1b281c';
+      ctx.beginPath();
+      ctx.arc(cx - 12, cy - 12, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#7ddb8a';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#7ddb8a';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.fillText('✓', cx - 12, cy - 11.5);
     }
     // HP 條
     const barW = 30;
@@ -808,7 +837,10 @@ export const TacticalBattleModal: React.FC<TacticalBattleModalProps> = ({
    * 每步約 0.5 秒，玩家看得到 AI 在做什麼；單挑特寫開啟時暫停，
    * 等玩家按「繼續戰鬥」才繼續。回合回到玩家時清空已行動記錄。 */
   useEffect(() => {
-    if (isPlayerTurn) aiActedRef.current = [];
+    if (isPlayerTurn) {
+      aiActedRef.current = [];
+      setAiActionBanner(null);
+    }
   }, [isPlayerTurn]);
 
   useEffect(() => {
@@ -817,6 +849,7 @@ export const TacticalBattleModal: React.FC<TacticalBattleModalProps> = ({
       const before = battleRef.current;
       const step = planAiStep(before, before.turnFactionId, aiActedRef.current);
       aiActedRef.current = step.actedIds;
+      setAiActionBanner(step.action.description);
       if (step.duel && step.action.actorId && step.action.targetUnitId) {
         const actorBefore = before.units[step.action.actorId];
         const defenderBefore = before.units[step.action.targetUnitId];
@@ -867,12 +900,16 @@ export const TacticalBattleModal: React.FC<TacticalBattleModalProps> = ({
         playSfx('turn', soundEnabled);
       }
       setBattle(step.battle);
-      if (step.turnDone) aiActedRef.current = [];
+      if (step.turnDone) {
+        aiActedRef.current = [];
+      } else {
+        setAiStepTick((t) => t + 1);
+      }
     }, 500);
     return () => {
       if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
     };
-  }, [battle, battleEnded, isPlayerTurn, duelInfo, soundEnabled]);
+  }, [battle, battleEnded, isPlayerTurn, duelInfo, soundEnabled, aiStepTick]);
 
   const handleConcede = () => {
     if (!confirmConcede) {
@@ -1154,6 +1191,11 @@ export const TacticalBattleModal: React.FC<TacticalBattleModalProps> = ({
                         {unitCategory(selectedUnit.type) === 'siege'
                           ? ' · 攻城兵種：對城防傷害 ×1.5'
                           : ''}
+                        {selectedUnit.actedThisTurn ? (
+                          <span style={{ color: '#7ddb8a', fontWeight: 700 }}> · 已行動</span>
+                        ) : (
+                          <span style={{ color: '#ffd86b' }}> · 可行動（移動或攻擊 1 次）</span>
+                        )}
                       </div>
                       <div>
                         帶隊武將：
@@ -1278,10 +1320,30 @@ export const TacticalBattleModal: React.FC<TacticalBattleModalProps> = ({
               ) : !battleEnded ? (
                 <div style={{ fontSize: 12, color: '#bba98b' }}>
                   {isPlayerTurn
-                    ? '點選一支我方部隊，查看指令。'
-                    : '敵方回合由 AI 操作中，請稍候。'}
+                    ? allPlayerUnitsActed
+                      ? '本回合所有部隊均已行動，請點「結束回合」。'
+                      : '點選一支我方部隊，查看指令（每回合僅能移動或攻擊一次）。'
+                    : aiActionBanner
+                      ? `敵方 AI：${aiActionBanner}`
+                      : '敵方回合由 AI 操作中，請稍候。'}
                 </div>
               ) : null}
+
+              {!battleEnded && !isPlayerTurn && selectedUnit && aiActionBanner && (
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: '#ffd27a',
+                    marginTop: 6,
+                    padding: '4px 8px',
+                    borderRadius: 4,
+                    border: '1px solid rgba(255, 210, 122, 0.45)',
+                    background: 'rgba(255, 210, 122, 0.08)',
+                  }}
+                >
+                  敵方 AI：{aiActionBanner}
+                </div>
+              )}
 
               {notice && (
                 <div style={{ fontSize: 12, color: '#f5a599', marginTop: 8 }}>{notice}</div>
@@ -1312,11 +1374,19 @@ export const TacticalBattleModal: React.FC<TacticalBattleModalProps> = ({
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    style={{ flex: 1 }}
+                    style={{
+                      flex: 1,
+                      boxShadow:
+                        isPlayerTurn && allPlayerUnitsActed
+                          ? '0 0 12px rgba(255, 216, 107, 0.7)'
+                          : undefined,
+                      borderColor:
+                        isPlayerTurn && allPlayerUnitsActed ? '#ffd86b' : undefined,
+                    }}
                     disabled={!isPlayerTurn}
                     onClick={handleEndRound}
                   >
-                    結束回合
+                    {isPlayerTurn && allPlayerUnitsActed ? '結束回合（全部已行動）' : '結束回合'}
                   </button>
                   <button
                     type="button"

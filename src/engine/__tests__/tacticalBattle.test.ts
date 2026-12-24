@@ -328,13 +328,11 @@ describe('Duel, Fire & Victory', () => {
       defenderUnits: [unit('d1', 'chinese_heavy_inf', 'song', 13, 5, { isCommander: true })],
       seed: 1,
     });
-    // 霹靂砲射程 3，城門在 (11,5)；每回合 2 發，AP 回合結束重置
-    for (let round = 0; round < 4 && battle.phase === 'ongoing'; round++) {
-      for (let shot = 0; shot < 2 && battle.phase === 'ongoing'; shot++) {
-        const r = siegeAttack(battle, 'a1', 11, 5);
-        expect(r.ok).toBe(true);
-        battle = r.battle;
-      }
+    // 霹靂砲射程 3，城門在 (11,5)；每回合每單位僅能行動一次，跨回合砲擊至破門
+    for (let round = 0; round < 6 && battle.phase === 'ongoing'; round++) {
+      const r = siegeAttack(battle, 'a1', 11, 5);
+      expect(r.ok).toBe(true);
+      battle = r.battle;
       if (battle.phase === 'ongoing') battle = endTacticalRound(battle);
     }
     expect(battle.cells[5][11].structureHp).toBe(0);

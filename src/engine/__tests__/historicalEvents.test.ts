@@ -191,11 +191,11 @@ function findSeed(predicate: (first: number) => boolean): number {
 }
 
 describe('事件表完整性', () => {
-  it('共 22 條，EV-01～EV-22 無缺漏、無重複', () => {
-    expect(HISTORICAL_EVENTS).toHaveLength(22);
+  it('共 23 條，EV-01～EV-23 無缺漏、無重複', () => {
+    expect(HISTORICAL_EVENTS).toHaveLength(23);
     const ids = HISTORICAL_EVENTS.map((e) => e.id);
-    expect(new Set(ids).size).toBe(22);
-    for (let i = 1; i <= 22; i++) {
+    expect(new Set(ids).size).toBe(23);
+    for (let i = 1; i <= 23; i++) {
       expect(ids).toContain(`EV-${String(i).padStart(2, '0')}`);
     }
   });
@@ -1062,6 +1062,37 @@ describe('分支效果（續）', () => {
     expect(rel.status).toBe('truce');
     expect(rel.truceUntilTurn).toBe(threatened.turn + 8);
     expect(resB.state.treasures['TR-27']).toBeDefined();
+  });
+
+  it('EV-23：逃亡的王妃・忽蘭條件與雙分支（納妃 vs 懷柔）', () => {
+    const s = withYear(mongolState(), 1208);
+    expect(ev('EV-23').condition(s, 'mongol')).toBe(true);
+    expect(ev('EV-23').condition(s, 'jin')).toBe(false);
+    expect(ev('EV-23').condition(withYear(s, 1213), 'mongol')).toBe(false);
+
+    // 分支 A：納忽蘭（CONSORT-002）入後宮，source: 'event'，好感 65%，聲望 +5
+    const prestigeBefore = s.factions.mongol.prestige;
+    const haremBefore = s.factions.mongol.harem!.length;
+    const resA = ev('EV-23').apply(s, 'mongol', 'A', rngVal(0.5));
+    const haremAfter = resA.state.factions.mongol.harem!;
+    expect(haremAfter).toHaveLength(haremBefore + 1);
+    const khulan = haremAfter.find((c) => c.id === 'CONSORT-002');
+    expect(khulan).toBeDefined();
+    expect(khulan!.name).toBe('忽蘭');
+    expect(khulan!.source).toBe('event');
+    expect(khulan!.affection).toBe(65);
+    expect(resA.state.factions.mongol.prestige).toBe(Math.min(100, prestigeBefore + 5));
+    // 已納入後條件不再重複成立
+    expect(ev('EV-23').condition(resA.state, 'mongol')).toBe(false);
+
+    // 分支 B：不納妃，首都人口 +1,500、民忠 +8、國庫金 +200
+    const capBefore = s.cities.karakorum;
+    const goldBefore = s.factions.mongol.gold;
+    const resB = ev('EV-23').apply(s, 'mongol', 'B', rngVal(0.5));
+    expect(resB.state.factions.mongol.harem!.some((c) => c.id === 'CONSORT-002')).toBe(false);
+    expect(resB.state.factions.mongol.gold).toBe(goldBefore + 200);
+    expect(resB.state.cities.karakorum.population).toBe(capBefore.population + 1500);
+    expect(resB.state.cities.karakorum.loyalty).toBe(Math.min(100, capBefore.loyalty + 8));
   });
 });
 

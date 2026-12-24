@@ -12,6 +12,10 @@
  * 不再有傳奇／名將傷害加成）。
  */
 import {
+  collectBattleCapturedConsorts,
+  type CapturedGeneralMeta,
+} from './consortAcquisition';
+import {
   attackTacticalUnit,
   chargeAttack,
   createTacticalBattle,
@@ -439,6 +443,9 @@ export function getAvailableCommands(
   if (unit.hp <= 0 || unit.retreated) return unavailable('該單位已無法行動');
   if (battle.turnFactionId !== unit.factionId) {
     return unavailable('未輪到該陣營行動');
+  }
+  if (unit.actedThisTurn) {
+    return unavailable('本回合已行動過（每回合僅能移動或攻擊一次）');
   }
   const enemies = aliveEnemies(battle, unitId);
   const adjacentEnemies = enemies.filter((e) => hexDistance(unit, e) <= 1);
@@ -1104,9 +1111,15 @@ export function applyBattleResultToState(
     Object.values(state.cities).find((c) => c.factionId === winnerId)?.id ??
     null;
   const playerWon = winnerId === state.playerFactionId;
+  const capturedMetasForConsorts: CapturedGeneralMeta[] = [];
   for (const captured of loserCaptives) {
     const captiveGeneral = captured.generalId ? newGenerals[captured.generalId] : undefined;
     if (!captiveGeneral || !winnerId) continue;
+    capturedMetasForConsorts.push({
+      general: captiveGeneral,
+      wasRuler: captiveGeneral.isRuler,
+      originalFactionId: captiveGeneral.factionId,
+    });
     summary.captiveNames.push(captiveGeneral.name);
     const choice: CaptiveChoice = playerWon
       ? (opts.captiveChoices?.[captured.id] ?? 'release')
@@ -1345,6 +1358,29 @@ export function applyBattleResultToState(
     }
   }
 
+  let finalPendingConsortOffers = [...(state.pendingConsortOffers ?? [])];
+  let finalGeneralSpouses = { ...(state.generalSpouses ?? {}) };
+  if (winnerId && capturedMetasForConsorts.length > 0) {
+    const consortRes = collectBattleCapturedConsorts(
+      {
+        ...state,
+        factions: newFactions,
+        generals: newGenerals,
+        generalSpouses: finalGeneralSpouses,
+        pendingConsortOffers: finalPendingConsortOffers,
+      },
+      winnerId,
+      capturedMetasForConsorts
+    );
+    newFactions = { ...consortRes.state.factions };
+    finalGeneralSpouses = { ...(consortRes.state.generalSpouses ?? finalGeneralSpouses) };
+    finalPendingConsortOffers = [...(consortRes.state.pendingConsortOffers ?? finalPendingConsortOffers)];
+    for (const note of consortRes.notes) {
+      summary.notes.push(note);
+      finalLogs.unshift(createLogEntry(state.year, state.season, note, 'milestone'));
+    }
+  }
+
   return {
     state: {
       ...state,
@@ -1354,6 +1390,8 @@ export function applyBattleResultToState(
       factions: newFactions,
       cities: finalCities,
       tiles: newTiles,
+      generalSpouses: finalGeneralSpouses,
+      pendingConsortOffers: finalPendingConsortOffers,
       logs: finalLogs.slice(0, 75),
     },
     summary,

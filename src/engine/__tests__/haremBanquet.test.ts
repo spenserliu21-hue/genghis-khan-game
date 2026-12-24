@@ -25,31 +25,34 @@ describe('後宮宴飲（Phase 4，SPEC §2.4.1 第 1 項）', () => {
   it('宴飲扣金 100、妃子入後宮名單', () => {
     const state = mongolState();
     const goldBefore = state.factions.mongol.gold;
+    const haremBefore = state.factions.mongol.harem?.length ?? 0;
     const res = holdBanquet(state, 'mongol', FOREIGN_CULTURE, 12345);
     expect(res.ok).toBe(true);
     expect(res.state.factions.mongol.gold).toBe(goldBefore - BANQUET_COST);
-    expect(res.state.factions.mongol.harem).toHaveLength(1);
-    expect(res.state.factions.mongol.harem![0].culture).toBe(FOREIGN_CULTURE);
+    expect(res.state.factions.mongol.harem).toHaveLength(haremBefore + 1);
+    expect(res.state.factions.mongol.harem![haremBefore].culture).toBe(FOREIGN_CULTURE);
     expect(res.state.factions.mongol.lastBanquetTurn).toBe(state.turn);
     expect(res.consort).toBeDefined();
   });
 
   it('每季限 1 次：同季第二次宴飲被拒且不扣金', () => {
     const state = mongolState();
+    const haremBefore = state.factions.mongol.harem?.length ?? 0;
     const first = holdBanquet(state, 'mongol', FOREIGN_CULTURE, 12345);
     expect(first.ok).toBe(true);
     const second = holdBanquet(first.state, 'mongol', 'japanese', 999);
     expect(second.ok).toBe(false);
     expect(second.state.factions.mongol.gold).toBe(first.state.factions.mongol.gold);
-    expect(second.state.factions.mongol.harem).toHaveLength(1);
+    expect(second.state.factions.mongol.harem).toHaveLength(haremBefore + 1);
   });
 
   it('妃子須為異文化圈：選本國文化圈被拒', () => {
     const state = mongolState();
+    const haremBefore = state.factions.mongol.harem?.length ?? 0;
     const res = holdBanquet(state, 'mongol', state.factions.mongol.culture, 12345);
     expect(res.ok).toBe(false);
     expect(res.state.factions.mongol.gold).toBe(state.factions.mongol.gold);
-    expect(res.state.factions.mongol.harem).toHaveLength(0);
+    expect(res.state.factions.mongol.harem).toHaveLength(haremBefore);
   });
 
   it('資金不足（金 <100）被拒且不扣金', () => {
@@ -68,6 +71,7 @@ describe('後宮宴飲（Phase 4，SPEC §2.4.1 第 1 項）', () => {
 
   it('君主不在位被拒', () => {
     const state = mongolState();
+    const haremBefore = state.factions.mongol.harem?.length ?? 0;
     const ruler = getRulerGeneral(state, 'mongol')!;
     const noRuler = {
       ...state,
@@ -78,7 +82,7 @@ describe('後宮宴飲（Phase 4，SPEC §2.4.1 第 1 項）', () => {
     };
     const res = holdBanquet(noRuler, 'mongol', FOREIGN_CULTURE, 12345);
     expect(res.ok).toBe(false);
-    expect(res.state.factions.mongol.harem).toHaveLength(0);
+    expect(res.state.factions.mongol.harem).toHaveLength(haremBefore);
   });
 
   it('懷上與未懷上兩種結果皆可能發生（60% 懷孕機率，種子掃描）', () => {

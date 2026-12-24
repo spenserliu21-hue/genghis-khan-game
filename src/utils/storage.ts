@@ -2,6 +2,8 @@ import { CUSTOM_PORTRAITS } from '../data/assets';
 import { CULTURES, SEASON_LABELS } from '../data/cultures';
 import { createMarketState, SPECIALTIES } from '../data/trade';
 import { normalizeRelations } from '../engine/gameEngine';
+import { ensureCityWarehouse } from '../engine/militaryLogistics';
+import { defaultMonthForSeason, HALF_MONTH_LABELS } from './calendar';
 import { hexDistance } from './hex';
 import type { City, CustomGeneralDraft, GameState, General, Unit } from '../types/game';
 
@@ -30,13 +32,18 @@ function buildMeta(slotId: string, label: string, state: GameState): SaveSlotMet
   const cityCount = Object.values(state.cities).filter(
     (c) => c.factionId === state.playerFactionId
   ).length;
+  const safeMonth =
+    typeof state.month === 'number' && state.month >= 1 && state.month <= 12
+      ? state.month
+      : defaultMonthForSeason(state.season);
+  const safeHalf = state.halfMonth === 'late' ? 'late' : 'early';
   return {
     slotId,
     label,
     savedAt: new Date().toLocaleString('zh-TW'),
     factionName: faction?.name ?? '未知勢力',
     year: state.year,
-    seasonLabel: SEASON_LABELS[state.season],
+    seasonLabel: `${safeMonth}月${HALF_MONTH_LABELS[safeHalf]}（${SEASON_LABELS[state.season]}）`,
     cityCount,
   };
 }
@@ -95,6 +102,9 @@ export function migrateGameState(raw: GameState): GameState {
       specialtyId,
       specialty: city.specialty ?? SPECIALTIES[specialtyId].name,
       delegated: Boolean(city.delegated),
+      warehouse: ensureCityWarehouse({ ...city, culture }),
+      militaryJobs: city.militaryJobs ?? {},
+      militaryDoneThisTurn: city.militaryDoneThisTurn ?? {},
       cultureLevels: {
         ...baseLevels,
         ...city.cultureLevels,
@@ -141,10 +151,37 @@ export function migrateGameState(raw: GameState): GameState {
     growthMode: raw.growthMode ?? 'normal',
     nationDelegated: Boolean(raw.nationDelegated),
     pendingCityCaptures: Array.isArray(raw.pendingCityCaptures) ? raw.pendingCityCaptures : [],
+    pendingTruceProposals: Array.isArray(raw.pendingTruceProposals) ? raw.pendingTruceProposals : [],
+    banquetAffinitySeed:
+      typeof raw.banquetAffinitySeed === 'number' && raw.banquetAffinitySeed > 0
+        ? raw.banquetAffinitySeed
+        : 1,
+    generalSpouses:
+      raw.generalSpouses && typeof raw.generalSpouses === 'object' ? raw.generalSpouses : {},
+    pendingConsortOffers: Array.isArray(raw.pendingConsortOffers) ? raw.pendingConsortOffers : [],
+    lastIslamicMerchantConsortYear:
+      typeof raw.lastIslamicMerchantConsortYear === 'number'
+        ? raw.lastIslamicMerchantConsortYear
+        : 0,
+    supplyConvoys:
+      raw.supplyConvoys && typeof raw.supplyConvoys === 'object' ? raw.supplyConvoys : {},
+    lockedEngagements:
+      raw.lockedEngagements && typeof raw.lockedEngagements === 'object'
+        ? raw.lockedEngagements
+        : {},
     pendingDaughterChoice: raw.pendingDaughterChoice ?? null,
     endingsAchieved: Array.isArray(raw.endingsAchieved) ? raw.endingsAchieved : [],
     pendingEnding: raw.pendingEnding ?? null,
     lastTalentDiscoveryYear: raw.lastTalentDiscoveryYear ?? 0,
+    aiLastTalentDiscoveryYear:
+      raw.aiLastTalentDiscoveryYear && typeof raw.aiLastTalentDiscoveryYear === 'object'
+        ? raw.aiLastTalentDiscoveryYear
+        : {},
+    month:
+      typeof raw.month === 'number' && raw.month >= 1 && raw.month <= 12
+        ? Math.floor(raw.month)
+        : defaultMonthForSeason(raw.season ?? 'spring'),
+    halfMonth: raw.halfMonth === 'late' ? 'late' : 'early',
     cities,
     generals,
     // Phase 3B-9／3B-10：舊存檔勢力文化同樣可能殘留 'european' 或 'chinese'，按勢力 id 轉為新圈
@@ -159,7 +196,12 @@ export function migrateGameState(raw: GameState): GameState {
           culture: migrateLegacyCulture(id, f.culture) ?? f.culture,
           prestige: typeof f.prestige === 'number' ? f.prestige : 50,
           modifiers: Array.isArray(f.modifiers) ? f.modifiers : [],
-          harem: Array.isArray(f.harem) ? f.harem : [],
+          harem: Array.isArray(f.harem)
+            ? f.harem.map((c) => ({
+                ...c,
+                affection: typeof c.affection === 'number' ? Math.max(0, Math.min(100, c.affection)) : 20,
+              }))
+            : [],
           princesses: Array.isArray(f.princesses) ? f.princesses : [],
           successionCount: typeof f.successionCount === 'number' ? f.successionCount : 0,
           crossCultureCaravanTrips:

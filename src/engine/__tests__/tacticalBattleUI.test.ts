@@ -281,7 +281,11 @@ describe('Command availability & dispatch', () => {
     expect(melee.damage).toBeGreaterThan(0);
     battle = melee.battle;
     expect(battle.units['d1'].hp).toBeLessThan(200);
+    // 每回合每單位只能行動一次，同回合再單挑須被拒絕
+    expect(executeTacticalCommand(battle, 'duel', 'a1', { unitId: 'd1' }).ok).toBe(false);
 
+    // 換回己方回合再單挑
+    battle = executeEndTacticalRound(battle);
     const duel = executeTacticalCommand(battle, 'duel', 'a1', { unitId: 'd1' });
     expect(duel.ok).toBe(true);
     // 勝方士氣 +25、敗方 -25（其中一方必為 105→100 上限或 55）
@@ -290,7 +294,8 @@ describe('Command availability & dispatch', () => {
     expect(aMorale === 100 || aMorale === 55 || dMorale === 100 || dMorale === 55).toBe(true);
     battle = duel.battle;
 
-    // 移動：選可達格
+    // 換回己方回合再移動：選可達格
+    battle = executeEndTacticalRound(battle);
     const keys = getReachableHexKeys(battle, 'a1');
     expect(keys.size).toBeGreaterThan(1);
     const target = [...keys].find((k) => k !== '7,5');
@@ -301,11 +306,12 @@ describe('Command availability & dispatch', () => {
     battle = moved.battle;
     expect(battle.units['a1'].col).toBe(col);
 
-    // 結束回合換邊，AP 重置
+    // 結束回合換邊，AP 與 actedThisTurn 重置
     const ended = executeEndTacticalRound(battle);
     expect(ended.turnFactionId).toBe('song');
-    expect(ended.round).toBe(2);
+    expect(ended.round).toBe(4);
     expect(ended.units['a1'].ap).toBe(ended.units['a1'].maxAp);
+    expect(ended.units['a1'].actedThisTurn).toBe(false);
   });
 
   it('dispatcher refuses commands without a target', () => {

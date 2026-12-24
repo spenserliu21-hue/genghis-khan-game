@@ -1,49 +1,48 @@
 import React, { useMemo, useState } from 'react';
-import { Crown, Heart, Sparkles, X } from 'lucide-react';
+import { Crown, Sparkles, X } from 'lucide-react';
 import { CULTURES } from '../data/cultures';
+import { canStartCityBanquet, TENDENCY_META } from '../engine/banquetEngine';
+import { CONSORT_SOURCE_LABELS } from '../engine/consortAcquisition';
 import {
-  BANQUET_COST,
-  canHoldBanquet,
   getDebutAge,
   getMarriageCandidates,
   getRoyalChildren,
+  getRulerGeneral,
   MENTOR_COST_PER_SEASON,
   ROYAL_MARRIAGE_COST,
   ENDING_INFO,
 } from '../engine/royalFamily';
-import type { CultureId, GameState } from '../types/game';
+import type { GameState } from '../types/game';
+import { resolveConsortDisplay, resolveConsortPortraitUrl } from '../utils/consortPhotoStore';
 
 interface RoyalFamilyModalProps {
   state: GameState;
   onClose: () => void;
-  onHoldBanquet: (culture: CultureId) => { ok: boolean; error?: string } | null;
   onAssignMentor: (childId: string, mentorGeneralId: string) => { ok: boolean; error?: string } | null;
   onRemoveMentor: (childId: string) => { ok: boolean; error?: string } | null;
   onMarryPrincess: (
     princessId: string,
     generalId: string
   ) => { ok: boolean; error?: string } | null;
+  onOpenBanquet?: (cityId: string) => void;
 }
 
 /**
- * 王室總覽（Phase 4，SPEC §2.4）：後宮宴飲、王室子嗣與導師、待嫁公主與
+ * 王室總覽（Phase 4，SPEC §2.4）：王室後宮與互動宴會廳、王室子嗣與導師、待嫁公主與
  * 一門聯姻、王室紀事（繼承次數與已達成結局）。沿用 TalentDiscoveryModal
  * 的 modal-box／panel-card 版式。
  */
 export const RoyalFamilyModal: React.FC<RoyalFamilyModalProps> = ({
   state,
   onClose,
-  onHoldBanquet,
   onAssignMentor,
   onRemoveMentor,
   onMarryPrincess,
+  onOpenBanquet,
 }) => {
   const faction = state.factions[state.playerFactionId];
+  const ruler = useMemo(() => getRulerGeneral(state, state.playerFactionId), [state]);
   const debutAge = getDebutAge(state);
-  const [culture, setCulture] = useState<CultureId>(() => {
-    const first = (Object.keys(CULTURES) as CultureId[]).find((c) => c !== faction?.culture);
-    return first ?? 'mongol';
-  });
   const [mentorByChild, setMentorByChild] = useState<Record<string, string>>({});
   const [marryGeneralByPrincess, setMarryGeneralByPrincess] = useState<Record<string, string>>({});
   const [lastResult, setLastResult] = useState<{ text: string; ok: boolean } | null>(null);
@@ -65,20 +64,14 @@ export const RoyalFamilyModal: React.FC<RoyalFamilyModalProps> = ({
         .sort((a, b) => b.intellect + b.politics - (a.intellect + a.politics)),
     [state]
   );
-  const banquetCheck = canHoldBanquet(state, state.playerFactionId, culture);
-  const cultureOptions = (Object.keys(CULTURES) as CultureId[]).filter(
-    (c) => c !== faction?.culture
-  );
+  const interactiveBanquetCheck = ruler?.cityId
+    ? canStartCityBanquet(state, ruler.cityId)
+    : { allowed: false, reason: '君主目前不在位或未駐紮都市。' };
   const coreCities = useMemo(() => {
     if (!faction) return { owned: 0, total: 0 };
     const all = Object.values(state.cities).filter((c) => c.culture === faction.culture);
     return { owned: all.filter((c) => c.factionId === faction.id).length, total: all.length };
   }, [state.cities, faction]);
-
-  const handleBanquet = () => {
-    const res = onHoldBanquet(culture);
-    if (res) setLastResult({ text: res.ok ? '宴飲已舉辦，詳見編年史。' : res.error ?? '宴飲失敗。', ok: res.ok });
-  };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -107,50 +100,78 @@ export const RoyalFamilyModal: React.FC<RoyalFamilyModalProps> = ({
             </div>
           )}
 
-          {/* 後宮宴飲 */}
+          {/* 王室後宮・互動宴會 */}
           <div className="panel-card" style={{ marginBottom: 10 }}>
-            <strong style={{ fontSize: 14 }}>後宮宴飲（金 {BANQUET_COST}／季）</strong>
+            <strong style={{ fontSize: 14 }}>王室後宮・互動宴會</strong>
             <p style={{ fontSize: 12.5, color: '#bba98b', lineHeight: 1.7, margin: '6px 0' }}>
-              每季可舉辦 1 次宴飲，迎娶異文化圈妃子；60% 機率誕下混血子嗣（父方四維 ×45%＋母方資質 ×35%＋隨機波動 ×20%），
-              子嗣適性繼承雙文化圈之長。妃子文化圈須與本國不同。
+              每勢力每季限舉辦 1 次互動宴會；於宴會廳與妃子互動、答題可提升好感度至 100% 並進入夜晚寢宮誕下子嗣。
+              新妃來源包含：開局皇后、戰場俘虜、滅國接收、歷史事件與年度伊斯蘭商人引介事件。
             </p>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <select
-                className="input-field"
-                value={culture}
-                onChange={(e) => setCulture(e.target.value as CultureId)}
-              >
-                {cultureOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {CULTURES[c].name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={!banquetCheck.allowed || (faction?.gold ?? 0) < BANQUET_COST}
-                title={banquetCheck.allowed ? undefined : banquetCheck.reason}
-                onClick={handleBanquet}
-              >
-                <Heart size={14} /> 舉辦宴飲（金 {BANQUET_COST}）
-              </button>
-              {!banquetCheck.allowed && banquetCheck.reason && (
-                <span style={{ fontSize: 12, color: '#f5a599' }}>{banquetCheck.reason}</span>
+              {onOpenBanquet && ruler?.cityId && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!interactiveBanquetCheck.allowed}
+                  title={interactiveBanquetCheck.allowed ? undefined : interactiveBanquetCheck.reason}
+                  onClick={() => {
+                    onClose();
+                    onOpenBanquet(ruler.cityId);
+                  }}
+                >
+                  <Sparkles size={13} /> 開啟互動宴會廳
+                </button>
+              )}
+              {!interactiveBanquetCheck.allowed && interactiveBanquetCheck.reason && (
+                <span style={{ fontSize: 12, color: '#f5a599' }}>{interactiveBanquetCheck.reason}</span>
               )}
               <span style={{ fontSize: 12, color: '#bba98b' }}>
                 國庫：金 {(faction?.gold ?? 0).toLocaleString()}
               </span>
             </div>
             {consorts.length > 0 && (
-              <div style={{ marginTop: 8, fontSize: 12.5, lineHeight: 1.8 }}>
-                後宮妃子（{consorts.length} 位）：
-                {consorts.map((c) => (
-                  <span key={c.id} style={{ marginRight: 10 }}>
-                    {c.name}（{CULTURES[c.culture]?.shortName}，{c.wedYear} 年入宮
-                    {c.childrenCount > 0 ? `，育有 ${c.childrenCount} 子` : ''}）
-                  </span>
-                ))}
+              <div style={{ marginTop: 8, fontSize: 12.5, lineHeight: 1.8, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ width: '100%' }}>後宮妃子（{consorts.length} 位）：</div>
+                {consorts.map((raw) => {
+                  const c = resolveConsortDisplay(raw);
+                  const photoUrl = resolveConsortPortraitUrl(raw.id, c.portraitUrl);
+                  const isPregnant =
+                    c.pregnantUntilTurn !== undefined && state.turn < c.pregnantUntilTurn;
+                  const remain = isPregnant ? c.pregnantUntilTurn! - state.turn : 0;
+                  const tendencyLabel = c.tendency ? TENDENCY_META[c.tendency]?.label : null;
+                  const sourceLabel = c.source ? CONSORT_SOURCE_LABELS[c.source] : null;
+                  return (
+                    <span
+                      key={c.id}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '3px 8px',
+                        borderRadius: 8,
+                        background: 'rgba(255,255,255,0.06)',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                      }}
+                    >
+                      <img
+                        src={photoUrl}
+                        alt={c.name}
+                        style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                      <span>
+                        {c.name}
+                        {c.title ? `〔${c.title}〕` : ''}（{CULTURES[c.culture]?.shortName}
+                        {sourceLabel ? `・${sourceLabel}` : ''}
+                        {tendencyLabel ? `・${tendencyLabel}` : ''}・好感 {c.affection ?? 20}%
+                        {isPregnant ? `・懷孕休養（剩 ${remain} 季臨盆）` : ''}
+                        {c.childrenCount > 0 ? `・育有 ${c.childrenCount} 子` : ''}）
+                      </span>
+                    </span>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -164,7 +185,7 @@ export const RoyalFamilyModal: React.FC<RoyalFamilyModalProps> = ({
               未成年時可指派重臣擔任導師（金 {MENTOR_COST_PER_SEASON}／季）：四維每季各 +1，20% 機率習得導師特技。
             </p>
             {children.length === 0 ? (
-              <div style={{ fontSize: 12.5, color: '#bba98b' }}>尚無未成年王室子嗣，舉辦後宮宴飲以誕下繼承人。</div>
+              <div style={{ fontSize: 12.5, color: '#bba98b' }}>尚無未成年王室子嗣，可於都市舉辦互動宴會並於夜晚寢宮互動以誕下繼承人。</div>
             ) : (
               children.map((child) => {
                 const age = state.year - child.birthYear;

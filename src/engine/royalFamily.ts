@@ -19,12 +19,14 @@
  *   核心文化圈＝自家文化圈都市佔該文化圈都市總數 ≥70%
  */
 import { CUSTOM_PORTRAITS } from '../data/assets';
+import { CONSORT_DATABASE } from '../data/consortDatabase';
 import { CULTURES } from '../data/cultures';
 import { NAME_POOLS } from '../data/generals400';
 import type {
   AptitudeGrade,
   City,
   Consort,
+  ConsortTendency,
   CultureId,
   EndingKind,
   GameState,
@@ -350,8 +352,14 @@ export function generateRoyalChild(
   const traits = pickChildTraits(father, motherCulture, rng);
   const capital = getFactionCapital(state, factionId);
   const homeCityId = capital?.id ?? father.cityId;
+  const baseId = `royal_${factionId}_${state.turn}`;
+  let childId = baseId;
+  let suffix = 2;
+  while (state.generals[childId]) {
+    childId = `${baseId}_${suffix++}`;
+  }
   return {
-    id: `royal_${factionId}_${state.turn}`,
+    id: childId,
     name: pickUniqueName(state, regionTag, gender, rng),
     factionId,
     cityId: father.cityId && state.cities[father.cityId] ? father.cityId : homeCityId,
@@ -418,19 +426,23 @@ export function holdBanquet(
   const faction = state.factions[factionId];
   const ruler = getRulerGeneral(state, factionId)!;
   const rng = seededRandom(seed ?? Date.now() + state.turn * 7919);
-  const regionTag = CULTURE_REGION_TAGS[motherCulture];
-  const consortName = pickUniqueName(
-    { ...state, generals: { ...state.generals } },
-    regionTag,
-    'female',
-    rng
-  );
-  const consort = {
-    id: `consort_${factionId}_${state.turn}`,
-    name: consortName,
+  const drawn = drawAvailableConsortFromDatabase(state, motherCulture, rng, {
+    excludeCulture: faction.culture,
+    source: 'banquet',
+  });
+  if (!drawn) {
+    return {
+      state,
+      ok: false,
+      error: `歐亞后妃資料庫（上限 ${CONSORT_DATABASE.length} 位）已全數登場，目前無可迎娶的新妃子。`,
+    };
+  }
+  const consort: Consort = {
+    ...drawn,
     culture: motherCulture,
     wedYear: state.year,
     childrenCount: 0,
+    spouseGeneralId: ruler.id,
   };
   const conceived = rng() < BANQUET_CONCEPTION_CHANCE;
   let child: General | undefined;
@@ -457,6 +469,186 @@ export function holdBanquet(
     logs: appendRoyalLog(state.logs, state.year, state.season, logText),
   };
   return { state: nextState, ok: true, consort, child };
+}
+
+/** 掃描當前世界狀態內已登場／已配對／待裁決的后妃資料庫 ID（上限 300）。 */
+export function getUsedConsortDatabaseIds(state: GameState): Set<string> {
+  const used = new Set<string>();
+  for (const faction of Object.values(state.factions)) {
+    for (const c of faction.harem ?? []) {
+      used.add(c.id);
+    }
+  }
+  for (const spouse of Object.values(state.generalSpouses ?? {})) {
+    used.add(spouse.id);
+  }
+  for (const offer of state.pendingConsortOffers ?? []) {
+    used.add(offer.consort.id);
+  }
+  return used;
+}
+
+export function getRemainingConsortDatabaseCount(state: GameState): number {
+  const used = getUsedConsortDatabaseIds(state);
+  return CONSORT_DATABASE.filter((e) => !used.has(e.id)).length;
+}
+
+/**
+ * 從 300 位后妃資料庫中抽取一位尚未登場的后妃。
+ * 若 300 位已全部用盡，嚴格回傳 null（禁止無上限生成）。
+ */
+export function drawAvailableConsortFromDatabase(
+  state: GameState,
+  culture: CultureId,
+  rng: () => number,
+  opts?: {
+    extraExcludedIds?: ReadonlySet<string>;
+    excludeCulture?: CultureId;
+    source?: Consort['source'];
+  }
+): Consort | null {
+  const used = getUsedConsortDatabaseIds(state);
+  const available = CONSORT_DATABASE.filter(
+    (entry) =>
+      !used.has(entry.id) &&
+      !entry.eventOnly &&
+      !(opts?.extraExcludedIds?.has(entry.id)) &&
+      (!opts?.excludeCulture || entry.culture !== opts.excludeCulture)
+  );
+  if (available.length === 0) return null;
+
+  const sameCulture = available.filter((e) => e.culture === culture);
+  const pool = sameCulture.length > 0 ? sameCulture : available;
+  const entry = pool[Math.floor(rng() * pool.length)] ?? pool[0];
+  return {
+    id: entry.id,
+    name: entry.name,
+    title: entry.title,
+    culture: entry.culture,
+    wedYear: state.year,
+    childrenCount: 0,
+    source: opts?.source ?? 'banquet',
+    affection: entry.initialAffection,
+    tendency: entry.tendency,
+    portraitUrl: entry.portraitUrl,
+  };
+}
+
+/** 文化圈對應的妃子偏好傾向池（相容保留）。 */
+export const CULTURE_TENDENCY_POOLS: Record<CultureId, ConsortTendency[]> = {
+  mongol: ['pasture', 'tactics', 'weapons'],
+  north_chinese: ['architecture', 'scholarship', 'agriculture'],
+  south_chinese: ['art', 'scholarship', 'agriculture'],
+  islamic: ['scholarship', 'medicine', 'craft'],
+  indian: ['art', 'medicine', 'agriculture'],
+  japanese: ['art', 'weapons', 'craft'],
+  southeast: ['navigation', 'agriculture', 'craft'],
+  west_european: ['architecture', 'tactics', 'craft'],
+  east_european: ['pasture', 'tactics', 'agriculture'],
+  byzantine: ['architecture', 'scholarship', 'art'],
+  egyptian: ['architecture', 'medicine', 'agriculture'],
+  north_european: ['navigation', 'weapons', 'craft'],
+  korean: ['scholarship', 'craft', 'medicine'],
+};
+
+/**
+ * 自 300 位后妃資料庫建立一名新妃子資料；若資料庫已達上限則回傳 null。
+ */
+export function createConsortProfile(
+  state: GameState,
+  _factionId: string,
+  culture: CultureId,
+  rng: () => number,
+  extraExcludedIds?: ReadonlySet<string>
+): Consort | null {
+  return drawAvailableConsortFromDatabase(state, culture, rng, {
+    extraExcludedIds,
+    source: 'banquet',
+  });
+}
+
+/**
+ * 回合結束檢查懷孕滿 3 回合的妃子：順利生產王室子嗣、解除懷孕休養狀態並記錄編年史。
+ */
+export function processConsortDeliveries(state: GameState): GameState {
+  let working = state;
+  let changed = false;
+
+  for (const factionId of Object.keys(working.factions)) {
+    const faction = working.factions[factionId];
+    const harem = faction?.harem ?? [];
+    if (harem.length === 0) continue;
+
+    let factionChanged = false;
+    let nextHarem = harem;
+    let nextGenerals = working.generals;
+    let nextLogs = working.logs;
+
+    for (let i = 0; i < harem.length; i++) {
+      const consort = harem[i];
+      if (
+        consort.pregnantUntilTurn === undefined ||
+        working.turn < consort.pregnantUntilTurn
+      ) {
+        continue;
+      }
+      factionChanged = true;
+      changed = true;
+      const updatedConsort: Consort = { ...consort };
+      delete updatedConsort.pregnantUntilTurn;
+      delete updatedConsort.pregnancyFatherId;
+
+      const father =
+        (consort.pregnancyFatherId ? nextGenerals[consort.pregnancyFatherId] : undefined) ??
+        getRulerGeneral(working, factionId);
+
+      if (father) {
+        const rng = seededRandom(hashString(`${working.turn}|birth|${factionId}|${consort.id}`));
+        const child = generateRoyalChild(
+          { ...working, generals: nextGenerals },
+          factionId,
+          father,
+          consort.culture,
+          rng
+        );
+        updatedConsort.childrenCount = (consort.childrenCount ?? 0) + 1;
+        nextGenerals = { ...nextGenerals, [child.id]: child };
+        nextLogs = appendRoyalLog(
+          nextLogs,
+          working.year,
+          working.season,
+          `喜訊！「${faction.name}」的${CULTURES[consort.culture]?.shortName ?? consort.culture}妃子「${consort.name}」平安生產，誕下${child.gender === 'male' ? '王子' : '公主'}「${child.name}」（統${child.leadership}/武${child.combat}/智${child.intellect}/政${child.politics}）！`
+        );
+      } else {
+        nextLogs = appendRoyalLog(
+          nextLogs,
+          working.year,
+          working.season,
+          `「${faction.name}」的妃子「${consort.name}」已休養期滿，重新回歸後宮宴會名單。`
+        );
+      }
+
+      if (nextHarem === harem) nextHarem = [...harem];
+      nextHarem[i] = updatedConsort;
+    }
+
+    if (factionChanged) {
+      working = {
+        ...working,
+        factions: {
+          ...working.factions,
+          [factionId]: {
+            ...faction,
+            harem: nextHarem,
+          },
+        },
+        generals: nextGenerals,
+        logs: nextLogs,
+      };
+    }
+  }
+
+  return changed ? working : state;
 }
 
 /* ------------------------------------------------------------------ */
@@ -729,6 +921,22 @@ export function marryPrincessToGeneral(
     loyalty: 100,
     leadership: clamp(general.leadership + ROYAL_MARRIAGE_LEADERSHIP_BONUS, 1, 100),
   };
+  const marriedSpouse: Consort = {
+    id: `spouse_${princess.id}`,
+    name: princess.name,
+    title: '王室夫人',
+    culture: princess.motherCulture,
+    wedYear: state.year,
+    childrenCount: 0,
+    source: 'marriage',
+    spouseGeneralId: general.id,
+    fatherGeneralId: princess.fatherId || null,
+    originFactionId: factionId,
+    lineageRootId: princess.fatherId || null,
+    affection: 30,
+    tendency: 'art',
+    portraitUrl: princess.portraitUrl,
+  };
   let nextState: GameState = {
     ...state,
     factions: {
@@ -740,6 +948,7 @@ export function marryPrincessToGeneral(
       },
     },
     generals: { ...state.generals, [generalId]: promoted },
+    generalSpouses: { ...(state.generalSpouses ?? {}), [generalId]: marriedSpouse },
     logs: appendRoyalLog(
       state.logs,
       state.year,

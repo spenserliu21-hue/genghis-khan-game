@@ -320,7 +320,7 @@ describe('SE-02 草原白災', () => {
     const expectedLoss = Math.round(preview.foodIncome * 0.3);
     const res = enc('SE-02').apply(s, 'mongol', 'karakorum', null, rngVal(0.5));
     expect(res.state.factions['mongol'].food).toBe(s.factions['mongol'].food - expectedLoss);
-    const poor = patchFaction(s, 'mongol', { food: 10 });
+    const poor = patchFaction(s, 'mongol', { food: Math.max(0, expectedLoss - 1) });
     const res2 = enc('SE-02').apply(poor, 'mongol', 'karakorum', null, rngVal(0.5));
     expect(res2.state.factions['mongol'].food).toBe(0);
   });
@@ -1046,8 +1046,8 @@ describe('SE-12 王室大婚／慶典', () => {
   it(
     'endTurn：王子滿 15 歲出仕記入 encounterCounters，次季評估觸發 SE-12',
     async () => {
-      // 虛構蒙古王子（1192 年生），冬季結束時滿 15 歲出仕。
-      const base = withSeason(mongolState(), 'winter');
+      // 虛構蒙古王子（1192 年生），12 月下旬結束跨入 1207 年 1 月上旬滿 15 歲出仕。
+      const base = { ...withSeason(mongolState(), 'winter'), month: 12, halfMonth: 'late' as const };
       const template = base.generals['jebe'];
       const prince: General = {
         ...template,

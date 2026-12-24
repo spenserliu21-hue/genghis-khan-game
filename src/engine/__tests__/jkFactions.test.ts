@@ -154,9 +154,8 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
     'activates southeast youngsters in their own faction at age 15 (1209)',
     () => {
       let state = createInitialGameState('southeast');
-      for (let i = 0; i < 16 && state.year < 1209; i++) {
-        state = endTurn(state);
-      }
+      // 從 1208 年 12 月下旬推進跨入 1209 年 1 月上旬（驗證年度出仕）
+      state = endTurn({ ...state, year: 1208, month: 12, halfMonth: 'late', season: 'winter' });
       expect(state.year).toBeGreaterThanOrEqual(1209);
       for (const name of ['陳守度', '李朝惠宗']) {
         const g = Object.values(state.generals).find((x) => x.name === name)!;

@@ -195,6 +195,12 @@ describe('尋訪武將 searchGenerals', () => {
           poolIds.has(id) ? [id, { ...g, status: 'active' as const }] : [id, g],
         ),
       ),
+      treasures: Object.fromEntries(
+        Object.entries(state.treasures).map(([id, t]) => [
+          id,
+          t.ownerGeneralId === null ? { ...t, ownerGeneralId: 'genghis' } : t,
+        ]),
+      ),
     };
     const goldBefore = drained.factions.mongol.gold;
     const executor = activeMongolAt(drained, 'karakorum');

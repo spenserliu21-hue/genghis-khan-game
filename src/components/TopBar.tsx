@@ -24,6 +24,7 @@ import { RULER_PORTRAITS } from '../data/assets';
 import { CULTURES, SEASON_LABELS } from '../data/cultures';
 import { getFactionSummary } from '../engine/gameEngine';
 import { HISTORICAL_GENERALS_400 } from '../data/generals400';
+import { defaultMonthForSeason, HALF_MONTH_LABELS } from '../utils/calendar';
 import type { GameState } from '../types/game';
 
 interface TopBarProps {
@@ -31,6 +32,7 @@ interface TopBarProps {
   soundEnabled: boolean;
   onToggleSound: () => void;
   onEndTurn: () => void;
+  onFastForward?: (mode: 'month_end' | 'season_start') => void;
   onOpenCultureTrade: () => void;
   onOpenIntelligence: () => void;
   onOpenDiplomacy: () => void;
@@ -51,6 +53,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   soundEnabled,
   onToggleSound,
   onEndTurn,
+  onFastForward,
   onOpenCultureTrade,
   onOpenIntelligence,
   onOpenDiplomacy,
@@ -79,19 +82,22 @@ export const TopBar: React.FC<TopBarProps> = ({
       (g) => g.isRoyalChild && g.status === 'unborn' && g.factionId === state.playerFactionId
     ).length;
 
+  const curMonth = state.month ?? defaultMonthForSeason(state.season);
+  const curHalf = state.halfMonth ?? 'early';
+
   return (
     <header className="top-bar">
       <div className="top-left">
         <div
           className="season-badge"
           onClick={onSecretSeasonClick}
-          title={`第 ${state.turn} 季 · ${state.lifespanMode === 'historical' ? '史實壽命' : '架空長壽'}`}
+          title={`第 ${state.turn} 回合（1 回合＝半個月 15 天）· ${state.lifespanMode === 'historical' ? '史實壽命' : '架空長壽'}`}
         >
           <span>
-            {state.year}年{SEASON_LABELS[state.season]}
+            {state.year}年{curMonth}月{HALF_MONTH_LABELS[curHalf]}（{SEASON_LABELS[state.season]}）
           </span>
           <span className="hide-compact" style={{ fontSize: 11, color: '#bba98b', fontWeight: 400 }}>
-            第{state.turn}季
+            第{state.turn}回合
           </span>
         </div>
 
@@ -123,13 +129,13 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="top-center">
-        <div className="stat-chip" title="國庫金錢（每季都市歲入，不含商隊單趟抵達收益）">
+        <div className="stat-chip" title="國庫金錢（每半月稅收，不含商隊單趟抵達收益）">
           <Coins size={14} color="#e5b95c" />
           <strong>{faction?.gold.toLocaleString() ?? 0}</strong>
           <span className="delta">+{summary.goldIncome}</span>
         </div>
 
-        <div className="stat-chip" title="國庫糧草（每季預估收入）">
+        <div className="stat-chip" title="國庫糧草（9月大秋收；華南／東南亞／印度／日本5月下旬加收夏糧；平日僅牧場微產）">
           <Wheat size={14} color="#9cd177" />
           <strong>{faction?.food.toLocaleString() ?? 0}</strong>
           <span className="delta">+{summary.foodIncome}</span>
@@ -222,9 +228,34 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button type="button" className="btn btn-sm btn-icon" onClick={onReturnTitle} title="回到主選單">
           <Home size={14} />
         </button>
-        <button type="button" className="btn btn-primary btn-next-turn" onClick={onEndTurn}>
+        {onFastForward && (
+          <>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onFastForward('month_end')}
+              title="快進至下個月上旬（遇戰事、事件或待裁決事項自動暫停）"
+            >
+              月底
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onFastForward('season_start')}
+              title="快進至下一個季初（遇戰事、事件或待裁決事項自動暫停）"
+            >
+              下季
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="btn btn-primary btn-next-turn"
+          onClick={onEndTurn}
+          title="推進半個月（15 天）"
+        >
           <FastForward size={15} />
-          進入下一季
+          下一回合
         </button>
       </div>
     </header>

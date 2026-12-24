@@ -243,14 +243,15 @@ const afterFirst = getSiegeStructureStatus(first.battle).find((s) => s.kind === 
 expect(afterFirst.hp).toBe(180);
 expect(afterFirst.stage).toBe('damaged');
 expect(first.battle.phase).toBe('ongoing');
-const second = siegeAttack(first.battle, 'a1', 11, 5);
+// 每回合每單位僅能行動一次，換回合後再砲擊第二次
+const second = siegeAttack(endTacticalRound(first.battle), 'a1', 11, 5);
 expect(second.ok).toBe(true);
 const afterSecond = getSiegeStructureStatus(second.battle).find((s) => s.kind === 'gate')!;
 // 第二擊城門殘 60／300 → 危殆
 expect(afterSecond.hp).toBe(60);
 expect(afterSecond.stage).toBe('critical');
 expect(second.battle.phase).toBe('ongoing');
-// 霹靂砲 AP 5，一回合只能砲擊兩次（每次 2 AP），回合結束回滿 AP 再砲擊
+// 第三回合再砲擊破門
 const third = siegeAttack(endTacticalRound(second.battle), 'a1', 11, 5);
 expect(third.ok).toBe(true);
 const afterThird = getSiegeStructureStatus(third.battle).find((s) => s.kind === 'gate')!;
@@ -406,14 +407,14 @@ const first = siegeAttack(battle, 'a1', 11, 5);
 expect(first.ok).toBe(true);
 expect(first.battle.siegeAttackCount).toBe(1);
 expect(first.battle.gateBreachedRound).toBeNull();
-const second = siegeAttack(first.battle, 'a1', 11, 5);
+const second = siegeAttack(endTacticalRound(first.battle), 'a1', 11, 5);
 expect(second.ok).toBe(true);
 expect(second.battle.siegeAttackCount).toBe(2);
 expect(second.battle.gateBreachedRound).toBeNull();
 const third = siegeAttack(endTacticalRound(second.battle), 'a1', 11, 5);
 expect(third.ok).toBe(true);
 expect(third.battle.siegeAttackCount).toBe(3);
-expect(third.battle.gateBreachedRound).toBe(2);
+expect(third.battle.gateBreachedRound).toBe(3);
 expect(third.battle.phase).toBe('attacker_won');
 });
 
@@ -432,7 +433,7 @@ it('破門戰：城防行寫破門回合與攻城攻擊次數', () => {
 const state = baseState();
 let battle = siegeBattle();
 battle = siegeAttack(battle, 'a1', 11, 5).battle;
-battle = siegeAttack(battle, 'a1', 11, 5).battle;
+battle = siegeAttack(endTacticalRound(battle), 'a1', 11, 5).battle;
 battle = siegeAttack(endTacticalRound(battle), 'a1', 11, 5).battle;
 battle = withPhase(battle, 'attacker_won', 'mongol');
 const report = buildFullBattleReport(
@@ -442,7 +443,7 @@ battle,
 { looted: false, treasureId: null, roll: 0.7},
 { capturedCityName: '臨安', siegeCityName: '臨安'}
 );
-expect(report.siegeLine).toContain('城門於第 2 回合攻破');
+expect(report.siegeLine).toContain('城門於第 3 回合攻破');
 expect(report.siegeLine).toContain('攻城攻擊 3 次');
 });
 

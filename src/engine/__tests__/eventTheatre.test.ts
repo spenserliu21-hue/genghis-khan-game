@@ -22,12 +22,12 @@ const ALL_IDS = [
 ];
 
 describe('event theatre art (Phase 3C 劇場)', () => {
-  it('covers all 34 events: 22 historical + 12 encounters', () => {
-    expect(HISTORICAL_EVENTS).toHaveLength(22);
+  it('covers all 35 events: 23 historical + 12 encounters', () => {
+    expect(HISTORICAL_EVENTS).toHaveLength(23);
     expect(SEASONAL_ENCOUNTERS).toHaveLength(12);
-    expect(ALL_IDS).toHaveLength(34);
-    expect(new Set(ALL_IDS).size).toBe(34);
-    expect(Object.keys(EVENT_ART)).toHaveLength(34);
+    expect(ALL_IDS).toHaveLength(35);
+    expect(new Set(ALL_IDS).size).toBe(35);
+    expect(Object.keys(EVENT_ART)).toHaveLength(35);
     for (const id of ALL_IDS) {
       expect(EVENT_ART[id], `${id} 缺少配圖對應`).toBe(`/assets/events/${id}.webp`);
     }
@@ -35,7 +35,7 @@ describe('event theatre art (Phase 3C 劇場)', () => {
 
   it('has a real art file on disk for every event', () => {
     const keys = Object.keys(artFiles);
-    expect(keys).toHaveLength(34);
+    expect(keys).toHaveLength(35);
     for (const id of ALL_IDS) {
       const hit = keys.find((k) => k.endsWith(`/events/${id}.webp`));
       expect(hit, `${id} 缺少配圖檔 /assets/events/${id}.webp`).toBeTruthy();
@@ -46,8 +46,8 @@ describe('event theatre art (Phase 3C 劇場)', () => {
   it('builds the theatre list without any game state', () => {
     // 瀏覽器不依賴 GameState：直接呼叫，不傳任何狀態。
     const entries = buildTheatreEntries();
-    expect(entries).toHaveLength(34);
-    expect(entries.filter((e) => e.category === 'historical')).toHaveLength(22);
+    expect(entries).toHaveLength(35);
+    expect(entries.filter((e) => e.category === 'historical')).toHaveLength(23);
     expect(entries.filter((e) => e.category === 'encounter')).toHaveLength(12);
     for (const entry of entries) {
       expect(entry.name.length).toBeGreaterThan(0);
@@ -57,8 +57,9 @@ describe('event theatre art (Phase 3C 劇場)', () => {
     // 順序：歷史事件在前、季節奇遇在後，與資料表一致。
     expect(entries[0].id).toBe('EV-01');
     expect(entries[21].id).toBe('EV-22');
-    expect(entries[22].id).toBe('SE-01');
-    expect(entries[33].id).toBe('SE-12');
+    expect(entries[22].id).toBe('EV-23');
+    expect(entries[23].id).toBe('SE-01');
+    expect(entries[34].id).toBe('SE-12');
   });
 
   it('looks up a single entry and its art by id', () => {

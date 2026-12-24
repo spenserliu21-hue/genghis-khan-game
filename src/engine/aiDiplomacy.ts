@@ -25,7 +25,7 @@
  * 呼叫），ESM 循環引用安全（與 historicalEvents／seasonalEncounters
  * 同一模式）。
  */
-import type { Faction, GameState, General } from '../types/game';
+import type { Faction, GameState, General, PendingTruceProposal } from '../types/game';
 import { isLoyaltyExempt } from '../types/game';
 import { hexDistance } from '../utils/hex';
 import { mulberry32 } from './tacticalBattle';
@@ -35,6 +35,7 @@ import {
   canPerformStrategy,
   countFactionCities,
   DIPLOMACY_ACTION_COSTS,
+  DIPLOMACY_TRUCE_TURNS,
   findIdleGeneralsAtCity,
   getAttackBlockReason,
   getEffectiveGeneralStats,
@@ -579,22 +580,72 @@ export function runAiDiplomacy(state: GameState, seedBase?: string): AiDiplomacy
     if (dipExecutor) {
       const plan = decideAiDiplomacy(working, factionId, dipExecutor);
       if (plan) {
-        const res = performDiplomacy(working, {
-          action: plan.action,
-          targetFactionId: plan.targetFactionId,
-          executorGeneralId: dipExecutor.id,
-          jointWarTargetId: plan.jointWarTargetId,
-          seed: deriveSeed(base, working.turn, factionId, `dip:${plan.action}`),
-        });
-        if (res.ok) {
-          working = res.state;
-          if (
-            plan.targetFactionId === playerId &&
-            (res.success || plan.action === 'declare_war')
-          ) {
-            // toast 用編年史原文（誰對誰、結果與關鍵數字皆已寫明）。
-            const logText = res.state.logs[0]?.text;
-            if (logText) alerts.push(logText);
+        if (
+          plan.action === 'truce' &&
+          plan.targetFactionId === playerId &&
+          !working.nationDelegated
+        ) {
+          const proposer = working.factions[factionId];
+          const playerFaction = working.factions[playerId];
+          const cost = DIPLOMACY_ACTION_COSTS.truce;
+          const existingQueue = working.pendingTruceProposals ?? [];
+          const alreadyQueued = existingQueue.some(
+            (p) => p.proposerFactionId === factionId
+          );
+          if (proposer && playerFaction && proposer.gold >= cost && !alreadyQueued) {
+            const relKey = [factionId, playerId].sort().join('|');
+            const prevRel = getRelation(working, factionId, playerId);
+            const proposal: PendingTruceProposal = {
+              id: `truce_${working.turn}_${factionId}_${playerId}`,
+              proposerFactionId: factionId,
+              proposerFactionName: proposer.name,
+              executorGeneralId: dipExecutor.id,
+              executorGeneralName: dipExecutor.name,
+              offeredGold: cost,
+              truceTurns: DIPLOMACY_TRUCE_TURNS,
+              turn: working.turn,
+            };
+            const logText = `「${proposer.name}」派「${dipExecutor.name}」向「${playerFaction.name}」提出議和停戰 ${DIPLOMACY_TRUCE_TURNS} 季（願獻金 ${cost}），等待我方裁決。`;
+            const logEntry = {
+              id: `log_truce_${working.turn}_${factionId}`,
+              year: working.year,
+              season: working.season,
+              text: logText,
+              type: 'info' as const,
+            };
+            working = {
+              ...working,
+              factions: {
+                ...working.factions,
+                [factionId]: { ...proposer, gold: proposer.gold - cost },
+              },
+              relations: {
+                ...(working.relations ?? {}),
+                [relKey]: { ...prevRel, lastDiplomacyTurn: working.turn },
+              },
+              pendingTruceProposals: [...existingQueue, proposal],
+              logs: [logEntry, ...working.logs].slice(0, 120),
+            };
+            alerts.push(logText);
+          }
+        } else {
+          const res = performDiplomacy(working, {
+            action: plan.action,
+            targetFactionId: plan.targetFactionId,
+            executorGeneralId: dipExecutor.id,
+            jointWarTargetId: plan.jointWarTargetId,
+            seed: deriveSeed(base, working.turn, factionId, `dip:${plan.action}`),
+          });
+          if (res.ok) {
+            working = res.state;
+            if (
+              plan.targetFactionId === playerId &&
+              (res.success || plan.action === 'declare_war')
+            ) {
+              // toast 用編年史原文（誰對誰、結果與關鍵數字皆已寫明）。
+              const logText = res.state.logs[0]?.text;
+              if (logText) alerts.push(logText);
+            }
           }
         }
       }

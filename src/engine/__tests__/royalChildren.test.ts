@@ -63,11 +63,9 @@ function findMentor(state: GameState): General {
   )!;
 }
 
-/** 連跑 4 季 endTurn，推進到下一年的春季（年度生命週期觸發點）。 */
+/** 推進至下一年的 1 月上旬（年度生命週期觸發點）。 */
 function runToNextSpring(state: GameState): GameState {
-  let s = state;
-  for (let i = 0; i < 4; i++) s = endTurn(s);
-  return s;
+  return endTurn({ ...state, month: 12, halfMonth: 'late', season: 'winter' });
 }
 
 describe('王室子嗣與導師（Phase 4，SPEC §2.4.1 第 2 項）', () => {

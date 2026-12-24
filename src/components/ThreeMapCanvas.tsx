@@ -12,7 +12,7 @@ import { MAP_STYLE_ORDER, MAP_STYLES } from '../data/assets';
 import { CULTURES, IMPROVEMENT_LABELS, TERRAINS, UNIT_COSTS } from '../data/cultures';
 import { decodeBakedElevation } from '../data/eurasiaBakedData';
 import { SPECIALTIES } from '../data/trade';
-import { getMoveEncounter, type MoveEncounter } from '../engine/gameEngine';
+import { getCityWorkingRadius, getMoveEncounter, type MoveEncounter } from '../engine/gameEngine';
 import { getCultureArtImage, getCultureArtMedallion, isCultureArtReady, preloadCultureArt, removeCultureArtListener } from '../utils/cultureArt';
 import {
   ensureImprovementArt,
@@ -24,6 +24,14 @@ import {
   removeImprovementArtListener,
 } from '../utils/improvementArt';
 import type { ImprovementArtVariant } from '../utils/improvementArt';
+import {
+  getUnitArtImage,
+  getUnitIconId,
+  isUnitArtReady,
+  preloadUnitArt,
+  removeUnitArtListener,
+  type UnitIconId,
+} from '../utils/unitArt';
 import { getCultureAt } from '../utils/cultureMap';
 import {
   IMPROVEMENT_BOARD_BASE_SIZE,
@@ -759,6 +767,82 @@ function getSelectionRingTexture(color: string): THREE.CanvasTexture | null {
   return texture;
 }
 
+// 方案 C 戰棋底座雕像紋理快取（12 款透明 WebP）；共用快取永不由 disposeObject3D 銷毀。
+const unitSpriteTextureCache = new Map<UnitIconId, THREE.Texture>();
+function getUnitSpriteTexture(iconId: UnitIconId): THREE.Texture | null {
+  const cached = unitSpriteTextureCache.get(iconId);
+  if (cached) return cached;
+  const img = getUnitArtImage(iconId);
+  if (!img) return null;
+  const texture = new THREE.Texture(img);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  unitSpriteTextureCache.set(iconId, texture);
+  return texture;
+}
+
+/**
+ * 方案 C（戰棋底座雕像風）單位／商隊 3D Token：
+ * 底部為勢力色立體圓環外框＋亮色倒角邊環＋深色內凹槽，
+ * 上方置入透明去背的 512×512 戰棋雕像 Sprite（底座已對齊底部 y=496）。
+ */
+function createUnitTokenGroup(
+  iconId: UnitIconId,
+  factionColor: string,
+  accentColor: string,
+  compact = false,
+): THREE.Group | null {
+  const tex = getUnitSpriteTexture(iconId);
+  if (!tex) return null;
+
+  const g = new THREE.Group();
+  const outerR = compact ? 1.06 : 1.18;
+  const innerR = compact ? 0.88 : 0.98;
+
+  // 勢力色底座外框（實體圓盤）
+  const basePlate = new THREE.Mesh(
+    new THREE.CylinderGeometry(outerR, outerR + 0.1, 0.16, 28),
+    getSharedMat(factionColor, 0.35, 0.25),
+  );
+  basePlate.position.y = 0.08;
+  basePlate.receiveShadow = true;
+  basePlate.castShadow = true;
+  g.add(basePlate);
+
+  // 勢力亮色外環倒角
+  const outerRing = new THREE.Mesh(
+    new THREE.TorusGeometry(outerR + 0.04, 0.06, 8, 28),
+    getSharedMat(accentColor, 0.28, 0.45),
+  );
+  outerRing.rotation.x = Math.PI / 2;
+  outerRing.position.y = 0.15;
+  g.add(outerRing);
+
+  // 深色內凹承台（襯托雕像銅邊大理石底座）
+  const recess = new THREE.Mesh(
+    new THREE.CylinderGeometry(innerR, innerR + 0.02, 0.175, 24),
+    getSharedMat('#26211c', 0.72, 0.12),
+  );
+  recess.position.y = 0.088;
+  g.add(recess);
+
+  // 方案 C 透明戰棋雕像立牌（永遠面向鏡頭，不進 raycast）
+  const spriteMat = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+  });
+  spriteMat.userData.shared = true;
+  const sprite = new THREE.Sprite(spriteMat);
+  const size = compact ? 2.35 : 2.6;
+  sprite.scale.set(size, size, 1);
+  sprite.position.set(0, compact ? 1.16 : 1.28, 0);
+  sprite.renderOrder = 14;
+  g.add(sprite);
+
+  return g;
+}
+
 /**
  * Sculpted multi-part 3D miniature models for Work Corps (工作隊), cavalry,
  * infantry squads, war elephants, siege trebuchets, and ocean warships.
@@ -1170,6 +1254,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
   // 文化貼圖載入進度：任一圈貼圖載入完成／失敗時重建城市徽章
   const [cultureArtTick, setCultureArtTick] = useState(0);
   const [improvementArtTick, setImprovementArtTick] = useState(0);
+  const [unitArtTick, setUnitArtTick] = useState(0);
 
   const imgCacheRef = useRef<Map<MapStyleId, HTMLImageElement>>(new Map());
   const stateRef = useRef(state);
@@ -1307,6 +1392,13 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     preloadImprovementArt(bump, 'scene');
     preloadImprovementArt(bump, 'single');
     return () => removeImprovementArtListener(bump);
+  }, []);
+
+  // 預載方案 C（12 款細分兵種／工作隊／商隊）戰棋雕像貼圖
+  useEffect(() => {
+    const bump = () => setUnitArtTick((t) => t + 1);
+    preloadUnitArt(bump);
+    return () => removeUnitArtListener(bump);
   }, []);
 
   const jumpCameraToHex = useCallback(
@@ -2419,29 +2511,56 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     for (const unit of Object.values(state.units) as Unit[]) {
       aliveIds.add(unit.id);
       const faction = state.factions[unit.factionId];
+      const factionColor = faction?.color ?? '#c98a2c';
+      const accentColor = faction?.accentColor ?? '#ffe59c';
       const spec = UNIT_COSTS[unit.type];
+      const iconId = getUnitIconId(unit.type);
+      const artReady = isUnitArtReady(iconId);
+      const isWorker = unit.type === 'worker';
       const w = hexToWorld(unit.col, unit.row, state.mapCols, state.mapRows);
       const wy = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(w.wx, w.wz, rs));
 
       let group = api.unitMeshes.get(unit.id);
-      if (!group) {
-        group = createUnitModel(
-          unit.type,
-          faction?.color ?? '#c98a2c',
-          faction?.accentColor ?? '#ffe59c'
-        );
+      const corpsTag = unit.armyCorps
+        ? unit.armyCorps.divisions.every((d) => d.unitType === 'warship')
+          ? `艦${unit.strength >= 10000 ? `${(unit.strength / 10000).toFixed(1)}萬` : `${Math.round(unit.strength / 1000)}千`}`
+          : `軍${unit.strength >= 10000 ? `${(unit.strength / 10000).toFixed(1)}萬` : `${Math.round(unit.strength / 1000)}千`}`
+        : spec.shortGlyph;
+      const needsRebuild =
+        !group ||
+        group.userData.artReady !== artReady ||
+        group.userData.factionColor !== factionColor ||
+        group.userData.iconId !== iconId ||
+        group.userData.corpsTag !== corpsTag;
 
-        const badge = createTextSprite(spec.shortGlyph, {
-          bg: faction?.color ?? '#c98a2c',
-          border: '#fff1cc',
+      if (needsRebuild || !group) {
+        const prevX = group ? group.position.x : w.wx;
+        const prevZ = group ? group.position.z : w.wz;
+        if (group) {
+          disposeObject3D(group);
+          api.unitsGroup.remove(group);
+        }
+
+        group =
+          createUnitTokenGroup(iconId, factionColor, accentColor, isWorker) ??
+          createUnitModel(unit.type, factionColor, accentColor);
+        group.userData.artReady = artReady;
+        group.userData.factionColor = factionColor;
+        group.userData.iconId = iconId;
+        group.userData.corpsTag = corpsTag;
+
+        const badge = createTextSprite(corpsTag, {
+          bg: factionColor,
+          border: unit.armyCorps ? '#ffe28a' : '#fff1cc',
           color: '#fffdf5',
-          fontSize: 28,
-          scale: 0.62,
+          fontSize: unit.armyCorps ? 24 : 28,
+          scale: unit.armyCorps ? 0.72 : 0.62,
         });
-        badge.position.set(0, 2.08, 0);
+        badge.position.set(0, artReady ? (isWorker ? 2.52 : 2.75) : 2.08, 0);
+        badge.renderOrder = 16;
         group.add(badge);
 
-        group.position.set(w.wx, wy + 0.08, w.wz);
+        group.position.set(prevX, wy + 0.08, prevZ);
         api.unitsGroup.add(group);
         api.unitMeshes.set(unit.id, group);
       } else {
@@ -2469,7 +2588,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         api.unitTweens.delete(id);
       }
     }
-  }, [state.units, state.factions, state.selectedUnitId, state.mapCols, state.mapRows, state.mapStyle]);
+  }, [state.units, state.factions, state.selectedUnitId, state.mapCols, state.mapRows, state.mapStyle, unitArtTick]);
 
   // Sync 3D Trade Caravans & Glowing Trade Route Ribbons
   useEffect(() => {
@@ -2485,12 +2604,31 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     for (const caravan of Object.values(state.caravans) as Caravan[]) {
       aliveIds.add(caravan.id);
       const faction = state.factions[caravan.factionId];
+      const factionColor = faction?.color ?? '#c98a2c';
+      const accentColor = faction?.accentColor ?? '#ffd670';
+      const artReady = isUnitArtReady('caravan');
       const w = hexToWorld(caravan.col, caravan.row, state.mapCols, state.mapRows);
       const wy = Math.max(WATER_Y + 0.12, api.sampler.sampleWorldY(w.wx, w.wz, rs));
 
       let group = api.caravanMeshes.get(caravan.id);
-      if (!group) {
-        group = createCaravanModel(faction?.color ?? '#c98a2c');
+      const needsRebuild =
+        !group ||
+        group.userData.artReady !== artReady ||
+        group.userData.factionColor !== factionColor;
+
+      if (needsRebuild || !group) {
+        const prevX = group ? group.position.x : w.wx;
+        const prevZ = group ? group.position.z : w.wz;
+        if (group) {
+          disposeObject3D(group);
+          api.caravansGroup.remove(group);
+        }
+
+        group =
+          createUnitTokenGroup('caravan', factionColor, accentColor, true) ??
+          createCaravanModel(factionColor);
+        group.userData.artReady = artReady;
+        group.userData.factionColor = factionColor;
 
         const tag = createTextSprite('商', {
           bg: '#6d4b15',
@@ -2499,10 +2637,11 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
           fontSize: 26,
           scale: 0.56,
         });
-        tag.position.set(0, 1.65, 0);
+        tag.position.set(0, artReady ? 2.48 : 1.65, 0);
+        tag.renderOrder = 16;
         group.add(tag);
 
-        group.position.set(w.wx, wy + 0.08, w.wz);
+        group.position.set(prevX, wy + 0.08, prevZ);
         api.caravansGroup.add(group);
         api.caravanMeshes.set(caravan.id, group);
       } else {
@@ -2547,6 +2686,51 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       }
     }
 
+    // Phase W1：同步渲染同勢力輜重運兵輸送隊與路線
+    for (const cv of Object.values(state.supplyConvoys ?? {})) {
+      const faction = state.factions[cv.factionId];
+      const cw = hexToWorld(cv.col, cv.row, state.mapCols, state.mapRows);
+      const cy = Math.max(WATER_Y + 0.16, api.sampler.sampleWorldY(cw.wx, cw.wz, rs) + 0.55);
+      const tag = createTextSprite('輸', {
+        bg: '#1c4d59',
+        border: '#7de4ff',
+        color: '#e8fbff',
+        fontSize: 26,
+        scale: 0.58,
+      });
+      tag.position.set(cw.wx, cy + 1.4, cw.wz);
+      tag.renderOrder = 17;
+      api.routesGroup.add(tag);
+
+      if (showTradeRoutes && cv.path.length >= 2) {
+        const pts: THREE.Vector3[] = [];
+        const step = Math.max(1, Math.floor(cv.path.length / 22));
+        for (let i = 0; i < cv.path.length; i += step) {
+          const p = cv.path[i];
+          const pw = hexToWorld(p.col, p.row, state.mapCols, state.mapRows);
+          pts.push(
+            new THREE.Vector3(
+              pw.wx,
+              Math.max(WATER_Y + 0.22, api.sampler.sampleWorldY(pw.wx, pw.wz, rs) + 0.5),
+              pw.wz
+            )
+          );
+        }
+        if (pts.length >= 2) {
+          const curve = new THREE.CatmullRomCurve3(pts);
+          const geo = new THREE.TubeGeometry(curve, Math.max(12, pts.length * 3), 0.09, 5, false);
+          const mat = new THREE.MeshBasicMaterial({
+            color: faction ? '#7de4ff' : '#9eefff',
+            transparent: true,
+            opacity: 0.65,
+          });
+          const ribbon = new THREE.Mesh(geo, mat);
+          ribbon.renderOrder = 8;
+          api.routesGroup.add(ribbon);
+        }
+      }
+    }
+
     for (const [id, mesh] of api.caravanMeshes.entries()) {
       if (!aliveIds.has(id)) {
         disposeObject3D(mesh);
@@ -2555,7 +2739,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         api.caravanTweens.delete(id);
       }
     }
-  }, [state.caravans, state.factions, state.mapCols, state.mapRows, state.mapStyle, showTradeRoutes]);
+  }, [state.caravans, state.supplyConvoys, state.factions, state.mapCols, state.mapRows, state.mapStyle, showTradeRoutes, unitArtTick]);
 
   // Rebuild Command Hex Grid ONLY when a player unit is selected (HIDDEN by default!)
   useEffect(() => {
@@ -2566,6 +2750,32 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     api.commandGridGroup.clear();
     disposeObject3D(api.pathPreviewGroup);
     api.pathPreviewGroup.clear();
+
+    // Phase W1：選中己方都市時，顯示該城隨規模變動的腹地半徑淡光圈（Lv.1-2=2、Lv.3-4=3、Lv.5=4）
+    if (!selectedUnit && state.selectedHexKey) {
+      const selTile = state.tiles[state.selectedHexKey];
+      const selCity = selTile?.cityId ? state.cities[selTile.cityId] : undefined;
+      if (selCity && selCity.factionId === state.playerFactionId) {
+        const radius = getCityWorkingRadius(selCity.scale);
+        const centerW = hexToWorld(selCity.col, selCity.row, state.mapCols, state.mapRows);
+        const hexStep = WORLD_W / state.mapCols;
+        const rWorld = (radius + 0.45) * hexStep;
+        const cy = Math.max(WATER_Y + 0.25, api.sampler.sampleWorldY(centerW.wx, centerW.wz, rs) + 0.42);
+        const ringGeo = new THREE.RingGeometry(rWorld - 0.18, rWorld, 48);
+        ringGeo.rotateX(-Math.PI / 2);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: '#ffd975',
+          transparent: true,
+          opacity: 0.42,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.position.set(centerW.wx, cy, centerW.wz);
+        ring.renderOrder = 7;
+        api.commandGridGroup.add(ring);
+      }
+    }
 
     if (roadPlanDraft || !selectedUnit || (reachable.size <= 1 && attackableTargets.size === 0)) return;
 

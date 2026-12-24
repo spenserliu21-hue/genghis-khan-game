@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Clapperboard, Crown, Flag, FolderOpen, HeartPulse, Map, Play, Shield, UserPlus } from 'lucide-react';
+import { BookOpen, Clapperboard, Crown, Flag, FolderOpen, HeartPulse, Map, Play, Shield, UserPlus } from 'lucide-react';
 import { CITY_BANNERS, CULTURE_BANNER_FALLBACK, MAP_STYLE_ORDER, MAP_STYLES, RULER_PORTRAITS } from '../data/assets';
+import { CONSORT_DATABASE_LIMIT } from '../data/consortDatabase';
 import { CULTURES } from '../data/cultures';
 import { CITY_SEEDS, FACTION_SEEDS } from '../data/eurasiaMap';
 import { HISTORICAL_GENERALS_400 } from '../data/generals400';
@@ -13,6 +14,7 @@ import type {
   NewGameOptions,
 } from '../types/game';
 import { loadCustomGenerals } from '../utils/storage';
+import { ConsortDatabaseModal } from './ConsortDatabaseModal';
 import { CustomCreatorModal } from './CustomCreatorModal';
 import EventTheatreModal from './EventTheatreModal';
 
@@ -36,8 +38,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     loadCustomGenerals()
   );
   const [creatorModalTab, setCreatorModalTab] = useState<'general' | 'faction' | null>(null);
-  // Phase 3C 劇場：標題畫面事件劇場瀏覽器（不需開局即可看全部 34 則配圖）。
+  // Phase 3C 劇場：標題畫面事件劇場瀏覽器（不需開局即可看全部 35 則配圖）。
   const [theatreOpen, setTheatreOpen] = useState(false);
+  const [consortDbOpen, setConsortDbOpen] = useState(false);
 
   const selectedSeed = FACTION_SEEDS.find((f) => f.id === selectedFactionId) ?? FACTION_SEEDS[0];
 
@@ -149,7 +152,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             onClick={() => setTheatreOpen(true)}
           >
             <Clapperboard size={14} color="#f0c067" />
-            事件劇場（34 則）
+            事件劇場（35 則）
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setConsortDbOpen(true)}
+          >
+            <BookOpen size={14} color="#ff9bb3" />
+            后妃資料庫（{CONSORT_DATABASE_LIMIT} 位）
           </button>
         </div>
       </div>
@@ -283,6 +294,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       )}
 
       {theatreOpen && <EventTheatreModal onClose={() => setTheatreOpen(false)} />}
+      {consortDbOpen && <ConsortDatabaseModal onClose={() => setConsortDbOpen(false)} />}
     </div>
   );
 };

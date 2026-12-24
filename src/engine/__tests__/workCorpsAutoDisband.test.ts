@@ -91,6 +91,8 @@ describe('帶隊武將沒了：無將部隊統一解散、人口加回出發城�
     // 冬季結束即進入春季，年度生命週期結算壽命：deathYear 1206 者於 1207 年春去世
     let state: TestState = {
       ...recruited.state,
+      month: 12,
+      halfMonth: 'late',
       season: 'winter',
       generals: {
         ...recruited.state.generals,

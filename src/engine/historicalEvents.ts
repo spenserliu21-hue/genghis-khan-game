@@ -19,9 +19,11 @@
  * endTurn 呼叫本檔的 evaluateHistoricalEvents——兩邊皆只在函式
  * 內部使用對方的繫結（模組頂層不呼叫），ESM 循環引用安全。
  */
+import { getConsortDatabaseEntry } from '../data/consortDatabase';
 import { TERRAINS, UNIT_COSTS } from '../data/cultures';
 import type {
   City,
+  Consort,
   CultureAxis,
   FactionModifier,
   FactionModifierKind,
@@ -45,6 +47,62 @@ import {
   isGeneralBusy,
   recruitUnit,
 } from './gameEngine';
+import { canClaimConsortForRuler } from './consortAcquisition';
+import { getUsedConsortDatabaseIds } from './royalFamily';
+
+/**
+ * 透過歷史事件將指定資料庫 ID 的后妃納入勢力後宮（source: 'event'）。
+ * 若已登場、君主不在位或受血緣／婚姻倫常限制，則不重複加入並回傳說明。
+ */
+export function enrollEventConsort(
+  state: GameState,
+  factionId: string,
+  consortDbId: string,
+  opts?: { title?: string; affection?: number }
+): { state: GameState; enrolled: boolean; note: string } {
+  const entry = getConsortDatabaseEntry(consortDbId);
+  if (!entry) {
+    return { state, enrolled: false, note: `找不到后妃資料庫條目 ${consortDbId}` };
+  }
+  const faction = state.factions[factionId];
+  const ruler = getRulerGeneral(state, factionId);
+  if (!faction || !ruler) {
+    return { state, enrolled: false, note: '君主不在位，無法納妃' };
+  }
+  if (getUsedConsortDatabaseIds(state).has(consortDbId)) {
+    return { state, enrolled: false, note: `「${entry.name}」已登場，未重複納入` };
+  }
+  const consort: Consort = {
+    id: entry.id,
+    name: entry.name,
+    title: opts?.title ?? entry.title,
+    culture: entry.culture,
+    wedYear: state.year,
+    childrenCount: 0,
+    source: 'event',
+    spouseGeneralId: ruler.id,
+    originFactionId: null,
+    affection: opts?.affection ?? 65,
+    tendency: entry.tendency,
+    portraitUrl: entry.portraitUrl,
+  };
+  const check = canClaimConsortForRuler(state, factionId, consort);
+  if (!check.allowed) {
+    return {
+      state,
+      enrolled: false,
+      note: check.reason ?? `無法納入「${entry.name}」`,
+    };
+  }
+  const nextState = patchFaction(state, factionId, {
+    harem: [...(faction.harem ?? []), consort],
+  });
+  return {
+    state: nextState,
+    enrolled: true,
+    note: `史實名妃「${consort.name}」（${consort.id}，好感 ${consort.affection}%）納入後宮`,
+  };
+}
 
 /* ------------------------------------------------------------------ */
 /* 常數（補的數字，見 SPEC §1.2 備註）                                  */
@@ -2025,9 +2083,60 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       return { state: granted.state, notes };
     },
   },
+  {
+    id: 'EV-23',
+    name: '逃亡的王妃・忽蘭',
+    narrative:
+      '蔑兒乞部於草原戰火中敗退，族中素有「漠北絕色」之稱的貴女忽蘭隨父答亦兒兀孫逃離亂軍，千里來投蒙古大帳以求保全族人。忽蘭明敏端莊、胸懷膽識，諸將皆嘆其風采。',
+    branches: [
+      {
+        id: 'A',
+        label: '納忽蘭為大妃，優禮蔑兒乞降眾',
+        effectText: [
+          '史實名妃「忽蘭」（CONSORT-002，好感 65%・傾向戰術）納入後宮',
+          '聲望 +5；全體現役武將忠誠 +3',
+        ],
+      },
+      {
+        id: 'B',
+        label: '禮賜金帛、安撫歸附部眾',
+        effectText: [
+          '婉拒納妃改行懷柔：首都人口 +1,500、民忠 +8',
+          '國庫金 +200',
+        ],
+      },
+    ],
+    condition: (state, factionId) => {
+      if (!inYears(state, 1206, 1212)) return false;
+      if (state.year === 1206 && state.season === 'spring') return false;
+      if (factionId !== 'mongol') return false;
+      if (!getRulerGeneral(state, factionId)) return false;
+      return !getUsedConsortDatabaseIds(state).has('CONSORT-002');
+    },
+    apply: (state, factionId, branch) => {
+      if (branch === 'A') {
+        const res = enrollEventConsort(state, factionId, 'CONSORT-002', {
+          title: '大妃',
+          affection: 65,
+        });
+        let s = adjustPrestige(res.state, factionId, 5);
+        s = adjustAllGeneralsLoyalty(s, factionId, 3);
+        return { state: s, notes: [res.note, '聲望 +5', '全體現役武將忠誠 +3'] };
+      }
+      const capital = getCapitalCity(state, factionId);
+      let s = adjustFactionResource(state, factionId, 200, 0);
+      const notes = ['國庫金 +200'];
+      if (capital) {
+        s = patchCity(s, capital.id, { population: capital.population + 1500 });
+        s = adjustCityLoyalty(s, capital.id, 8);
+        notes.unshift(`「${capital.name}」人口 +1,500、民忠 +8`);
+      }
+      return { state: s, notes };
+    },
+  },
 ];
 
-/** 22 條事件全表（EV-01～EV-22，依編號排序）。 */
+/** 23 條事件全表（EV-01～EV-23，依編號排序）。 */
 export const HISTORICAL_EVENTS: HistoricalEventDef[] = [
   ...HISTORICAL_EVENTS_PART1,
   ...HISTORICAL_EVENTS_PART2,

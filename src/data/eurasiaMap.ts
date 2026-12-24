@@ -1246,6 +1246,37 @@ export function buildEurasiaWorld(playerFactionId: string): {
     }
   }
 
+  // Dedicated wild nodes for the 8 split standalone specialties
+  const splitSpecialtySpots: Array<[number, number, SpecialtyId]> = [
+    [138, 72, 'indian_gems'],
+    [88, 70, 'arabian_steed'],
+    [174, 86, 'southeast_agarwood'],
+    [186, 65, 'jingdezhen_porcelain'],
+    [28, 41, 'european_wool'],
+    [201, 61, 'korean_celadon'],
+    [215, 62, 'japanese_katana'],
+    [156, 37, 'steppe_dairy'],
+  ];
+  for (const [col, row, specId] of splitSpecialtySpots) {
+    const placeExplicit = (c: number, r: number) => {
+      const t = tiles[hexKey(c, r)];
+      if (!t || t.terrain === 'ocean' || t.terrain === 'mountain' || t.cityId || t.resourceSpecialtyId) {
+        return false;
+      }
+      t.resourceSpecialtyId = specId;
+      t.specialty = SPECIALTIES[specId].name;
+      seededResources.push({ col: c, row: r });
+      return true;
+    };
+    if (!placeExplicit(col, row)) {
+      const nb = getNeighbors(col, row, MAP_COLS, MAP_ROWS).find((n) => {
+        const nt = tiles[hexKey(n.col, n.row)];
+        return nt && nt.terrain !== 'ocean' && nt.terrain !== 'mountain' && !nt.cityId && !nt.resourceSpecialtyId;
+      });
+      if (nb) placeExplicit(nb.col, nb.row);
+    }
+  }
+
   for (let row = 8; row < MAP_ROWS - 12; row += 4) {
     for (let col = 12; col < MAP_COLS - 10; col += 6) {
       if (seededResources.length >= 65) break;

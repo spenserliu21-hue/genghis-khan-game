@@ -32,6 +32,7 @@
  * 回合 ≥10 且為攻方時進入急攻：不鼓舞、不拉開距離，改為全力進攻。
  */
 import {
+  attackTacticalUnit,
   calculateDamage,
   chargeAttack,
   defendStance,
@@ -159,8 +160,15 @@ interface DecidedAction {
 }
 
 function passAction(battle: TacticalBattle, unit: TacticalUnit, reason: string): DecidedAction {
+  const next: TacticalBattle = {
+    ...battle,
+    units: {
+      ...battle.units,
+      [unit.id]: { ...unit, actedThisTurn: true },
+    },
+  };
   return {
-    battle,
+    battle: next,
     action: { type: 'pass', actorId: unit.id, description: `${unit.name}：${reason}` },
   };
 }
@@ -393,7 +401,7 @@ function pickAttack(
 ): DecidedAction | null {
   interface Candidate {
     score: number;
-    commandId: 'flank' | 'ranged' | 'charge';
+    commandId: 'flank' | 'melee' | 'ranged' | 'charge';
     targetId: string;
     damage: number;
     label: string;
@@ -416,6 +424,20 @@ function pickAttack(
           targetId: enemy.id,
           damage: breakdown.damage,
           label: '包抄夾擊',
+        });
+      }
+      const plainBreakdown = calculateDamage(battle, unit.id, enemy.id, {
+        kind: 'melee',
+        flanked: false,
+      });
+      if (plainBreakdown) {
+        candidates.push({
+          score:
+            plainBreakdown.damage + killBonus(plainBreakdown.damage) + commanderBonus + jitter * 5,
+          commandId: 'melee',
+          targetId: enemy.id,
+          damage: plainBreakdown.damage,
+          label: '正面進攻',
         });
       }
     }
@@ -467,6 +489,7 @@ function pickAttack(
   const target = battle.units[best.targetId];
   let res;
   if (best.commandId === 'flank') res = flankAttack(battle, unit.id, best.targetId);
+  else if (best.commandId === 'melee') res = attackTacticalUnit(battle, unit.id, best.targetId);
   else if (best.commandId === 'ranged') res = rangedVolley(battle, unit.id, best.targetId);
   else res = chargeAttack(battle, unit.id, best.targetId);
   if (!res.ok) return null;
@@ -497,6 +520,13 @@ function pickMove(
 ): DecidedAction | null {
   const reachable = getReachableTacticalHexes(battle, unit.id);
   if (reachable.size <= 1) return null;
+  const isSiegeDefenderSallying =
+    battle.kind === 'siege' &&
+    unit.factionId === battle.defenderFactionId &&
+    unit.range < 2 &&
+    unit.col >= 12 &&
+    enemies.some((e) => e.col <= 10);
+  const currentMinDist = Math.min(...enemies.map((e) => hexDistance(unit, e)));
   const scoreHex = (col: number, row: number): number => {
     const cell = getTacticalCell(battle, col, row);
     const minDist = Math.min(...enemies.map((e) => hexDistance({ col, row }, e)));
@@ -507,6 +537,10 @@ function pickMove(
     if (cell?.burning) score -= 5;
     if (flee) {
       score += minDist * 10;
+    } else if (isSiegeDefenderSallying) {
+      const gateDist = hexDistance({ col, row }, { col: 11, row: 5 });
+      const inAttackPosition = minDist <= 1;
+      score += (inAttackPosition ? 50 : 0) - gateDist * 8 - minDist * 4;
     } else {
       const inAttackPosition =
         unit.range >= 2 ? minDist <= unit.range : minDist <= 1;
@@ -515,14 +549,16 @@ function pickMove(
     return score;
   };
   const currentScore = scoreHex(unit.col, unit.row);
-  let best: { col: number; row: number; score: number } | null = null;
+  let best: { col: number; row: number; score: number; minDist: number } | null = null;
   for (const key of reachable.keys()) {
     const [col, row] = key.split(',').map(Number);
     if (col === unit.col && row === unit.row) continue;
     const score = scoreHex(col, row);
-    if (!best || score > best.score) best = { col, row, score };
+    const minDist = Math.min(...enemies.map((e) => hexDistance({ col, row }, e)));
+    if (!best || score > best.score) best = { col, row, score, minDist };
   }
-  if (!best || best.score <= currentScore + 0.5) return null;
+  const closesDistance = !flee && best !== null && best.minDist < currentMinDist;
+  if (!best || (best.score <= currentScore + 0.5 && !closesDistance)) return null;
   const res = moveTacticalUnit(battle, unit.id, best.col, best.row);
   if (!res.ok) return null;
   return {
@@ -563,7 +599,7 @@ export function planAiStep(
     };
   }
   const pending = aliveUnits(battle, factionId)
-    .filter((u) => !actedIds.includes(u.id))
+    .filter((u) => !actedIds.includes(u.id) && !u.actedThisTurn)
     .sort((a, b) =>
       a.isCommander === b.isCommander
         ? a.id.localeCompare(b.id)

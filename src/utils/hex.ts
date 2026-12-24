@@ -197,7 +197,7 @@ export function getReachableHexes(
     }
   }
 
-  const canCrossOcean = unit.type === 'warship';
+  const canCrossOcean = unit.type === 'warship' || Boolean(unit.canCrossOcean);
 
   while (queue.length > 0) {
     queue.sort((a, b) => a.cost - b.cost);

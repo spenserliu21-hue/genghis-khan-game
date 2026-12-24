@@ -82,6 +82,7 @@ export type BuildActionType =
   | 'new_city';
 
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
+export type HalfMonth = 'early' | 'late';
 
 export type UnitType =
   | 'worker'
@@ -156,7 +157,15 @@ export type SpecialtyId =
   | 'japanese_lacquer'
   | 'korean_ginseng'
   | 'iberian_olive_silver'
-  | 'southeast_ivory';
+  | 'southeast_ivory'
+  | 'indian_gems'
+  | 'arabian_steed'
+  | 'southeast_agarwood'
+  | 'jingdezhen_porcelain'
+  | 'european_wool'
+  | 'korean_celadon'
+  | 'japanese_katana'
+  | 'steppe_dairy';
 
 export interface MarketTrend {
   title: string;
@@ -224,6 +233,101 @@ export interface City {
   sabotagedUntilTurn?: number;
   /** 城市委任 AI 治理標記（僅接管此城內政／建設／商隊，預設 false）。 */
   delegated?: boolean;
+  /** 城市倉庫（Phase W1：軍備與買入特產庫存）。 */
+  warehouse?: CityWarehouse;
+  /** 進行中的多回合軍工督造槽位（造弓／造攻城兵器／造船）。 */
+  militaryJobs?: Partial<Record<MilitaryJobKind, MilitaryProductionJob>>;
+  /** 本回合已執行過的單回合軍務（徵兵／徵馬／徵戰象）。 */
+  militaryDoneThisTurn?: Partial<Record<MilitaryInstantKind, boolean>>;
+  /** 常駐軍備自動配額（供自動續辦與委任城市使用）。 */
+  militaryAutoQuota?: MilitaryAutoQuota;
+  /** 本季市集可購存貨（依文化圈與商路每季刷新）。 */
+  marketStock?: CityMarketStock;
+}
+
+export type MilitaryStockKind =
+  | 'soldiers'
+  | 'horses'
+  | 'elephants'
+  | 'bows'
+  | 'siegeEngines'
+  | 'warships';
+
+export type MilitaryInstantKind = 'conscript' | 'horses' | 'elephants';
+export type MilitaryJobKind = 'bows' | 'siegeEngines' | 'warships';
+export type MilitaryOrderKind = MilitaryInstantKind | MilitaryJobKind;
+
+export interface CityWarehouse {
+  soldiers: number;
+  horses: number;
+  elephants: number;
+  bows: number;
+  siegeEngines: number;
+  warships: number;
+  specialties: Partial<Record<SpecialtyId, number>>;
+}
+
+export interface MilitaryProductionJob {
+  kind: MilitaryJobKind;
+  generalId: string;
+  totalTurns: number;
+  remainingTurns: number;
+  expectedOutput: number;
+  autoRepeat?: boolean;
+  targetStock?: number;
+}
+
+export interface MilitaryAutoQuota {
+  enabled: boolean;
+  targetSoldiers: number;
+  targetHorses: number;
+  targetElephants: number;
+  targetBows: number;
+  targetSiegeEngines: number;
+  targetWarships: number;
+}
+
+export interface CityMarketStock {
+  seasonKey: string;
+  food: number;
+  horses: number;
+  elephants: number;
+  bows: number;
+  siegeEngines: number;
+  warships: number;
+  specialties: Partial<Record<SpecialtyId, number>>;
+}
+
+export interface SupplyCargo {
+  gold: number;
+  food: number;
+  soldiers: number;
+  horses: number;
+  elephants: number;
+  bows: number;
+  siegeEngines: number;
+  warships: number;
+  specialties?: Partial<Record<SpecialtyId, number>>;
+}
+
+export interface SupplyConvoy {
+  id: string;
+  name: string;
+  factionId: string;
+  generalId: string;
+  originCityId: string;
+  targetCityId: string;
+  col: number;
+  row: number;
+  direction: 'outbound' | 'returning';
+  afterArrival: 'stay' | 'return';
+  recurring?: boolean;
+  recurringTemplate?: SupplyCargo;
+  cargo: SupplyCargo;
+  path: Array<{ col: number; row: number }>;
+  pathIndex: number;
+  speed: number;
+  isNaval: boolean;
 }
 
 export interface General {
@@ -261,15 +365,139 @@ export interface General {
   /** 是否為後宮宴飲誕生的王室子嗣（Phase 4）：此類子嗣不佔歷史名冊位置，
    * 出仕走王室分支（王子隨出生勢力出仕、女兒滿 15 歲走雙路線抉擇） */
   isRoyalChild?: boolean;
+  /** 實戰養成紀錄（Phase W4：適性熟練度、後天特性、微幅四維成長與交手紀錄） */
+  combatMastery?: GeneralCombatMastery;
+  /** 宿敵與勁敵清單（Phase W4，最多 3 名） */
+  nemeses?: NemesisRecord[];
+}
+
+export type AcquiredTraitId =
+  | 'rush_cav'
+  | 'valiant'
+  | 'thunder_charge'
+  | 'peerless'
+  | 'fortify'
+  | 'immovable'
+  | 'siege_craft'
+  | 'wall_breaker'
+  | 'arsonist'
+  | 'clear_sight'
+  | 'divine_plan'
+  | 'wave_rider'
+  | 'admiral';
+
+export interface GeneralCombatMastery {
+  exp: Record<keyof UnitAptitudes, number>;
+  decisiveWins: number;
+  acquiredTraits: AcquiredTraitId[];
+  statGrowth: {
+    leadership: number;
+    combat: number;
+    intellect: number;
+  };
+  clashesWith: Record<string, number>;
+}
+
+export type NemesisKind =
+  | 'historical'
+  | 'blood_feud'
+  | 'consort_theft'
+  | 'cross_gen'
+  | 'rival';
+
+export interface NemesisRecord {
+  targetGeneralId: string;
+  kind: NemesisKind;
+  intensity: number;
+  reason: string;
+  reconciled?: boolean;
+  formedYear: number;
+}
+
+export interface LockedBattleCellScar {
+  structureHp: number;
+  breached?: boolean;
+  scorched?: boolean;
+}
+
+export interface LockedEngagement {
+  id: string;
+  centerCol: number;
+  centerRow: number;
+  attackerFactionId: string;
+  defenderFactionId: string;
+  targetCityId: string | null;
+  mode: string;
+  stage: number;
+  damagedCells: Record<string, LockedBattleCellScar>;
+  granaryBurned: boolean;
+  lastBattleTurn: number;
 }
 
 /** 王室妃子（Phase 4，SPEC §2.4.1）：後宮宴飲迎娶的異文化圈妃子。 */
+export type ConsortTendency =
+  | 'architecture'
+  | 'tactics'
+  | 'scholarship'
+  | 'art'
+  | 'medicine'
+  | 'weapons'
+  | 'craft'
+  | 'navigation'
+  | 'agriculture'
+  | 'pasture';
+
+export type ConsortSource =
+  | 'initial'
+  | 'battle_capture'
+  | 'faction_eliminated'
+  | 'islamic_merchant'
+  | 'marriage'
+  | 'banquet'
+  | 'event';
+
 export interface Consort {
   id: string;
   name: string;
   culture: CultureId;
   wedYear: number;
   childrenCount: number;
+  /** 稱號（例如：大皇后、元妃、御台所、異域佳麗） */
+  title?: string;
+  /** 入宮來源 */
+  source?: ConsortSource;
+  /** 現任配偶武將 id（用於戰場俘虜與婚姻倫常判定） */
+  spouseGeneralId?: string | null;
+  /** 生父武將 id（用於直系親屬／姊妹血緣倫常判定） */
+  fatherGeneralId?: string | null;
+  /** 原始所屬勢力 id */
+  originFactionId?: string | null;
+  /** 王室血脈始祖君主 id */
+  lineageRootId?: string | null;
+  /** 好感度 0–100（滿 100 可進入夜晚寢宮模式） */
+  affection?: number;
+  /** 文化傾向（影響偏好的宴會互動方式） */
+  tendency?: ConsortTendency;
+  /** 預產期回合（turn < pregnantUntilTurn 時懷孕休養中，不出現於宴會名單） */
+  pregnantUntilTurn?: number;
+  /** 懷孕子嗣之父方君主 id */
+  pregnancyFatherId?: string | null;
+  /** 妃子立繪網址 */
+  portraitUrl?: string;
+}
+
+/** 待玩家裁決的納妃事件（戰場俘虜／滅國接收／伊斯蘭商人引介） */
+export interface PendingConsortOffer {
+  id: string;
+  kind: 'battle_capture' | 'faction_eliminated' | 'islamic_merchant';
+  consort: Consort;
+  title: string;
+  description: string;
+  goldCost: number;
+  sourceGeneralName?: string;
+  sourceFactionName?: string;
+  /** 若受血緣或婚姻倫常限制無法納妃，填入說明原因 */
+  blockedReason?: string;
 }
 
 /** 待嫁公主（Phase 4，SPEC §2.4.2 路線 B）：君主女兒滿 15 歲選路線 B 後
@@ -429,6 +657,45 @@ export interface RoadBuildPlan {
   generalId?: never;
 }
 
+export type ArmySlotRole = 'commander' | 'vanguard' | 'left' | 'right' | 'rear';
+
+export interface ArmyDivisionEquipped {
+  horses: number;
+  elephants: number;
+  bows: number;
+  siegeEngines: number;
+  warships: number;
+}
+
+export interface ArmyDivision {
+  slot: ArmySlotRole;
+  generalId: string;
+  unitType: UnitType;
+  soldiers: number;
+  maxSoldiers: number;
+  wounded: number;
+  morale: number;
+  equipped: ArmyDivisionEquipped;
+}
+
+export interface ArmySynergy {
+  kind: 'family' | 'royal' | 'historical' | 'comrade' | 'reconciled';
+  label: string;
+  generalIds: string[];
+  bonusPct: number;
+}
+
+export interface ArmyCorps {
+  commanderId: string;
+  strategistId?: string | null;
+  divisions: ArmyDivision[];
+  transportShips: number;
+  synergies: ArmySynergy[];
+  cpMax: number;
+  cpRegen: number;
+  bottleneckUnitType: UnitType;
+}
+
 export interface Unit {
   id: string;
   name: string;
@@ -443,6 +710,16 @@ export interface Unit {
   maxAp: number;
   strength: number;
   roadPlan?: RoadBuildPlan | null;
+  /** 一軍六部軍團結構（Phase W2）；缺省時相容舊單將部隊與工作隊。 */
+  armyCorps?: ArmyCorps;
+  /** 是否可跨海移動（水軍艦隊或配發運兵船之軍團）。 */
+  canCrossOcean?: boolean;
+  /** 陸軍軍團位於海洋格時為 true，標記為運兵船狀態（海戰攻防降至 50%-60%）。 */
+  isSeaTransporting?: boolean;
+  /** Phase W4：15 回合未決戰時鎖定於對峙交戰狀態 */
+  lockedEngagementId?: string | null;
+  /** Phase W4：慘勝／小勝後敵軍遭強制擊退之重創混亂到期回合 */
+  shakenUntilTurn?: number;
 }
 
 export interface Caravan {
@@ -552,6 +829,8 @@ export interface LogEntry {
   id: string;
   year: number;
   season: Season;
+  month?: number;
+  halfMonth?: HalfMonth;
   text: string;
   type: 'info' | 'build' | 'economy' | 'trade' | 'ai' | 'milestone';
 }
@@ -606,7 +885,13 @@ export interface GameState {
    * 'fast' 快速成長 6 歲出仕；舊存檔遷移補 'normal'。 */
   growthMode: GrowthMode;
   lastTalentDiscoveryYear: number;
+  /** 各 AI 勢力上次年度舉賢年份（Phase W0：AI 亦享每年 1 次舉賢）。 */
+  aiLastTalentDiscoveryYear?: Record<string, number>;
   year: number;
+  /** 月份 1–12（Phase W0 半月制曆法：1 回合 = 15 天，1 年 = 24 回合）。 */
+  month: number;
+  /** 旬別：'early' 上旬 / 'late' 下旬。 */
+  halfMonth: HalfMonth;
   season: Season;
   turn: number;
   mapCols: number;
@@ -667,6 +952,32 @@ export interface GameState {
   nationDelegated?: boolean;
   /** 待顯示的城池攻陷／勢力消滅與俘虜處置佇列（舊存檔遷移補 []）。 */
   pendingCityCaptures?: PendingCityCapture[];
+  /** 待玩家決定的外交停戰請求佇列（舊存檔遷移補 []）。 */
+  pendingTruceProposals?: PendingTruceProposal[];
+  /** 開新局時重設的宴會好感增幅種子，使每局妃子互動曲線略有差異。 */
+  banquetAffinitySeed?: number;
+  /** 已婚非君主將領的配偶資料（generalId -> Consort），供戰場俘虜與聯姻鏈使用。 */
+  generalSpouses?: Record<string, Consort>;
+  /** 待玩家決定的納妃事件佇列（戰場俘虜／滅國接收／伊斯蘭商人引介）。 */
+  pendingConsortOffers?: PendingConsortOffer[];
+  /** 上次觸發「伊斯蘭商人引介新妃」年度事件的年份（每年最多觸發 1 次；舊存檔遷移補 0）。 */
+  lastIslamicMerchantConsortYear?: number;
+  /** 同勢力輜重運兵輸送隊（Phase W1）。 */
+  supplyConvoys?: Record<string, SupplyConvoy>;
+  /** 跨回合對峙交戰殘跡紀錄（Phase W4：保留城牆殘血、破門與焦土）。 */
+  lockedEngagements?: Record<string, LockedEngagement>;
+}
+
+/** 敵對勢力向玩家提出的外交停戰請求。 */
+export interface PendingTruceProposal {
+  id: string;
+  proposerFactionId: string;
+  proposerFactionName: string;
+  executorGeneralId: string;
+  executorGeneralName: string;
+  offeredGold: number;
+  truceTurns: number;
+  turn: number;
 }
 
 /** 待玩家選擇分支的歷史事件（Phase 3C-3）。 */
@@ -703,6 +1014,10 @@ export interface CityIncomePreview {
   roadBonus: number;
   specialBonusGold: number;
   specialBonusFood: number;
+  /** 本回合是否為糧食收成回合（9 月秋收大糧或稻作文化 5 月下旬夏收）。 */
+  isHarvestTurn?: boolean;
+  /** 收成期提示文字（例如「秋收大糧」／「稻作夏收」／「9月秋收」）。 */
+  harvestNote?: string;
 }
 
 export interface CaravanTradeEstimate {

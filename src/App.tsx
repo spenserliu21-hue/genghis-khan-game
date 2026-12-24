@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Scroll } from 'lucide-react';
+import { BanquetModal } from './components/BanquetModal';
 import { CheatConsoleModal } from './components/CheatConsoleModal';
+import { ConsortOfferModal } from './components/ConsortOfferModal';
 import { CityCaptureModal } from './components/CityCaptureModal';
 import { ChronicleLog } from './components/ChronicleLog';
 import { CultureTradeModal } from './components/CultureTradeModal';
@@ -42,7 +44,9 @@ import {
   dismissPendingCityCapture,
   dispatchCaravan,
   endTurn,
+  enterFriendlyCity,
   expandRoadWaypoints,
+  fastForwardTurns,
   getAttackBlockReason,
   getMoveEncounter,
   getRelation,
@@ -57,6 +61,7 @@ import {
   replaceUnitLeader,
   reliefCity,
   resolveCityCaptureCaptive,
+  resolveTruceProposal,
   rewardGeneralGold,
   searchGenerals,
   setCityDelegated,
@@ -74,6 +79,11 @@ import {
   type StrategyResult,
 } from './engine/gameEngine';
 import {
+  commitBanquetToGameState,
+  type BanquetSession,
+} from './engine/banquetEngine';
+import { resolveConsortOffer } from './engine/consortAcquisition';
+import {
   applyEventChoice,
   getHistoricalEvent,
   type EventBranchId,
@@ -81,7 +91,6 @@ import {
 import {
   assignMentor,
   dismissEnding,
-  holdBanquet,
   marryPrincessToGeneral,
   removeMentor,
   resolveDaughterChoice,
@@ -94,7 +103,6 @@ import {
 import type {
   BuildActionType,
   CaptiveDisposalAction,
-  CultureId,
   GameState,
   General,
   GeneralGender,
@@ -119,7 +127,36 @@ import {
   resolvePendingBattle,
   type BattleSession,
 } from './engine/tacticalBattleSession';
-import { hexKey } from './utils/hex';
+import { ArmyFormationModal } from './components/ArmyFormationModal';
+import { BattlePreviewModal } from './components/BattlePreviewModal';
+import { CityCommandBar } from './components/CityCommandBar';
+import { CityMarketModal } from './components/CityMarketModal';
+import { GeneralPickerModal } from './components/GeneralPickerModal';
+import { GrandBattleModal } from './components/GrandBattleModal';
+import { SupplyConvoyModal } from './components/SupplyConvoyModal';
+import {
+  applyGrandBattleResultToState,
+  autoResolveGrandBattle,
+  buildEngagementPreview,
+  createGrandBattle,
+  forceRetreatFromEngagement,
+  GRAND_MODE_LABELS,
+  type EngagementPreview,
+  type GrandBattleState,
+} from './engine/grandBattle';
+import {
+  cancelMilitaryJob,
+  cancelSupplyConvoy,
+  dispatchSupplyConvoy,
+  executeMilitaryOrder,
+  MILITARY_ORDER_LABELS,
+  MILITARY_ORDER_UNITS,
+  previewMilitaryOrder,
+  tradeCityMarket,
+  type MarketItemEntry,
+} from './engine/militaryLogistics';
+import type { MilitaryJobKind, MilitaryOrderKind, SupplyCargo } from './types/game';
+import { getReachableHexes, hexKey } from './utils/hex';
 import { playSfx } from './utils/sound';
 import { AUTO_SAVE_SLOT, listSaveSlots, saveGameToSlot } from './utils/storage';
 
@@ -145,14 +182,39 @@ export const App: React.FC = () => {
   /** 外交視窗（Phase 3C-1）：13 勢力關係與 8 項外交命令 */
   const [showDiplomacyModal, setShowDiplomacyModal] = useState(false);
   const [talentModalCityId, setTalentModalCityId] = useState<string | null>(null);
+  const [banquetCityId, setBanquetCityId] = useState<string | null>(null);
+  const [marketCityId, setMarketCityId] = useState<string | null>(null);
+  const [convoyCityId, setConvoyCityId] = useState<string | null>(null);
+  const [armyFormationCityId, setArmyFormationCityId] = useState<string | null>(null);
+  const [pickerRequest, setPickerRequest] = useState<
+    | { type: 'military'; cityId: string; kind: MilitaryOrderKind }
+    | { type: 'invest'; cityId: string; focus: InvestFocus }
+    | { type: 'search'; cityId: string }
+    | null
+  >(null);
+  const [pickerAutoRepeat, setPickerAutoRepeat] = useState(false);
   const [showCheatModal, setShowCheatModal] = useState(false);
   const [tacticalBattle, setTacticalBattle] = useState<TacticalBattle | null>(null);
   /** 目前戰術戰場的會話（Phase 3B-19：戰後需 targetCityId／發起部隊回寫攻城歸屬） */
   const [tacticalBattleSession, setTacticalBattleSession] = useState<BattleSession | null>(null);
+  /** Phase W3：21×15 大戰場戰前預覽與進行中狀態 */
+  const [grandPreview, setGrandPreview] = useState<EngagementPreview | null>(null);
+  const [grandPreviewCancelable, setGrandPreviewCancelable] = useState(true);
+  const [grandBattle, setGrandBattle] = useState<GrandBattleState | null>(null);
   /** 移動遭遇確認（Phase 3B-19）：點選敵軍／敵城格時先確認再開戰／佔領 */
   const [battleConfirm, setBattleConfirm] = useState<
     (MoveEncounter & { unitId: string; willAutoDeclareWar?: boolean }) | null
   >(null);
+  /** 移動到己方城市時詢問是否進城並解散部隊 */
+  const [enterCityConfirm, setEnterCityConfirm] = useState<{
+    unitId: string;
+    unitName: string;
+    generalName: string | null;
+    cityId: string;
+    cityName: string;
+    col: number;
+    row: number;
+  } | null>(null);
   /** 待決歷史事件（Phase 3C-3）：pendingEvent 由 effect 消費後彈選擇視窗 */
   const [eventModal, setEventModal] = useState<PendingEvent | null>(null);
   /** 待決季節奇遇（Phase 3C-4）：pendingEncounter 由 effect 消費後彈選擇視窗 */
@@ -217,7 +279,7 @@ export const App: React.FC = () => {
   // 玩家參戰 → 彈出戰術戰場 UI（敵方回合由 AI 戰術行為自動執行，第 4 項）；
   // AI 對 AI → 真引擎自動結算，不彈 UI。
   useEffect(() => {
-    if (!gameState?.pendingBattle || tacticalBattle || battleConfirm) return;
+    if (!gameState?.pendingBattle || tacticalBattle || grandBattle || grandPreview || battleConfirm) return;
     const pending = gameState.pendingBattle;
     const attacker = gameState.units[pending.attackerUnitId];
     const target = gameState.units[pending.targetUnitId];
@@ -229,31 +291,25 @@ export const App: React.FC = () => {
       attacker.factionId === gameState.playerFactionId ||
       target.factionId === gameState.playerFactionId;
     if (playerInvolved && !gameState.nationDelegated) {
-      const session = createBattleSession(
+      const preview = buildEngagementPreview(
         gameState,
         pending.attackerUnitId,
         pending.targetUnitId,
-        pending.seed,
         {
-          forceKind: pending.targetCityId ? 'siege' : undefined,
           targetCityId: pending.targetCityId ?? null,
           ambushFactionId: pending.ambush && target ? target.factionId : null,
+          willAutoDeclareWar: false,
+          seed: pending.seed,
         }
       );
-      if ('error' in session) {
-        notify(session.error, 'error');
+      if (!preview) {
         setGameState((prev) => (prev ? { ...prev, pendingBattle: null } : prev));
         return;
       }
-      // Phase 3C-2 內應開門：攻城戰已開打，買通標記用掉後清除（只影響本次攻城）。
-      if (session.kind === 'siege' && session.targetCityId) {
-        const consumed = consumeCitySabotage(gameState, session.targetCityId);
-        if (consumed !== gameState) setGameState(consumed);
-      }
-      setTacticalBattleSession(session);
-      setTacticalBattle(session.battle);
+      setGrandPreviewCancelable(false);
+      setGrandPreview(preview);
       notify(
-        `遭遇戰：${attacker.name}遭遇${target.name}（${session.kind === 'siege' ? '攻城戰' : '野戰'}）${pending.ambush ? '——伏擊！敵軍設有埋伏' : ''}，請迎戰！`,
+        `遭遇戰：${attacker.name}遭遇${target.name}（${GRAND_MODE_LABELS[preview.mode]}）${pending.ambush ? '——伏擊！' : ''}，請選擇指揮方式！`,
         'info'
       );
     } else {
@@ -276,9 +332,11 @@ export const App: React.FC = () => {
     // 只在 pendingBattle 出現／戰場關閉時消費一次；gameState 整體不列入
     // 依賴，避免結算後寫回又重複觸發。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameState?.pendingBattle, tacticalBattle, battleConfirm]);
+  }, [gameState?.pendingBattle, tacticalBattle, grandBattle, grandPreview, battleConfirm]);
 
   const activeCityCapture = gameState?.pendingCityCaptures?.[0] ?? null;
+  const activeTruceProposal = gameState?.pendingTruceProposals?.[0] ?? null;
+  const activeConsortOffer = gameState?.pendingConsortOffers?.[0] ?? null;
 
   // Phase 3C-3：消費待決歷史事件（沿用 pendingBattle 模式）。
   // 玩家勢力事件由 endTurn 評估後寫入 pendingEvent；戰術戰場或遭遇
@@ -287,15 +345,19 @@ export const App: React.FC = () => {
     if (
       !gameState?.pendingEvent ||
       tacticalBattle ||
+      grandBattle ||
+      grandPreview ||
       battleConfirm ||
       activeCityCapture ||
+      activeTruceProposal ||
+      activeConsortOffer ||
       eventModal
     )
       return;
     setEventModal(gameState.pendingEvent);
     // 只在 pendingEvent 出現／戰場關閉時消費一次。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameState?.pendingEvent, tacticalBattle, battleConfirm, activeCityCapture]);
+  }, [gameState?.pendingEvent, tacticalBattle, grandBattle, grandPreview, battleConfirm, activeCityCapture, activeTruceProposal, activeConsortOffer]);
 
   // Phase 3C-4：消費待決季節奇遇（沿用 pendingEvent 模式）。
   // 玩家勢力選擇型奇遇（SE-03／SE-09）由 endTurn 評估後寫入
@@ -305,8 +367,12 @@ export const App: React.FC = () => {
     if (
       !gameState?.pendingEncounter ||
       tacticalBattle ||
+      grandBattle ||
+      grandPreview ||
       battleConfirm ||
       activeCityCapture ||
+      activeTruceProposal ||
+      activeConsortOffer ||
       eventModal ||
       encounterModal ||
       gameState?.pendingEvent
@@ -320,8 +386,12 @@ export const App: React.FC = () => {
     gameState?.pendingEncounter,
     gameState?.pendingEvent,
     tacticalBattle,
+    grandBattle,
+    grandPreview,
     battleConfirm,
     activeCityCapture,
+    activeTruceProposal,
+    activeConsortOffer,
   ]);
 
   // Phase 4：消費待決君主女兒冊封（沿用 pendingEvent 模式）。
@@ -332,8 +402,12 @@ export const App: React.FC = () => {
     if (
       !gameState?.pendingDaughterChoice ||
       tacticalBattle ||
+      grandBattle ||
+      grandPreview ||
       battleConfirm ||
       activeCityCapture ||
+      activeTruceProposal ||
+      activeConsortOffer ||
       eventModal ||
       encounterModal ||
       daughterModal ||
@@ -350,8 +424,13 @@ export const App: React.FC = () => {
     gameState?.pendingEvent,
     gameState?.pendingEncounter,
     tacticalBattle,
+    grandBattle,
+    grandPreview,
     battleConfirm,
+    enterCityConfirm,
     activeCityCapture,
+    activeTruceProposal,
+    activeConsortOffer,
     eventModal,
     encounterModal,
   ]);
@@ -363,8 +442,12 @@ export const App: React.FC = () => {
     if (
       !gameState?.pendingEnding ||
       tacticalBattle ||
+      grandBattle ||
+      grandPreview ||
       battleConfirm ||
       activeCityCapture ||
+      activeTruceProposal ||
+      activeConsortOffer ||
       eventModal ||
       encounterModal ||
       daughterModal ||
@@ -383,8 +466,13 @@ export const App: React.FC = () => {
     gameState?.pendingEncounter,
     gameState?.pendingDaughterChoice,
     tacticalBattle,
+    grandBattle,
+    grandPreview,
     battleConfirm,
+    enterCityConfirm,
     activeCityCapture,
+    activeTruceProposal,
+    activeConsortOffer,
     eventModal,
     encounterModal,
     daughterModal,
@@ -467,9 +555,13 @@ export const App: React.FC = () => {
     setShowGeneralRosterModal(false);
     setRosterPreset(null);
     setTalentModalCityId(null);
+    setBanquetCityId(null);
     setTacticalBattle(null);
     setTacticalBattleSession(null);
+    setGrandPreview(null);
+    setGrandBattle(null);
     setBattleConfirm(null);
+    setEnterCityConfirm(null);
     setEventModal(null);
     setEncounterModal(null);
     setDaughterModal(null);
@@ -507,9 +599,21 @@ export const App: React.FC = () => {
       return res;
     }
     setGameState(res.state);
-    if (res.found && res.general) {
+    if (res.found && res.general && res.treasure) {
+      playSfx('milestone', soundEnabled);
+      notify(
+        `尋訪雙喜！尋得「${res.general.name}」，並意外獲無主寶物「${res.treasure.name}」！`,
+        'info'
+      );
+    } else if (res.found && res.general) {
       playSfx('milestone', soundEnabled);
       notify(`尋訪有獲！於「${gameState.cities[cityId]?.name}」尋得「${res.general.name}」，現為在野武將！`, 'info');
+    } else if (res.treasure) {
+      playSfx('milestone', soundEnabled);
+      notify(
+        `意外尋寶！於「${gameState.cities[cityId]?.name}」尋獲無主寶物「${res.treasure.name}」（${res.treasure.grade}級）！`,
+        'info'
+      );
     } else {
       playSfx('click', soundEnabled);
       notify('尋訪一無所獲。', 'info');
@@ -700,19 +804,30 @@ export const App: React.FC = () => {
 
   const handleSelectHex = (col: number, row: number) => {
     setRoadPlanDraft((cur) => (cur ? null : cur));
+    let pickedOwnCity = false;
     setGameState((prev) => {
       if (!prev) return prev;
       const key = hexKey(col, row);
       const playerUnitHere = Object.values(prev.units).find(
         (u) => u.factionId === prev.playerFactionId && u.col === col && u.row === row
       );
+      const tile = prev.tiles[key];
+      const cityHere = tile?.cityId ? prev.cities[tile.cityId] : undefined;
+      if (cityHere && cityHere.factionId === prev.playerFactionId) {
+        pickedOwnCity = true;
+      }
       return {
         ...prev,
         selectedHexKey: key,
         selectedUnitId: playerUnitHere ? playerUnitHere.id : null,
       };
     });
-    setDrawerMode('inspect');
+    // Phase W1：點擊我方都市優先顯示底部三國志 11 指令列（即使格上有部隊亦顯示，點「詳情」可切回左側欄）
+    if (pickedOwnCity) {
+      setDrawerMode(null);
+    } else {
+      setDrawerMode('inspect');
+    }
   };
 
   const handleClearSelection = useCallback(() => {
@@ -829,7 +944,42 @@ export const App: React.FC = () => {
         encounter.targetFactionId !== null &&
         getRelation(gameState, gameState.playerFactionId, encounter.targetFactionId)
           .status !== 'war';
+      if (encounter.targetUnitId) {
+        const preview = buildEngagementPreview(gameState, unitId, encounter.targetUnitId, {
+          targetCityId: encounter.kind === 'siege' ? encounter.targetCityId : null,
+          ambushFactionId: encounter.ambushFactionId ?? null,
+          willAutoDeclareWar,
+        });
+        if (preview) {
+          setGrandPreviewCancelable(true);
+          setGrandPreview(preview);
+          return;
+        }
+      }
       setBattleConfirm({ ...encounter, unitId, willAutoDeclareWar });
+      return;
+    }
+    const unit = gameState.units[unitId];
+    const targetTile = gameState.tiles[hexKey(col, row)];
+    const targetCity = targetTile?.cityId ? gameState.cities[targetTile.cityId] : undefined;
+    if (
+      unit &&
+      targetCity &&
+      unit.factionId === gameState.playerFactionId &&
+      targetCity.factionId === gameState.playerFactionId &&
+      (unit.col !== col || unit.row !== row) &&
+      getReachableHexes(gameState, unit).has(hexKey(col, row))
+    ) {
+      const leader = unit.generalId ? gameState.generals[unit.generalId] : undefined;
+      setEnterCityConfirm({
+        unitId,
+        unitName: unit.name,
+        generalName: leader?.name ?? null,
+        cityId: targetCity.id,
+        cityName: targetCity.name,
+        col,
+        row,
+      });
       return;
     }
     setGameState((prev) => {
@@ -906,6 +1056,71 @@ export const App: React.FC = () => {
 
   const handleCancelBattleConfirm = () => {
     setBattleConfirm(null);
+  };
+
+  const handleConfirmMoveOnlyToCity = () => {
+    if (!enterCityConfirm) return;
+    const { unitId, col, row } = enterCityConfirm;
+    setEnterCityConfirm(null);
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = moveUnit(prev, unitId, col, row);
+      if (!res.ok && res.error) notify(res.error, 'error');
+      else playSfx('click', soundEnabled);
+      return res.state;
+    });
+  };
+
+  const handleEnterFriendlyCity = (unitId: string, cityId: string) => {
+    setEnterCityConfirm(null);
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = enterFriendlyCity(prev, unitId, cityId);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else {
+        playSfx('milestone', soundEnabled);
+        if (res.returnedGeneral && res.returnedCity) {
+          notify(
+            `部隊已進城解散，「${res.returnedGeneral.name}」進駐「${res.returnedCity.name}」。`,
+            'info'
+          );
+        } else if (res.returnedCity) {
+          notify(`部隊已進入「${res.returnedCity.name}」並解散。`, 'info');
+        }
+      }
+      return res.state;
+    });
+  };
+
+  const handleResolveTruceProposal = (proposalId: string, accept: boolean) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = resolveTruceProposal(prev, proposalId, accept);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else {
+        playSfx(accept ? 'milestone' : 'click', soundEnabled);
+        const latestLog = res.state.logs[0]?.text;
+        notify(latestLog ?? (accept ? '已同意停戰請求。' : '已拒絕停戰請求。'), 'info');
+      }
+      return res.state;
+    });
+  };
+
+  const handleResolveConsortOffer = (offerId: string, accept: boolean) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = resolveConsortOffer(prev, offerId, accept);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else {
+        playSfx(accept ? 'milestone' : 'click', soundEnabled);
+        const latestLog = res.state.logs[0]?.text;
+        notify(latestLog ?? (accept ? '已納入後宮。' : '已婉拒禮送。'), 'info');
+      }
+      return res.state;
+    });
   };
 
   const handleBuildAction = (
@@ -1052,33 +1267,91 @@ export const App: React.FC = () => {
       notify(block, 'error');
       return;
     }
-    const decl = applyAttackDeclaration(gameState, gameState.playerFactionId, target.factionId);
-    const base = decl.declared ? decl.state : gameState;
-    if (decl.declared) {
-      setGameState(base);
-      notify(
-        `已對「${gameState.factions[target.factionId]?.name ?? target.factionId}」正式宣戰！`,
-        'info'
-      );
-    }
-    const session = createBattleSession(
-      base,
-      unitId,
-      targetUnitId,
-      (Date.now() % 2147483646) + 1
-    );
-    if ('error' in session) {
-      notify(session.error, 'error');
+    const willAutoDeclareWar =
+      getRelation(gameState, gameState.playerFactionId, target.factionId).status !== 'war';
+    const preview = buildEngagementPreview(gameState, unitId, targetUnitId, {
+      willAutoDeclareWar,
+    });
+    if (!preview) {
+      notify('無法建立戰區預覽。', 'error');
       return;
     }
     playSfx('click', soundEnabled);
-    // Phase 3C-2 內應開門：攻城戰已開打，買通標記用掉後清除（只影響本次攻城）。
-    if (session.kind === 'siege' && session.targetCityId) {
-      const consumed = consumeCitySabotage(base, session.targetCityId);
-      if (consumed !== base) setGameState(consumed);
+    setGrandPreviewCancelable(true);
+    setGrandPreview(preview);
+  };
+
+  /** Phase W3：戰區預覽 → 親自指揮 21×15 大戰場 */
+  const handleGrandManualCommand = () => {
+    if (!gameState || !grandPreview) return;
+    let base = gameState;
+    if (grandPreview.willAutoDeclareWar) {
+      const decl = applyAttackDeclaration(
+        base,
+        base.playerFactionId,
+        grandPreview.defenderFactionId
+      );
+      if (decl.declared) {
+        base = decl.state;
+        setGameState(base);
+        notify(`已對「${grandPreview.defenderFactionName}」正式宣戰！`, 'info');
+      }
     }
-    setTacticalBattleSession(session);
-    setTacticalBattle(session.battle);
+    const battle = createGrandBattle(base, grandPreview, (Date.now() % 2147483646) + 1);
+    setGrandPreview(null);
+    setGrandBattle(battle);
+    playSfx('click', soundEnabled);
+  };
+
+  /** Phase W3：戰區預覽 → 自動結算 */
+  const handleGrandAutoResolve = () => {
+    if (!gameState || !grandPreview) return;
+    const preview = grandPreview;
+    setGrandPreview(null);
+    setGameState((prev) => {
+      if (!prev) return prev;
+      let base = prev;
+      if (preview.willAutoDeclareWar) {
+        const decl = applyAttackDeclaration(base, base.playerFactionId, preview.defenderFactionId);
+        if (decl.declared) base = decl.state;
+      }
+      const finished = autoResolveGrandBattle(base, preview, (Date.now() % 2147483646) + 1);
+      const { state: next, summary } = applyGrandBattleResultToState(base, finished);
+      playSfx(summary.winnerFactionId === prev.playerFactionId ? 'milestone' : 'demolish', soundEnabled);
+      notify(
+        `會戰自動結算：${summary.winnerName}（攻損 ${summary.attackerKIA + summary.attackerWounded}、守損 ${summary.defenderKIA + summary.defenderWounded}${summary.capturedCityName ? `，攻陷「${summary.capturedCityName}」` : ''}）`,
+        'info'
+      );
+      return next;
+    });
+  };
+
+  /** Phase W3：戰區預覽 → 棄輜重強行撤退 */
+  const handleGrandForceRetreat = () => {
+    if (!gameState || !grandPreview) return;
+    const preview = grandPreview;
+    setGrandPreview(null);
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = forceRetreatFromEngagement(prev, preview.attackerUnitId, preview.targetUnitId);
+      notify(res.message, res.ok ? 'info' : 'error');
+      return res.state;
+    });
+  };
+
+  /** Phase W3：21×15 大戰場結束回寫 */
+  const handleFinishGrandBattle = (finished: GrandBattleState) => {
+    setGrandBattle(null);
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const { state: next, summary } = applyGrandBattleResultToState(prev, finished);
+      playSfx(summary.winnerFactionId === prev.playerFactionId ? 'milestone' : 'demolish', soundEnabled);
+      notify(
+        `會戰結束：${summary.winnerName}（攻損 ${summary.attackerKIA + summary.attackerWounded}、守損 ${summary.defenderKIA + summary.defenderWounded}${summary.capturedCityName ? `，攻陷「${summary.capturedCityName}」` : ''}）`,
+        'info'
+      );
+      return next;
+    });
   };
 
   /** 外交命令（Phase 3C-1）：由外交視窗呼叫，回傳結果供視窗內顯示。 */
@@ -1174,33 +1447,6 @@ export const App: React.FC = () => {
       );
     },
     [gameState, encounterModal, notify, soundEnabled]
-  );
-
-  /** 後宮宴飲（Phase 4）：由王室視窗呼叫，回傳結果供視窗內顯示。 */
-  const handleHoldBanquet = useCallback(
-    (culture: CultureId) => {
-      if (!gameState) return null;
-      const res = holdBanquet(
-        gameState,
-        gameState.playerFactionId,
-        culture,
-        (Date.now() % 2147483646) + 1
-      );
-      if (!res.ok) {
-        if (res.error) notify(res.error, 'error');
-        return res;
-      }
-      setGameState(res.state);
-      playSfx('milestone', soundEnabled);
-      notify(
-        res.child
-          ? `後宮誕下${res.child.gender === 'male' ? '王子' : '公主'}「${res.child.name}」！`
-          : '宴飲歡洽，尚未有喜訊。',
-        'info'
-      );
-      return res;
-    },
-    [gameState, notify, soundEnabled]
   );
 
   /** 子嗣導師指派／解除（Phase 4）：由王室視窗呼叫，回傳結果供視窗內顯示。 */
@@ -1384,7 +1630,7 @@ export const App: React.FC = () => {
       if (cap && goldDelta > 0) {
         pushMapEffect(cap.col, cap.row, `+${goldDelta} 金`, '#ffe278');
       }
-      if (next.market.trends[0]) {
+      if (next.season !== prev.season && next.market.trends[0]) {
         notify(`換季商情：${next.market.trends[0].title}`, 'info');
       }
       // Phase 3C-5：本季 AI 外交／策略行動中影響玩家的提示（對玩家宣戰、
@@ -1393,10 +1639,40 @@ export const App: React.FC = () => {
       if (aiAlerts.length > 0) {
         notify(`【外交動態】${aiAlerts.join('；')}`, 'info');
       }
-      saveGameToSlot(AUTO_SAVE_SLOT, '自動存檔（每季更新）', next);
+      saveGameToSlot(AUTO_SAVE_SLOT, '自動存檔（每回合更新）', next);
       return { ...next, aiDiplomacyAlerts: [] };
     });
   }, [soundEnabled, pushMapEffect, notify]);
+
+  const handleFastForward = useCallback(
+    (mode: 'month_end' | 'season_start') => {
+      setGameState((prev) => {
+        if (!prev) return prev;
+        const result = fastForwardTurns(prev, mode);
+        if (result.turnsAdvanced === 0 && result.stoppedBy) {
+          notify(`快進暫停：${result.stoppedBy}，請先處理。`, 'info');
+          return prev;
+        }
+        playSfx('turn', soundEnabled);
+        const label = mode === 'month_end' ? '月底' : '下季';
+        if (result.stoppedBy) {
+          notify(
+            `快進 ${result.turnsAdvanced} 回合後自動暫停：${result.stoppedBy}。`,
+            'info'
+          );
+        } else {
+          notify(`已快進 ${result.turnsAdvanced} 回合至${label}。`, 'info');
+        }
+        const aiAlerts = result.state.aiDiplomacyAlerts ?? [];
+        if (aiAlerts.length > 0) {
+          notify(`【外交動態】${aiAlerts.join('；')}`, 'info');
+        }
+        saveGameToSlot(AUTO_SAVE_SLOT, '自動存檔（快進更新）', result.state);
+        return { ...result.state, aiDiplomacyAlerts: [] };
+      });
+    },
+    [soundEnabled, notify]
+  );
 
   const handleToggleNationDelegation = useCallback(
     (explicit?: boolean) => {
@@ -1479,7 +1755,10 @@ export const App: React.FC = () => {
     const isBlocked = Boolean(
       tacticalBattle ||
         battleConfirm ||
+        enterCityConfirm ||
         activeCityCapture ||
+        activeTruceProposal ||
+        activeConsortOffer ||
         eventModal ||
         encounterModal ||
         daughterModal ||
@@ -1493,6 +1772,7 @@ export const App: React.FC = () => {
         showCheatModal ||
         showHelpModal ||
         talentModalCityId ||
+        banquetCityId ||
         gameState.pendingBattle ||
         gameState.pendingEvent ||
         gameState.pendingEncounter ||
@@ -1515,7 +1795,10 @@ export const App: React.FC = () => {
     gameState?.pendingEnding,
     tacticalBattle,
     battleConfirm,
+    enterCityConfirm,
     activeCityCapture,
+    activeTruceProposal,
+    activeConsortOffer,
     eventModal,
     encounterModal,
     daughterModal,
@@ -1529,6 +1812,7 @@ export const App: React.FC = () => {
     showCheatModal,
     showHelpModal,
     talentModalCityId,
+    banquetCityId,
     handleEndTurn,
   ]);
 
@@ -1554,6 +1838,7 @@ export const App: React.FC = () => {
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled((v) => !v)}
             onEndTurn={handleEndTurn}
+            onFastForward={handleFastForward}
             onOpenCultureTrade={() => setShowCultureTradeModal(true)}
             onOpenIntelligence={() => setShowIntelligenceModal(true)}
             onOpenDiplomacy={() => setShowDiplomacyModal(true)}
@@ -1623,6 +1908,7 @@ export const App: React.FC = () => {
                   onRecruitUnit={handleRecruitUnit}
                   onInvestCity={handleInvestCity}
                   onDisbandUnit={handleDisbandUnit}
+                  onEnterFriendlyCity={handleEnterFriendlyCity}
                   onReplaceUnitLeader={handleReplaceUnitLeader}
                   onOpenBattle={handleOpenBattle}
                   onDemolishImprovement={handleDemolishImprovement}
@@ -1634,6 +1920,7 @@ export const App: React.FC = () => {
                   onSearchGenerals={handleSearchGenerals}
                   onOpenRosterWandering={handleOpenRosterWandering}
                   onOpenTalentDiscovery={(cityId) => setTalentModalCityId(cityId)}
+                  onOpenBanquet={(cityId) => setBanquetCityId(cityId)}
                   onRewardGold={handleRewardGold}
                   onBestowTreasure={handleBestowTreasure}
                   onTransferGeneral={handleTransferGeneral}
@@ -1660,6 +1947,59 @@ export const App: React.FC = () => {
               )}
 
               <ChronicleLog logs={gameState.logs} />
+
+              {/* Phase W1：三國志 11 底部六大類都市指令列＋精簡都市小卡 */}
+              {(() => {
+                if (drawerMode || !gameState.selectedHexKey) return null;
+                const selTile = gameState.tiles[gameState.selectedHexKey];
+                const selCity = selTile?.cityId ? gameState.cities[selTile.cityId] : undefined;
+                if (!selCity || selCity.factionId !== gameState.playerFactionId) return null;
+                return (
+                  <CityCommandBar
+                    state={gameState}
+                    cityId={selCity.id}
+                    onOpenSidePanel={() => setDrawerMode('inspect')}
+                    onInvest={(cityId, focus) => {
+                      setPickerAutoRepeat(false);
+                      setPickerRequest({ type: 'invest', cityId, focus });
+                    }}
+                    onOpenMarket={(cityId) => setMarketCityId(cityId)}
+                    onOpenConvoy={(cityId) => setConvoyCityId(cityId)}
+                    onOpenArmyFormation={(cityId) => setArmyFormationCityId(cityId)}
+                    onMilitaryOrder={(cityId, kind) => {
+                      setPickerAutoRepeat(false);
+                      setPickerRequest({ type: 'military', cityId, kind });
+                    }}
+                    onCancelMilitaryJob={(cityId, kind: MilitaryJobKind) => {
+                      const res = cancelMilitaryJob(gameState, cityId, kind);
+                      if (!res.ok) notify(res.error ?? '取消失敗', 'error');
+                      else {
+                        setGameState(res.state);
+                        playSfx('click', soundEnabled);
+                        notify(`已中止【${MILITARY_ORDER_LABELS[kind]}】督造。`, 'info');
+                      }
+                    }}
+                    onSearchGenerals={(cityId) => {
+                      setPickerAutoRepeat(false);
+                      setPickerRequest({ type: 'search', cityId });
+                    }}
+                    onOpenRoster={(tab) => {
+                      setRosterPreset({ tab: tab === 'wandering' ? 'wandering' : 'mine', query: '' });
+                      setShowGeneralRosterModal(true);
+                    }}
+                    onOpenDiplomacy={() => setShowDiplomacyModal(true)}
+                    onOpenRoyalFamily={() => setShowRoyalFamilyModal(true)}
+                    onOpenBanquet={(cityId) => setBanquetCityId(cityId)}
+                    onOpenTalentDiscovery={(cityId) => setTalentModalCityId(cityId)}
+                    onOpenIntelligence={() => setShowIntelligenceModal(true)}
+                    onOpenCultureTrade={() => setShowCultureTradeModal(true)}
+                    onToggleNationDelegation={() => handleToggleNationDelegation()}
+                    onToggleCityDelegation={handleToggleCityDelegation}
+                    onUpgradeCity={handleUpgradeCity}
+                    onReliefCity={handleReliefCity}
+                  />
+                );
+              })()}
 
               {gameState.nationDelegated && (
                 <div className="delegation-banner">
@@ -1737,7 +2077,99 @@ export const App: React.FC = () => {
         />
       )}
 
-      {eventModal && !activeCityCapture && gameState && getHistoricalEvent(eventModal.eventId) && (
+      {activeTruceProposal &&
+        !tacticalBattle &&
+        !battleConfirm &&
+        !enterCityConfirm &&
+        !activeCityCapture && (
+          <div className="modal-backdrop">
+            <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h2>🕊️ 外交停戰請求</h2>
+              </div>
+              <div className="modal-body">
+                <p>
+                  「<strong>{activeTruceProposal.proposerFactionName}</strong>」派遣使節「
+                  <strong>{activeTruceProposal.executorGeneralName}</strong>」前來議和，請求停戰{' '}
+                  <strong>{activeTruceProposal.truceTurns}</strong> 季，並願奉上議和金{' '}
+                  <strong>{activeTruceProposal.offeredGold}</strong>。
+                </p>
+                <p style={{ fontSize: 13, color: '#d8c298' }}>
+                  同意後雙方立即停戰 {activeTruceProposal.truceTurns} 季（關係 +10，獲得金{' '}
+                  {activeTruceProposal.offeredGold}）；拒絕則維持交戰狀態（關係 −5）。
+                </p>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                  <button
+                    className="btn"
+                    onClick={() => handleResolveTruceProposal(activeTruceProposal.id, false)}
+                  >
+                    拒絕停戰（繼續交戰）
+                  </button>
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => handleResolveTruceProposal(activeTruceProposal.id, true)}
+                  >
+                    同意停戰（停戰 {activeTruceProposal.truceTurns} 季）
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+      {enterCityConfirm && gameState && (
+        <div className="modal-backdrop" onClick={() => setEnterCityConfirm(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>部隊進入己方城市</h2>
+            </div>
+            <div className="modal-body">
+              <p>
+                「<strong>{enterCityConfirm.unitName}</strong>」即將移動至己方城市「
+                <strong>{enterCityConfirm.cityName}</strong>」。請問是否要進城並解散部隊？
+              </p>
+              <p style={{ fontSize: 13, color: '#d8c298' }}>
+                {enterCityConfirm.generalName
+                  ? `選擇「進城（解散部隊）」將解散部隊，並將帶隊武將「${enterCityConfirm.generalName}」調入「${enterCityConfirm.cityName}」。`
+                  : `選擇「進城（解散部隊）」將解散該部隊。`}
+              </p>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <button className="btn" onClick={() => setEnterCityConfirm(null)}>
+                  取消
+                </button>
+                <button className="btn" onClick={handleConfirmMoveOnlyToCity}>
+                  僅移動（保留部隊）
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() =>
+                    handleEnterFriendlyCity(enterCityConfirm.unitId, enterCityConfirm.cityId)
+                  }
+                >
+                  進城（解散部隊）
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeConsortOffer &&
+        !tacticalBattle &&
+        !battleConfirm &&
+        !enterCityConfirm &&
+        !activeCityCapture &&
+        !activeTruceProposal &&
+        !banquetCityId &&
+        gameState && (
+          <ConsortOfferModal
+            offer={activeConsortOffer}
+            playerGold={gameState.factions[gameState.playerFactionId]?.gold ?? 0}
+            onResolve={handleResolveConsortOffer}
+          />
+        )}
+
+      {eventModal && !activeCityCapture && !activeTruceProposal && !activeConsortOffer && gameState && getHistoricalEvent(eventModal.eventId) && (
         <EventChoiceModal
           state={gameState}
           event={getHistoricalEvent(eventModal.eventId)!}
@@ -1782,10 +2214,10 @@ export const App: React.FC = () => {
         <RoyalFamilyModal
           state={gameState}
           onClose={() => setShowRoyalFamilyModal(false)}
-          onHoldBanquet={handleHoldBanquet}
           onAssignMentor={handleAssignMentor}
           onRemoveMentor={handleRemoveMentor}
           onMarryPrincess={handleMarryPrincess}
+          onOpenBanquet={(cityId) => setBanquetCityId(cityId)}
         />
       )}
 
@@ -1800,6 +2232,213 @@ export const App: React.FC = () => {
       {endingModal && gameState && (
         <EndingModal state={gameState} ending={endingModal} onContinue={handleContinueEnding} />
       )}
+
+      {banquetCityId && gameState && (
+        <BanquetModal
+          state={gameState}
+          cityId={banquetCityId}
+          soundEnabled={soundEnabled}
+          onStartBanquet={(nextState) => setGameState(nextState)}
+          onFinishBanquet={(session: BanquetSession) => {
+            setGameState((prev) =>
+              prev ? commitBanquetToGameState(prev, session) : prev
+            );
+            setBanquetCityId(null);
+            notify('宴會圓滿結束！', 'info');
+          }}
+          onClose={() => setBanquetCityId(null)}
+          onNotify={notify}
+        />
+      )}
+
+      {armyFormationCityId && gameState && (
+        <ArmyFormationModal
+          state={gameState}
+          cityId={armyFormationCityId}
+          onFormed={(nextState, unitId) => {
+            setGameState(unitId ? { ...nextState, selectedUnitId: unitId } : nextState);
+            setArmyFormationCityId(null);
+            playSfx('milestone', soundEnabled);
+            notify('一軍六部軍團已編組出征！', 'info');
+          }}
+          onClose={() => setArmyFormationCityId(null)}
+          onNotify={notify}
+        />
+      )}
+
+      {marketCityId && gameState && (
+        <CityMarketModal
+          state={gameState}
+          cityId={marketCityId}
+          onTrade={(cityId, params: { action: 'buy' | 'sell'; kind: MarketItemEntry['kind']; specialtyId?: SpecialtyId; quantity: number }) => {
+            const res = tradeCityMarket(gameState, cityId, params);
+            if (!res.ok) notify(res.error ?? '交易失敗', 'error');
+            else {
+              setGameState(res.state);
+              playSfx('coin', soundEnabled);
+              notify(params.action === 'buy' ? '市集購入成功，已入庫。' : '市集售出成功。', 'info');
+            }
+          }}
+          onClose={() => setMarketCityId(null)}
+        />
+      )}
+
+      {convoyCityId && gameState && (
+        <SupplyConvoyModal
+          state={gameState}
+          originCityId={convoyCityId}
+          onDispatch={(params: {
+            originCityId: string;
+            targetCityId: string;
+            generalId: string;
+            cargo: SupplyCargo;
+            afterArrival: 'stay' | 'return';
+            recurring?: boolean;
+          }) => {
+            const res = dispatchSupplyConvoy(gameState, params);
+            if (!res.ok) notify(res.error ?? '派遣輸送隊失敗', 'error');
+            else {
+              setGameState(res.state);
+              playSfx('click', soundEnabled);
+              notify('輜重運兵輸送隊已出發！', 'info');
+            }
+          }}
+          onCancelConvoy={(convoyId) => {
+            const res = cancelSupplyConvoy(gameState, convoyId);
+            if (!res.ok) notify(res.error ?? '撤銷失敗', 'error');
+            else {
+              setGameState(res.state);
+              playSfx('click', soundEnabled);
+              notify('已撤銷輸送隊並返還物資。', 'info');
+            }
+          }}
+          onClose={() => setConvoyCityId(null)}
+        />
+      )}
+
+      {pickerRequest && gameState && (() => {
+        const city = gameState.cities[pickerRequest.cityId];
+        if (!city) return null;
+        if (pickerRequest.type === 'military') {
+          const isJob =
+            pickerRequest.kind === 'bows' ||
+            pickerRequest.kind === 'siegeEngines' ||
+            pickerRequest.kind === 'warships';
+          const sortKey =
+            pickerRequest.kind === 'conscript' ||
+            pickerRequest.kind === 'horses' ||
+            pickerRequest.kind === 'elephants'
+              ? 'leadPol'
+              : 'intPol';
+          return (
+            <GeneralPickerModal
+              state={gameState}
+              cityId={pickerRequest.cityId}
+              title={`${city.name}・${MILITARY_ORDER_LABELS[pickerRequest.kind]}`}
+              subtitle={isJob ? '多回合工期督造（完工前鎖定槽位與督造武將）' : '單回合即時軍務（依武將能力與城市條件計算上限）'}
+              defaultSortKey={sortKey}
+              extraToggle={
+                isJob
+                  ? {
+                      label: '完工後自動續辦（常駐產線）',
+                      value: pickerAutoRepeat,
+                      onChange: setPickerAutoRepeat,
+                    }
+                  : undefined
+              }
+              renderPreview={(ids) => {
+                if (ids.length === 0) {
+                  return { text: '請勾選 1 名駐城閒置武將以即時試算費用與產量。', canConfirm: false };
+                }
+                const pv = previewMilitaryOrder(gameState, pickerRequest.cityId, pickerRequest.kind, ids[0]);
+                return {
+                  text: pv.allowed
+                    ? `預計產出 ${pv.expectedOutput.toLocaleString()} ${MILITARY_ORDER_UNITS[pickerRequest.kind]} ｜ 金 -${pv.goldCost}、糧 -${pv.foodCost}${pv.isJob ? ` ｜ 工期 ${pv.durationTurns} 回合` : ''}`
+                    : '無法執行此軍務',
+                  detail: [pv.capLabel, pv.bonusNote].filter(Boolean).join(' ・ '),
+                  canConfirm: pv.allowed,
+                  errorText: pv.allowed ? undefined : pv.reason,
+                };
+              }}
+              onConfirm={(ids) => {
+                if (ids.length === 0) return;
+                const res = executeMilitaryOrder(
+                  gameState,
+                  pickerRequest.cityId,
+                  pickerRequest.kind,
+                  ids[0],
+                  isJob ? { autoRepeat: pickerAutoRepeat } : undefined
+                );
+                if (!res.ok) notify(res.error ?? '軍務執行失敗', 'error');
+                else {
+                  setGameState(res.state);
+                  playSfx('build', soundEnabled);
+                  notify(`已執行「${city.name}」${MILITARY_ORDER_LABELS[pickerRequest.kind]}！`, 'info');
+                  setPickerRequest(null);
+                }
+              }}
+              onClose={() => setPickerRequest(null)}
+            />
+          );
+        }
+        if (pickerRequest.type === 'invest') {
+          const focusLabel =
+            pickerRequest.focus === 'agriculture'
+              ? '農耕開發'
+              : pickerRequest.focus === 'pasture'
+                ? '牧畜振興'
+                : pickerRequest.focus === 'commerce'
+                  ? '商業振興'
+                  : '城防修繕';
+          return (
+            <GeneralPickerModal
+              state={gameState}
+              cityId={pickerRequest.cityId}
+              title={`${city.name}・${focusLabel}`}
+              subtitle="請勾選 1 名駐城閒置武將執行內政投資（依政治力決定成效）"
+              defaultSortKey="politics"
+              renderPreview={(ids) =>
+                ids.length === 0
+                  ? { text: '請勾選 1 名執行武將。', canConfirm: false }
+                  : {
+                      text: `將由「${gameState.generals[ids[0]]?.name}」執行${focusLabel}（政治 ${gameState.generals[ids[0]]?.politics}）`,
+                      canConfirm: true,
+                    }
+              }
+              onConfirm={(ids) => {
+                if (ids.length === 0) return;
+                handleInvestCity(pickerRequest.cityId, pickerRequest.focus, ids[0]);
+                setPickerRequest(null);
+              }}
+              onClose={() => setPickerRequest(null)}
+            />
+          );
+        }
+        return (
+          <GeneralPickerModal
+            state={gameState}
+            cityId={pickerRequest.cityId}
+            title={`${city.name}・尋訪人才（含低機率尋寶）`}
+            subtitle="請勾選 1 名駐城閒置武將執行尋訪（每回合每城限 1 次）"
+            defaultSortKey="intellect"
+            renderPreview={(ids) =>
+              ids.length === 0
+                ? { text: '請勾選 1 名執行武將。', canConfirm: false }
+                : {
+                    text: `將由「${gameState.generals[ids[0]]?.name}」前往尋訪（智謀 ${gameState.generals[ids[0]]?.intellect}）`,
+                    detail: '有機會尋得在野人才，並有 4%–6% 低機率順帶尋獲無主寶物。',
+                    canConfirm: true,
+                  }
+            }
+            onConfirm={(ids) => {
+              if (ids.length === 0) return;
+              handleSearchGenerals(pickerRequest.cityId, ids[0]);
+              setPickerRequest(null);
+            }}
+            onClose={() => setPickerRequest(null)}
+          />
+        );
+      })()}
 
       {talentModalCityId !== null && gameState && (
         <TalentDiscoveryModal
@@ -1819,6 +2458,26 @@ export const App: React.FC = () => {
       )}
 
       {showHelpModal && <HelpModal onClose={() => setShowHelpModal(false)} />}
+
+      {grandPreview && gameState && (
+        <BattlePreviewModal
+          preview={grandPreview}
+          canCancel={grandPreviewCancelable}
+          onManualCommand={handleGrandManualCommand}
+          onAutoResolve={handleGrandAutoResolve}
+          onForceRetreat={handleGrandForceRetreat}
+          onCancel={() => setGrandPreview(null)}
+        />
+      )}
+
+      {grandBattle && gameState && (
+        <GrandBattleModal
+          gameState={gameState}
+          initialBattle={grandBattle}
+          onFinish={handleFinishGrandBattle}
+          soundEnabled={soundEnabled}
+        />
+      )}
 
       {tacticalBattle && gameState && (
         <TacticalBattleModal

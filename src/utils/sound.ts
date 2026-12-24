@@ -151,3 +151,13 @@ export function playSfx(kind: SfxKind, enabled: boolean): void {
       break;
   }
 }
+
+/** 依文化圈樂隊音階播放一段柔和的宴會演奏樂句（無音效環境自動忽略）。 */
+export function playBanquetBandPhrase(notes: readonly number[], enabled: boolean): void {
+  if (!enabled || notes.length === 0) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  notes.slice(0, 4).forEach((freq, i) => {
+    playTone(ctx, freq, 0.28, i % 2 === 0 ? 'triangle' : 'sine', 0.06, i * 0.16);
+  });
+}

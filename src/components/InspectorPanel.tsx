@@ -60,6 +60,9 @@ import {
 } from '../engine/gameEngine';
 import { isLoyaltyExempt } from '../types/game';
 import {
+  canStartCityBanquet,
+} from '../engine/banquetEngine';
+import {
   findBattleOpponents,
   getBattleKindForTarget,
 } from '../engine/tacticalBattleSession';
@@ -85,6 +88,8 @@ interface InspectorPanelProps {
   onRecruitUnit: (cityId: string, unitType: UnitType, executorGeneralId?: string) => void;
   onInvestCity: (cityId: string, focus: InvestFocus, executorGeneralId: string) => void;
   onDisbandUnit?: (unitId: string) => void;
+  /** 部隊進城並解散（當部隊站在己方城市格上時顯示快捷按鈕） */
+  onEnterFriendlyCity?: (unitId: string, cityId: string) => void;
   /** 更換帶隊武將（有將戰鬥部隊新舊交接，Phase 3B-21；不可單獨卸任） */
   onReplaceUnitLeader?: (unitId: string, generalId: string) => void;
   /** 開啟戰術戰場（對鄰接敵軍開戰，Phase 3B-18） */
@@ -106,6 +111,7 @@ interface InspectorPanelProps {
   /** 開啟武將名鑑並切到在野分頁（找到人後「前往登庸」用；可帶入武將名預填搜尋） */
   onOpenRosterWandering?: (generalName?: string) => void;
   onOpenTalentDiscovery?: (cityId: string) => void;
+  onOpenBanquet?: (cityId: string) => void;
   onRewardGold?: (generalId: string) => void;
   onBestowTreasure?: (generalId: string, treasureId: string) => void;
   onTransferGeneral?: (generalId: string, targetCityId: string) => void;
@@ -157,6 +163,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onRecruitUnit,
   onInvestCity,
   onDisbandUnit,
+  onEnterFriendlyCity,
   onReplaceUnitLeader,
   onOpenBattle,
   onSetTaxRate,
@@ -167,6 +174,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSearchGenerals,
   onOpenRosterWandering,
   onOpenTalentDiscovery,
+  onOpenBanquet,
   onRewardGold,
   onBestowTreasure,
   onTransferGeneral,
@@ -577,6 +585,95 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     );
                   })}
                 </>
+              );
+            })()}
+
+            {activeUnit.armyCorps && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(240,192,103,0.45)',
+                  background: 'rgba(240,192,103,0.08)',
+                  fontSize: 12,
+                  lineHeight: 1.65,
+                  marginBottom: 8,
+                }}
+              >
+                <strong style={{ color: '#ffe08a' }}>
+                  一軍六部編制（CP {activeUnit.armyCorps.cpMax} / +{activeUnit.armyCorps.cpRegen}）
+                </strong>
+                {activeUnit.isSeaTransporting && (
+                  <div style={{ color: '#9ee8ff' }}>⚓ 運兵船渡海狀態（海戰攻防降低）</div>
+                )}
+                <div>
+                  軍師：
+                  {activeUnit.armyCorps.strategistId
+                    ? state.generals[activeUnit.armyCorps.strategistId]?.name ?? '未知'
+                    : '未配置'}
+                </div>
+                {activeUnit.armyCorps.divisions.map((d) => (
+                  <div key={`${d.slot}_${d.generalId}`} style={{ color: '#e8d8ba' }}>
+                    {d.slot === 'commander'
+                      ? '👑主帥'
+                      : d.slot === 'vanguard'
+                        ? '⚔前部'
+                        : d.slot === 'left'
+                          ? '⚔左翼'
+                          : d.slot === 'right'
+                            ? '⚔右翼'
+                            : '🏹後部'}{' '}
+                    {state.generals[d.generalId]?.name ?? d.generalId} ·{' '}
+                    {UNIT_COSTS[d.unitType]?.label} {d.soldiers.toLocaleString()}人
+                  </div>
+                ))}
+                {activeUnit.armyCorps.synergies.length > 0 && (
+                  <div style={{ color: '#ffd975', marginTop: 3 }}>
+                    羈絆：
+                    {activeUnit.armyCorps.synergies
+                      .map((s) => `${s.label}+${s.bonusPct}%`)
+                      .join('・')}
+                  </div>
+                )}
+                {(() => {
+                  const totalWounded = activeUnit.armyCorps.divisions.reduce(
+                    (s, d) => s + (d.wounded ?? 0),
+                    0
+                  );
+                  if (totalWounded <= 0) return null;
+                  return (
+                    <div style={{ color: '#e6b27e', marginTop: 3 }}>
+                      傷兵 {totalWounded.toLocaleString()} 人（鄰近己城休整每半月康復 25%–40%）
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            {activeUnit.lockedEngagementId && (
+              <div style={{ fontSize: 11, color: '#ffad99', fontWeight: 700, marginTop: 4 }}>
+                ⚔ 對峙交戰中（須繼續決戰或撤退方可脫離）
+              </div>
+            )}
+            {activeUnit.shakenUntilTurn && state.turn < activeUnit.shakenUntilTurn && (
+              <div style={{ fontSize: 11, color: '#ffd27d', fontWeight: 700, marginTop: 2 }}>
+                ⚠ 重創混亂中（至第 {activeUnit.shakenUntilTurn} 回合恢復）
+              </div>
+            )}
+
+            {isPlayerUnit && onEnterFriendlyCity && (() => {
+              const unitTile = state.tiles[`${activeUnit.col},${activeUnit.row}`];
+              const friendlyCity = unitTile?.cityId ? state.cities[unitTile.cityId] : undefined;
+              if (!friendlyCity || friendlyCity.factionId !== state.playerFactionId) return null;
+              return (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  style={{ width: '100%' }}
+                  onClick={() => onEnterFriendlyCity(activeUnit.id, friendlyCity.id)}
+                >
+                  進城（解散部隊・武將入「{friendlyCity.name}」）
+                </button>
               );
             })()}
 
@@ -1139,6 +1236,34 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               </div>
             )}
+
+            {isPlayerCity && onOpenBanquet && (() => {
+              const banquetCheck = canStartCityBanquet(state, tileCity.id);
+              return (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ width: '100%', marginTop: 4 }}
+                  disabled={!banquetCheck.allowed && !banquetCheck.rulerCityId}
+                  title={banquetCheck.allowed ? '邀請最多 8 位將軍／妃子舉辦文化宴會' : banquetCheck.reason}
+                  onClick={() => {
+                    if (banquetCheck.allowed) {
+                      onOpenBanquet(tileCity.id);
+                    } else if (banquetCheck.rulerCityId) {
+                      const rc = state.cities[banquetCheck.rulerCityId];
+                      if (rc) onFocusHex(rc.col, rc.row);
+                    }
+                  }}
+                >
+                  <Sparkles size={13} color="#ff9bb3" />
+                  {banquetCheck.allowed
+                    ? '宴會（將軍100金／妃子500金・最多8人）'
+                    : banquetCheck.rulerCityId
+                      ? `前往君主所在城舉辦宴會`
+                      : '本回合已舉辦過宴會'}
+                </button>
+              );
+            })()}
 
             {isPlayerCity && onOpenTalentDiscovery && (
               <button

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="bg194" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#3f5c23"/>
+      <stop offset="100%" stop-color="#1e3319"/>
+    </radialGradient>
+    <linearGradient id="robe194" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6b7d26"/>
+      <stop offset="100%" stop-color="#1e3319"/>
+    </linearGradient>
+    <clipPath id="clip194">
+      <rect x="10" y="10" width="236" height="236" rx="22"/>
+    </clipPath>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="26" fill="#1e3319"/>
+  <g clip-path="url(#clip194)">
+    <rect x="10" y="10" width="236" height="236" fill="url(#bg194)"/>
+    <circle cx="128" cy="108" r="78" fill="#e0c659" fill-opacity="0.12"/>
+    <!-- Back Hair -->
+    <path d="M74,104 Q72,48 128,46 Q184,48 182,104 L190,192 Q128,206 66,192 Z" fill="#1a1412"/>
+    <!-- Shoulders & Robe -->
+    <path d="M36,246 Q48,186 96,174 L128,186 L160,174 Q208,186 220,246 Z" fill="url(#robe194)"/>
+    <path d="M92,174 L128,214 L164,174" fill="none" stroke="#ffea8c" stroke-width="5"/>
+    <path d="M104,176 L128,204 L152,176" fill="#dbb08a" opacity="0.22"/>
+    <!-- Neck -->
+    <rect x="114" y="150" width="28" height="32" rx="10" fill="#dbb08a"/>
+    <!-- Necklace -->
+    <path d="M104,178 Q128,196 152,178" fill="none" stroke="#ffea8c" stroke-width="3"/>
+    <circle cx="128" cy="190" r="4.5" fill="#ff9bb3"/>
+    <!-- Face -->
+    <ellipse cx="128" cy="116" rx="40" ry="48" fill="#dbb08a"/>
+    <!-- Earrings -->
+    <circle cx="86" cy="128" r="4" fill="#ff9bb3"/>
+    <circle cx="170" cy="128" r="4" fill="#ff9bb3"/>
+    <!-- Forehead Bangs / Hairline -->
+    <path d="M88,104 Q92,68 128,68 Q164,68 168,104 Q152,82 128,86 Q104,82 88,104 Z" fill="#1a1412"/>
+    <!-- Brows -->
+    <path d="M100,105 Q110,100 120,105" fill="none" stroke="#1a1412" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M136,105 Q146,100 156,105" fill="none" stroke="#1a1412" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- Eyes -->
+    <ellipse cx="110" cy="115" rx="6.5" ry="4.5" fill="#fffaf4"/>
+    <ellipse cx="146" cy="115" rx="6.5" ry="4.5" fill="#fffaf4"/>
+    <circle cx="110" cy="115" r="3.4" fill="#231a18"/>
+    <circle cx="146" cy="115" r="3.4" fill="#231a18"/>
+    <circle cx="111.5" cy="113.8" r="1.1" fill="#ffffff"/>
+    <circle cx="147.5" cy="113.8" r="1.1" fill="#ffffff"/>
+    <!-- Blush -->
+    <ellipse cx="101" cy="130" rx="8" ry="4.5" fill="#e69896" opacity="0.32"/>
+    <ellipse cx="155" cy="130" rx="8" ry="4.5" fill="#e69896" opacity="0.32"/>
+    <!-- Nose -->
+    <path d="M128,118 L125,131 Q128,133 131,131" fill="none" stroke="#a67c62" stroke-width="1.6" stroke-linecap="round"/>
+    <!-- Lips -->
+    <path d="M119,140 Q128,143 137,140" fill="none" stroke="#c95f66" stroke-width="3" stroke-linecap="round"/>
+    <!-- Crown / Headdress -->
+    <polygon points="128,20 112,78 144,78" fill="#e0c659" stroke="#ffea8c" stroke-width="2"/><path d="M92,82 L112,56 L128,74 L144,56 L164,82 Z" fill="#ffea8c"/><circle cx="128" cy="60" r="4" fill="#8ad4b8"/>
+    <!-- Bottom Name Plate -->
+    <rect x="20" y="210" width="216" height="30" rx="8" fill="rgba(16,12,10,0.72)" stroke="#e0c659" stroke-opacity="0.6"/>
+    <text x="128" y="230" text-anchor="middle" font-family="Microsoft JhengHei, PingFang TC, sans-serif" font-size="14" font-weight="700" fill="#fff5df">伊玉蓮</text>
+    <text x="26" y="28" font-family="monospace" font-size="10" font-weight="700" fill="#e0c659" opacity="0.9">#194</text>
+  </g>
+  <rect x="10" y="10" width="236" height="236" rx="22" fill="none" stroke="#e0c659" stroke-width="3.5"/>
+</svg>

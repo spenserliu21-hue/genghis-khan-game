@@ -23,6 +23,7 @@ import {
   performDiplomacy,
   recruitUnit,
   relationKey,
+  resolveTruceProposal,
   type DiplomacyParams,
 } from '../gameEngine';
 import type { FactionRelation, GameState, General } from '../../types/game';
@@ -179,14 +180,16 @@ describe('AI 外交決策：戰敗求和', () => {
     expect(res.state.logs.some((l) => l.text.includes('議和'))).toBe(true);
   });
 
-  it('打輸的 AI 議和成功時關係改停戰 8 季', () => {
+  it('打輸的 AI 提出議和後，玩家同意即改停戰 8 季', () => {
     const state = losingJinState();
-    const seedBase = findAiSeed(
-      state,
-      (r) => getRelation(r.state, 'jin', 'mongol').status === 'truce',
-    );
-    const res = runAiDiplomacy(state, seedBase);
-    const rel = getRelation(res.state, 'jin', 'mongol');
+    const res = runAiDiplomacy(state, 'fixed-seed');
+    expect(getRelation(res.state, 'jin', 'mongol').status).toBe('war');
+    const proposal = res.state.pendingTruceProposals?.[0];
+    expect(proposal).toBeDefined();
+    expect(proposal!.proposerFactionId).toBe('jin');
+    const accepted = resolveTruceProposal(res.state, proposal!.id, true);
+    expect(accepted.ok).toBe(true);
+    const rel = getRelation(accepted.state, 'jin', 'mongol');
     expect(rel.status).toBe('truce');
     expect(rel.truceUntilTurn).toBe(state.turn + 8);
   });
@@ -656,14 +659,14 @@ describe('AI 外交可見性：編年史與玩家提示', () => {
     expect(res.alerts.some((a) => a.includes('宣戰') && a.includes('蒙古'))).toBe(true);
   });
 
-  it('對玩家議和成功時記入 alerts', () => {
+  it('對玩家提出議和時記入 pendingTruceProposals 與 alerts，等待玩家裁決', () => {
     let state = reassignCities(mongolState(), { zhongdu: 'mongol' });
     state = setRel(state, 'mongol', 'jin', { value: -30, status: 'war' });
-    const seedBase = findAiSeed(
-      state,
-      (r) => getRelation(r.state, 'jin', 'mongol').status === 'truce',
-    );
-    const res = runAiDiplomacy(state, seedBase);
+    const res = runAiDiplomacy(state, 'fixed-seed');
+    expect(getRelation(res.state, 'jin', 'mongol').status).toBe('war');
+    expect((res.state.pendingTruceProposals ?? []).length).toBeGreaterThanOrEqual(1);
+    const proposal = res.state.pendingTruceProposals![0];
+    expect(proposal.proposerFactionId).toBe('jin');
     expect(res.alerts.some((a) => a.includes('議和') && a.includes('蒙古'))).toBe(true);
   });
 
