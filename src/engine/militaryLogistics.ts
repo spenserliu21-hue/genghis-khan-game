@@ -195,8 +195,8 @@ export function createInitialCityWarehouse(city: City): CityWarehouse {
     city.culture === 'byzantine';
   return {
     soldiers: Math.min(
-      Math.round(s * 1800),
-      Math.max(1000, Math.floor(city.population * 0.1))
+      Math.floor(city.population * 0.12),
+      Math.max(2500, Math.round((city.population * 0.025) / 100) * 100)
     ),
     horses: Math.round(s * (isPastoral ? 1200 : 500)),
     elephants: isElephant ? s * 40 : 0,
@@ -321,15 +321,15 @@ export function previewMilitaryOrder(
 
   if (kind === 'conscript') {
     if (city.militaryDoneThisTurn?.conscript) return baseDeny('本回合已完成徵兵。');
-    const maxCap = Math.max(2000, Math.floor(city.population * 0.18));
+    const maxCap = Math.max(5000, Math.floor(city.population * 0.12));
     const room = maxCap - wh.soldiers;
-    if (room <= 0) return baseDeny(`常備兵已達人口 18% 上限（${maxCap.toLocaleString()} 人）。`);
-    const singleMax = Math.max(400, Math.floor(city.population * 0.03));
+    if (room <= 0) return baseDeny(`常備兵已達人口 12% 上限（${maxCap.toLocaleString()} 人）。`);
+    const singleMax = Math.min(12000, Math.max(1000, Math.floor(city.population * 0.02)));
     const ability = stats.leadership * 0.6 + stats.politics * 0.4;
     const rawOut = Math.round(singleMax * clamp(0.45 + ability / 140, 0.45, 1.05));
     const expectedOutput = Math.min(room, singleMax, Math.max(200, Math.round(rawOut / 50) * 50));
-    const goldCost = Math.max(60, Math.round(expectedOutput * 0.12));
-    const foodCost = Math.max(80, Math.round(expectedOutput * 0.18));
+    const goldCost = Math.max(60, Math.round(expectedOutput * 0.04));
+    const foodCost = Math.max(80, Math.round(expectedOutput * 0.06));
     const ratio = (wh.soldiers + expectedOutput) / maxCap;
     let loyaltyDelta = ratio > 0.85 ? -4 : ratio > 0.6 ? -2 : -1;
     if (faction.food >= foodCost * 4) {

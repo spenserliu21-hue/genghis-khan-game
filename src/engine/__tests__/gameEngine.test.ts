@@ -84,7 +84,7 @@ describe('Initial Eurasian World', () => {
     expect(Object.keys(state.tiles)).toHaveLength(24000);
     expect(Object.keys(state.factions)).toHaveLength(FACTION_SEEDS.length);
     expect(Object.keys(state.cities)).toHaveLength(CITY_SEEDS.length);
-    expect(Object.keys(state.generals)).toHaveLength(500);
+    expect(Object.keys(state.generals)).toHaveLength(600);
     expect(state.selectedHexKey).toBeNull();
     expect(state.selectedUnitId).toBeNull();
     expect(state.lifespanMode).toBe('historical');

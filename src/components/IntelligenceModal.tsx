@@ -26,6 +26,7 @@ import {
 } from '../engine/gameEngine';
 import type { GameState } from '../types/game';
 import { isLoyaltyExempt, RELATION_STATUS_LABELS } from '../types/game';
+import { GeneralDetailModal } from './GeneralDetailModal';
 
 interface IntelligenceModalProps {
   state: GameState;
@@ -103,6 +104,7 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
   const [genSortKey, setGenSortKey] = useState<GenSortKey>('total');
   const [genSortDir, setGenSortDir] = useState<SortDir>('desc');
   const [pickedTreasureByGen, setPickedTreasureByGen] = useState<Record<string, string>>({});
+  const [selectedGeneralId, setSelectedGeneralId] = useState<string | null>(null);
 
   // Cities state
   const [citySortKey, setCitySortKey] = useState<CitySortKey>('population');
@@ -111,6 +113,7 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
   // Factions state
   const [factionSortKey, setFactionSortKey] = useState<FactionSortKey>('cities');
   const [factionSortDir, setFactionSortDir] = useState<SortDir>('desc');
+  const [showEliminatedFactions, setShowEliminatedFactions] = useState(false);
 
   // Units state
   const [unitOnlyMine, setUnitOnlyMine] = useState(false);
@@ -337,6 +340,16 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
     return rows;
   }, [state, factionSortKey, factionSortDir]);
 
+  const activeFactionCount = useMemo(
+    () => factionRows.filter((r) => r.cityCount > 0).length,
+    [factionRows]
+  );
+  const eliminatedFactionCount = factionRows.length - activeFactionCount;
+  const visibleFactionRows = useMemo(
+    () => (showEliminatedFactions ? factionRows : factionRows.filter((r) => r.cityCount > 0)),
+    [factionRows, showEliminatedFactions]
+  );
+
   // --- Units rows ---
   const unitRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -434,7 +447,7 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
             <Building2 size={13} /> 都市情報 ({Object.keys(state.cities).length})
           </button>
           <button type="button" className={`sub-tab ${tab === 'factions' ? 'active' : ''}`} onClick={() => setTab('factions')}>
-            <Crown size={13} /> 勢力排行 ({Object.keys(state.factions).length})
+            <Crown size={13} /> 勢力排行 ({activeFactionCount})
           </button>
           <button type="button" className={`sub-tab ${tab === 'units' ? 'active' : ''}`} onClick={() => setTab('units')}>
             <Shield size={13} /> 部隊軍團 ({Object.keys(state.units).length})
@@ -481,6 +494,18 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                 <Gift size={11} /> 低忠優先（賞賜用）
               </button>
             </div>
+          )}
+
+          {tab === 'factions' && eliminatedFactionCount > 0 && (
+            <button
+              type="button"
+              className={`btn btn-sm btn-xs ${showEliminatedFactions ? 'btn-primary' : ''}`}
+              onClick={() => setShowEliminatedFactions((v) => !v)}
+            >
+              {showEliminatedFactions
+                ? `隱藏已滅亡勢力（${eliminatedFactionCount}）`
+                : `顯示已滅亡勢力（${eliminatedFactionCount}）`}
+            </button>
           )}
 
           {tab === 'units' && (
@@ -565,7 +590,7 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {generalRows.slice(0, 200).map(({ g, eff, total, factionName, city, age }) => {
+                  {generalRows.map(({ g, eff, total, factionName, city, age }) => {
                     const isMineActive = g.status === 'active' && g.factionId === state.playerFactionId;
                     const canRecruit = g.status === 'wandering' && playerCityIds.has(g.cityId);
                     const isGov = Boolean(city && city.governorGeneralId === g.id);
@@ -573,7 +598,12 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                     const pickedTr = pickedTreasureByGen[g.id] ?? vaultTreasures[0]?.id ?? '';
                     const lowLoyalty = !isLoyaltyExempt(g) && g.loyalty < 80;
                     return (
-                      <tr key={g.id}>
+                      <tr
+                        key={g.id}
+                        className="is-clickable"
+                        title={`點擊查看「${g.name}」完整生平列傳與詳細資料`}
+                        onClick={() => setSelectedGeneralId(g.id)}
+                      >
                         <td className="sticky-col">
                           <div className="intel-name-cell">
                             <img
@@ -584,11 +614,18 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                                 (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
                               }}
                             />
-                            <span>
+                            <button
+                              type="button"
+                              className="intel-link-btn intel-name-btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedGeneralId(g.id);
+                              }}
+                            >
                               {g.isRuler ? '👑' : ''}{g.name}
                               {isGov && <span className="role-badge role-gov">太守</span>}
                               {isAdv && <span className="role-badge role-adv">軍師</span>}
-                            </span>
+                            </button>
                           </div>
                         </td>
                         <td>{factionName}</td>
@@ -597,7 +634,8 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                             <button
                               type="button"
                               className="intel-link-btn"
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 onFocusHex(city.col, city.row);
                                 onClose();
                               }}
@@ -617,8 +655,15 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                           {isLoyaltyExempt(g) ? '—' : g.loyalty}
                         </td>
                         <td className="intel-muted">{g.traits.join('・') || '-'}</td>
-                        <td>
+                        <td onClick={(e) => e.stopPropagation()}>
                           <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-xs"
+                              onClick={() => setSelectedGeneralId(g.id)}
+                            >
+                              列傳
+                            </button>
                             {isMineActive && (
                               <>
                                 {/* Phase 3C 使用者追加決定：君主／一門忠誠固定 100，賞金按鈕隱藏。 */}
@@ -804,15 +849,18 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {factionRows.map((r) => (
-                    <tr key={r.f.id} className={r.f.id === state.playerFactionId ? 'intel-row-mine' : ''}>
+                  {visibleFactionRows.map((r) => (
+                    <tr key={r.f.id} className={r.f.id === state.playerFactionId ? 'intel-row-mine' : ''} style={r.cityCount === 0 ? { opacity: 0.55 } : undefined}>
                       <td className="sticky-col">
                         <div className="intel-name-cell">
                           <span className="faction-dot" style={{ backgroundColor: r.f.color }} />
                           <strong>{r.f.name}</strong>
+                          {r.cityCount === 0 && (
+                            <span style={{ fontSize: 10, color: '#f5a599', marginLeft: 4 }}>已滅亡</span>
+                          )}
                         </div>
                       </td>
-                      <td>{r.f.rulerName}</td>
+                      <td>{r.cityCount === 0 ? '（已滅亡）' : r.f.rulerName}</td>
                       <td className="num">{r.cityCount}</td>
                       <td className="num">{r.population.toLocaleString()}</td>
                       <td className="num">{r.generals}</td>
@@ -825,7 +873,9 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                       <td className="num" style={{ color: '#a8d5ff' }}>{r.avgCulture}</td>
                       <td className="num" style={{ color: '#e5c97a' }}>{r.f.prestige ?? 50}</td>
                       <td className="num">
-                        {r.relation === null ? (
+                        {r.cityCount === 0 ? (
+                          <span style={{ color: '#9c8a6e' }}>—</span>
+                        ) : r.relation === null ? (
                           <span style={{ color: '#bba98b' }}>本國</span>
                         ) : (
                           <span
@@ -851,7 +901,19 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
               </table>
             )}
 
-            {tab === 'units' && (
+            {tab === 'factions' && eliminatedFactionCount > 0 && (
+            <button
+              type="button"
+              className={`btn btn-sm btn-xs ${showEliminatedFactions ? 'btn-primary' : ''}`}
+              onClick={() => setShowEliminatedFactions((v) => !v)}
+            >
+              {showEliminatedFactions
+                ? `隱藏已滅亡勢力（${eliminatedFactionCount}）`
+                : `顯示已滅亡勢力（${eliminatedFactionCount}）`}
+            </button>
+          )}
+
+          {tab === 'units' && (
               <table className="intel-table">
                 <thead>
                   <tr>
@@ -882,7 +944,20 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                 <tbody>
                   {unitRows.map(({ u, spec, faction }) => (
                     <tr key={u.id} className={u.factionId === state.playerFactionId ? 'intel-row-mine' : ''}>
-                      <td className="sticky-col">{u.name}</td>
+                      <td className="sticky-col">
+                        {u.generalId && state.generals[u.generalId] ? (
+                          <button
+                            type="button"
+                            className="intel-link-btn"
+                            title={`點擊查看主將「${state.generals[u.generalId].name}」列傳`}
+                            onClick={() => setSelectedGeneralId(u.generalId!)}
+                          >
+                            {u.name}
+                          </button>
+                        ) : (
+                          u.name
+                        )}
+                      </td>
                       <td>{faction?.name}</td>
                       <td>{spec.label}</td>
                       <td>
@@ -946,11 +1021,19 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                         <td style={{ color: '#9be8bd' }}>{bonusParts.join(' · ') || '-'}</td>
                         <td className="intel-muted">{tr.effectSummary}</td>
                         <td>
-                          {holder
-                            ? `${holder.name}（${state.factions[holder.factionId ?? '']?.name ?? '在野'}）`
-                            : city
-                              ? `${city.name}寶庫（${state.factions[city.factionId]?.name ?? ''}）`
-                              : '-'}
+                          {holder ? (
+                            <button
+                              type="button"
+                              className="intel-link-btn"
+                              onClick={() => setSelectedGeneralId(holder.id)}
+                            >
+                              {holder.name}（{state.factions[holder.factionId ?? '']?.name ?? '在野'}）
+                            </button>
+                          ) : city ? (
+                            `${city.name}寶庫（${state.factions[city.factionId]?.name ?? ''}）`
+                          ) : (
+                            '-'
+                          )}
                         </td>
                       </tr>
                     );
@@ -959,13 +1042,32 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
               </table>
             )}
           </div>
-          {tab === 'generals' && generalRows.length > 200 && (
+          {tab === 'generals' && (
             <div style={{ fontSize: 11, color: '#9c8a6e', marginTop: 6 }}>
-              共符合 {generalRows.length} 位，表格顯示前 200 位（請善用搜尋或狀態篩選縮小範圍）。
+              共顯示 {generalRows.length} 位武將（點擊任一武將列或「列傳」可查看完整生平介紹與詳細資料）。
             </div>
           )}
         </div>
       </div>
+
+      {selectedGeneralId && state.generals[selectedGeneralId] && (() => {
+        const idx = generalRows.findIndex((r) => r.g.id === selectedGeneralId);
+        const canPrev = idx > 0;
+        const canNext = idx >= 0 && idx < generalRows.length - 1;
+        return (
+          <GeneralDetailModal
+            state={state}
+            generalId={selectedGeneralId}
+            onSelectGeneral={setSelectedGeneralId}
+            onNavigatePrev={canPrev ? () => setSelectedGeneralId(generalRows[idx - 1].g.id) : undefined}
+            onNavigateNext={canNext ? () => setSelectedGeneralId(generalRows[idx + 1].g.id) : undefined}
+            onFocusHex={onFocusHex}
+            onRewardGold={onRewardGold}
+            onRecruitWandering={onRecruitWandering}
+            onClose={() => setSelectedGeneralId(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

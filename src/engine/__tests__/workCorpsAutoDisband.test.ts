@@ -4,6 +4,7 @@ import { migrateGameState } from '../../utils/storage';
 import {
   disbandLeaderlessUnits,
   calculateCityPreview,
+  CITY_MAX_POP_BY_SCALE,
   createInitialGameState,
   disbandUnit,
   dismissGeneral,
@@ -108,7 +109,7 @@ describe('帶隊武將沒了：無將部隊統一解散、人口加回出發城�
     expect(after.generals[recruited.leaderId].status).toBe('deceased');
     expect(after.units[workerId]).toBeUndefined();
     // 季末先結算歲入人口成長，再加回工作隊 400 人
-    const maxPop = after.cities.karakorum.scale * 18000;
+    const maxPop = CITY_MAX_POP_BY_SCALE[after.cities.karakorum.scale];
     const grown = Math.min(Math.max(popBefore + growth, 1000), maxPop);
     expect(after.cities.karakorum.population).toBe(grown + DISBAND_POPULATION_RETURN);
     expect(after.logs.map((l) => l.text).join('\n')).toContain(leaderName);

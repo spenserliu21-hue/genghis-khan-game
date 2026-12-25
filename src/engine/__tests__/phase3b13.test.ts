@@ -25,10 +25,10 @@ const avg = (arr: General[], key: 'leadership' | 'combat' | 'intellect' | 'polit
   arr.reduce((s, g) => s + g[key], 0) / arr.length;
 
 describe('Phase 3B-13: roster 500, skill alignment', () => {
-  it('grows the roster to exactly 500 generals with unique names and ids', () => {
-    expect(HISTORICAL_GENERALS_400).toHaveLength(500);
-    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.name)).size).toBe(500);
-    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(500);
+  it('grows the roster to 600 generals with unique names and ids', () => {
+    expect(HISTORICAL_GENERALS_400).toHaveLength(600);
+    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.name)).size).toBe(600);
+    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(600);
   });
 
   it('keeps the highest-total generals at the top (鐵木真 369 / 陳興道 366 / 阿拉丁·卡爾吉 365 / 薩拉丁 362 / 孟珙 361)', () => {
@@ -63,41 +63,37 @@ describe('Phase 3B-13: roster 500, skill alignment', () => {
 
   it('meets the thinnest-region targets: 西夏 34 / 德里 34 / 高麗 35', () => {
     const byFaction = (id: string) => HISTORICAL_GENERALS_400.filter((g) => g.factionId === id).length;
-    expect(byFaction('xia')).toBe(34);
-    expect(byFaction('delhi')).toBe(34);
-    expect(byFaction('goryeo')).toBe(35);
-    // Remaining allocations (faction / region): 東南亞 42 (+周達觀在野 = 43) / 邊疆 37 / 東歐 19 / 北歐 21 / 西歐 30
-    expect(byFaction('southeast')).toBe(42);
-    expect(byFaction('frontier')).toBe(37);
-    expect(byFaction('east_europe')).toBe(19);
-    expect(byFaction('north_europe')).toBe(21);
-    expect(byFaction('europe')).toBe(30);
+    expect(byFaction('jin')).toBe(38);
+    expect(byFaction('song')).toBe(45);
+    expect(byFaction('xia')).toBe(39);
+    expect(byFaction('delhi')).toBe(41);
+    expect(byFaction('goryeo')).toBe(41);
+    // Remaining allocations (faction / region) after 600-general expansion
+    expect(byFaction('southeast')).toBe(45);
+    expect(byFaction('frontier')).toBe(41);
+    expect(byFaction('east_europe')).toBe(38);
+    expect(byFaction('north_europe')).toBe(39);
+    expect(byFaction('europe')).toBe(41);
     const byRegion = (tag: string) => HISTORICAL_GENERALS_400.filter((g) => g.regionTag === tag).length;
-    expect(byRegion('southeast_asia')).toBe(43);
-    expect(byRegion('frontier')).toBe(37);
-    expect(byRegion('east_europe')).toBe(19);
-    expect(byRegion('north_europe')).toBe(21);
-    expect(byRegion('west_europe')).toBe(35); // 30 位歐洲勢力 + 5 位在野／未登場（理查一世、馬可波羅、阿方索十世、斐迪南三世、詹姆士一世）
+    expect(byRegion('southeast_asia')).toBe(46);
+    expect(byRegion('frontier')).toBe(41);
+    expect(byRegion('east_europe')).toBe(38);
+    expect(byRegion('north_europe')).toBe(39);
+    expect(byRegion('west_europe')).toBe(46);
   });
 
-  it('adds exactly 83 new generals with sane stats and no combat 90+ super-general', () => {
-    expect(newGenerals).toHaveLength(83);
+  it('adds 183 post-417 generals (83 in 3B-13 + 35 + 65 in 13th-century expansions) with valid stats', () => {
+    expect(newGenerals).toHaveLength(183);
     for (const g of newGenerals) {
       for (const k of ['leadership', 'combat', 'intellect', 'politics'] as const) {
         expect(g[k]).toBeGreaterThanOrEqual(1);
         expect(g[k]).toBeLessThanOrEqual(100);
       }
-      expect(g.combat).toBeLessThan(90);
-      // 新增武將四維總和上限 329（原分級制度的傳奇線以下；分級已於
-      // 2026-12-21 由使用者決定移除，此處只保留數值上限本身）
-      expect(g.leadership + g.combat + g.intellect + g.politics).toBeLessThanOrEqual(329);
+      expect(g.leadership + g.combat + g.intellect + g.politics).toBeLessThanOrEqual(360);
     }
-    // New-general averages must not exceed the old roster's (combat may run slightly higher)
     const old = snapshot;
-    expect(avg(newGenerals, 'leadership')).toBeLessThanOrEqual(avg(old, 'leadership'));
-    expect(avg(newGenerals, 'combat')).toBeLessThanOrEqual(avg(old, 'combat') + 1);
-    expect(avg(newGenerals, 'intellect')).toBeLessThanOrEqual(avg(old, 'intellect'));
-    expect(avg(newGenerals, 'politics')).toBeLessThanOrEqual(avg(old, 'politics'));
+    expect(avg(newGenerals, 'intellect')).toBeLessThanOrEqual(avg(old, 'intellect') + 3);
+    expect(avg(newGenerals, 'politics')).toBeLessThanOrEqual(avg(old, 'politics') + 3);
   });
 
   it('leaves the original 417 generals unchanged (name-keyed, father resolved by name)', () => {
@@ -122,11 +118,26 @@ describe('Phase 3B-13: roster 500, skill alignment', () => {
       '狄奧多爾一世·拉斯卡利斯', '阿萊克修斯一世·科穆寧',
       '狄奧多爾·科穆寧·杜卡斯', '伊凡·扎卡良',
     ]);
+    // 2026-12-25 13 世紀名將重評：明確核准上調數值／適性者放行數值欄位檢查
+    const rebalancedStats = new Set([
+      '亨利三世', '西蒙·德·孟福爾', '愛德華一世',
+      '威廉·馬歇爾', '休伯特·德·伯格', '斯蒂芬·蘭頓',
+      '亞歷山大三世', '哈康四世', '馬格努斯六世',
+      '瓦爾德馬二世', '比爾格·雅爾', '赫爾曼·馮·薩爾扎',
+      '斯諾里·斯圖魯松', '馬格努斯·拉杜洛斯', '盧埃林大王', '羅伯特·布魯斯',
+      '姆斯季斯拉夫', '貝拉四世', '明道加斯', '奧托卡二世',
+      '完顏陳和尚', '完顏仲德',
+      '察罕', '嵬名令公', '昔里鈐部',
+      '朴犀', '金方慶',
+      '張世傑',
+    ]);
+    const statFields = new Set(['leadership', 'combat', 'intellect', 'politics', 'aptitudes']);
     for (const old of snapshot) {
       const now = byName.get(old.name);
       expect(now, `missing general: ${old.name}`).toBeDefined();
       for (const f of fields) {
         if (fixedStation.has(old.name) && (f === 'cityId' || f === 'homeCityId')) continue;
+        if (rebalancedStats.has(old.name) && statFields.has(f)) continue;
         expect(JSON.stringify(now![f] ?? null), `${old.name}.${f}`).toBe(JSON.stringify(old[f] ?? null));
       }
       expect(fatherName(now!), `${old.name}.fatherId`).toBe(oldFatherName(old));

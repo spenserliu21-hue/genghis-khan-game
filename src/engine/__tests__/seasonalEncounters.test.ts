@@ -647,9 +647,27 @@ describe('SE-06 名醫學者過訪', () => {
 });
 
 describe('SE-07 重稅民變', () => {
+  /** 清除哈拉和林領土內既有設施，避免開局預設農田／村莊干擾單一設施破壞測試。 */
+  function clearKarakorumImprovements(state: GameState): GameState {
+    const tiles = { ...state.tiles };
+    for (const [k, t] of Object.entries(tiles)) {
+      if (t.ownerFactionId === 'mongol' && t.improvement !== 'none') {
+        const d = Math.max(
+          Math.abs(t.col - state.cities['karakorum'].col),
+          Math.abs(t.row - state.cities['karakorum'].row)
+        );
+        if (d <= 4) {
+          tiles[k] = { ...t, improvement: 'none' };
+        }
+      }
+    }
+    return { ...state, tiles };
+  }
+
   /** 民忠 40、重稅的哈拉和林；領土內一處農田（有道路、屬蒙古）。 */
   function revoltSetup(state: GameState): GameState {
-    let s = patchCity(state, 'karakorum', { loyalty: 40, taxRate: 'high' });
+    let s = clearKarakorumImprovements(state);
+    s = patchCity(s, 'karakorum', { loyalty: 40, taxRate: 'high' });
     s = placeNearCity(s, 'karakorum', [[1, 0]], {
       improvement: 'farm',
       ownerFactionId: 'mongol',
@@ -668,7 +686,7 @@ describe('SE-07 重稅民變', () => {
   it('效果：人口 -8%（下限 1000）、領土內設施真實破壞一處且道路保留', () => {
     const s = revoltSetup(mongolState());
     const res = enc('SE-07').apply(s, 'mongol', 'karakorum', null, rngVal(0.5));
-    expect(res.state.cities['karakorum'].population).toBe(Math.round(18500 * 0.92));
+    expect(res.state.cities['karakorum'].population).toBe(Math.round(600000 * 0.92));
     const tile = res.state.tiles[hexKey(167, 36)];
     expect(tile.improvement).toBe('none');
     expect(tile.hasRoad).toBe(true);
@@ -676,11 +694,11 @@ describe('SE-07 重稅民變', () => {
   });
 
   it('領土內無設施時只扣人口', () => {
-    // 開局哈拉和林領土內已有 1 處農田（167,36），先清除才算「無設施」。
-    let s = patchCity(mongolState(), 'karakorum', { loyalty: 40, taxRate: 'high' });
-    s = setTile(s, 167, 36, { improvement: 'none' });
+    // 先清除哈拉和林領土內所有既有設施（含 Lv.4 預設鄰近村莊與農田）才算「無設施」。
+    let s = clearKarakorumImprovements(mongolState());
+    s = patchCity(s, 'karakorum', { loyalty: 40, taxRate: 'high' });
     const res = enc('SE-07').apply(s, 'mongol', 'karakorum', null, rngVal(0.5));
-    expect(res.state.cities['karakorum'].population).toBe(Math.round(18500 * 0.92));
+    expect(res.state.cities['karakorum'].population).toBe(Math.round(600000 * 0.92));
     expect(res.notes.join('')).toContain('無設施可毀');
   });
 });

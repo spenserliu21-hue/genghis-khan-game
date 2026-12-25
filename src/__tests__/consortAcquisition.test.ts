@@ -12,6 +12,7 @@ import {
   captureCity,
   createInitialGameState,
   performDiplomacy,
+  resolveCityCaptureCaptive,
 } from '../engine/gameEngine';
 import { getRulerGeneral, marryPrincessToGeneral } from '../engine/royalFamily';
 import type { GameState, Princess } from '../types/game';
@@ -336,5 +337,58 @@ describe('妃子主要來源管道與血緣／婚姻判定', () => {
     );
     expect(checkOwnGeneralSpouse.allowed).toBe(false);
     expect(checkOwnGeneralSpouse.reason).toMatch(/血緣|婚姻/);
+  });
+
+  it('6. 亡國之君的妃子不論君主是否已被登用為臣子、放逐或處決，皆可納妾且不引發任何事件或宿敵', () => {
+    const setupEliminatedXia = () => {
+      let state = createInitialGameState('mongol', 'style_a');
+      const xiaCities = Object.values(state.cities).filter((c) => c.factionId === 'xia');
+      const lastCity = xiaCities[0];
+      for (const c of xiaCities.slice(1)) {
+        state = {
+          ...state,
+          cities: { ...state.cities, [c.id]: { ...c, factionId: 'song' } },
+        };
+      }
+      const xiaRuler = getRulerGeneral(state, 'xia')!;
+      const cap = captureCity(state, lastCity.id, 'mongol', { seed: 2026 });
+      expect(cap.ok).toBe(true);
+      expect(cap.factionEliminated).toBe(true);
+      return { state: cap.state, xiaRulerId: xiaRuler.id };
+    };
+
+    for (const disposal of ['recruit', 'exile', 'execute'] as const) {
+      const { state: elimState, xiaRulerId } = setupEliminatedXia();
+      const disposed = resolveCityCaptureCaptive(elimState, xiaRulerId, disposal);
+      expect(disposed.ok).toBe(true);
+
+      const rulerAfterDisposal = disposed.state.generals[xiaRulerId];
+      const loyaltyBefore = rulerAfterDisposal.loyalty;
+      const nemesesBefore = (rulerAfterDisposal.nemeses ?? []).filter(
+        (n) => n.kind === 'consort_theft'
+      ).length;
+      const offer = (disposed.state.pendingConsortOffers ?? []).find(
+        (o) => o.kind === 'faction_eliminated'
+      )!;
+      expect(offer).toBeDefined();
+      expect(offer.blockedReason).toBeUndefined();
+
+      const haremBefore = disposed.state.factions.mongol.harem?.length ?? 0;
+      const claimed = resolveConsortOffer(disposed.state, offer.id, true);
+      expect(claimed.ok).toBe(true);
+      expect(claimed.state.factions.mongol.harem?.length).toBe(haremBefore + 1);
+      expect(
+        claimed.state.factions.mongol.harem?.some((c) => c.id === offer.consort.id)
+      ).toBe(true);
+
+      // 不論亡國之君是否被登用為臣子，皆不扣忠誠、不產生奪妻宿敵、不觸發任何事件
+      const rulerAfterClaim = claimed.state.generals[xiaRulerId];
+      expect(rulerAfterClaim.loyalty).toBe(loyaltyBefore);
+      expect(
+        (rulerAfterClaim.nemeses ?? []).filter((n) => n.kind === 'consort_theft')
+      ).toHaveLength(nemesesBefore);
+      expect(claimed.state.pendingEvent ?? null).toBeNull();
+      expect(claimed.state.pendingEncounter ?? null).toBeNull();
+    }
   });
 });

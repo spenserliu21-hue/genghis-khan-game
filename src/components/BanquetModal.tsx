@@ -35,10 +35,17 @@ import type { GameState } from '../types/game';
 import { playBanquetBandPhrase, playSfx } from '../utils/sound';
 import { resolveConsortDisplay, resolveConsortPortraitUrl } from '../utils/consortPhotoStore';
 
+const SECRET_BEDCHAMBER_SLIDES = [
+  '/assets/consorts/JPG/224751_0.jpg',
+  '/assets/consorts/JPG/224752_0.jpg',
+] as const;
+const SECRET_SLIDE_DURATION_MS = 10000;
+
 interface BanquetModalProps {
   state: GameState;
   cityId: string;
   soundEnabled: boolean;
+  secretSceneUnlocked?: boolean;
   onStartBanquet: (nextState: GameState) => void;
   onFinishBanquet: (session: BanquetSession) => void;
   onClose: () => void;
@@ -49,6 +56,7 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
   state,
   cityId,
   soundEnabled,
+  secretSceneUnlocked = false,
   onStartBanquet,
   onFinishBanquet,
   onClose,
@@ -76,6 +84,9 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
   const [bandPulse, setBandPulse] = useState(0);
   const [bedchamberChoiceId, setBedchamberChoiceId] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [secretSlideIndex, setSecretSlideIndex] = useState<number | null>(null);
+  const [secretRemainingSec, setSecretRemainingSec] = useState<number>(10);
+  const [pendingFinishedSession, setPendingFinishedSession] = useState<BanquetSession | null>(null);
 
   const totalSeats = selectedGeneralIds.length + selectedConsortIds.length;
   const totalCost = calculateBanquetCost(
@@ -96,6 +107,30 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
       setBedchamberChoiceId((cur) => cur ?? session.bedchamberCandidateIds[0]);
     }
   }, [session?.phase, session?.bedchamberCandidateIds]);
+
+  // 暗鍵解鎖之良宵特別放映：每張 10 秒，播完進入結算畫面
+  useEffect(() => {
+    if (secretSlideIndex === null) return;
+    setSecretRemainingSec(Math.round(SECRET_SLIDE_DURATION_MS / 1000));
+    const tick = window.setInterval(() => {
+      setSecretRemainingSec((s) => Math.max(1, s - 1));
+    }, 1000);
+    const timer = window.setTimeout(() => {
+      if (secretSlideIndex + 1 < SECRET_BEDCHAMBER_SLIDES.length) {
+        setSecretSlideIndex(secretSlideIndex + 1);
+      } else {
+        setSecretSlideIndex(null);
+        if (pendingFinishedSession) {
+          setSession(pendingFinishedSession);
+          setPendingFinishedSession(null);
+        }
+      }
+    }, SECRET_SLIDE_DURATION_MS);
+    return () => {
+      window.clearInterval(tick);
+      window.clearTimeout(timer);
+    };
+  }, [secretSlideIndex, pendingFinishedSession]);
 
   const toggleGeneral = (id: string) => {
     setInviteError(null);
@@ -187,8 +222,14 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
     if (!session || !bedchamberChoiceId) return;
     const res = resolveBedchamberNight(session, bedchamberChoiceId);
     if (!res.ok) return;
-    setSession(res.session);
     playSfx(res.conceived ? 'milestone' : 'turn', soundEnabled);
+    if (secretSceneUnlocked) {
+      setPendingFinishedSession(res.session);
+      setSecretSlideIndex(0);
+      setSecretRemainingSec(10);
+      return;
+    }
+    setSession(res.session);
   };
 
   const handlePlayBand = () => {
@@ -455,6 +496,60 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                 開宴入席（{totalSeats} 人・金 {totalCost.toLocaleString()}）
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* -------------------- 階段 3b：暗鍵解鎖特別放映 -------------------- */
+  if (secretSlideIndex !== null) {
+    const finishSecretSlides = () => {
+      setSecretSlideIndex(null);
+      if (pendingFinishedSession) {
+        setSession(pendingFinishedSession);
+        setPendingFinishedSession(null);
+      }
+    };
+    return (
+      <div className="modal-backdrop">
+        <div
+          className="modal-box"
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            background: 'linear-gradient(160deg, #110d20 0%, #241634 55%, #120c1c 100%)',
+            border: '1px solid #d6a4f0',
+            maxWidth: '92vw',
+            width: 'auto',
+          }}
+        >
+          <div className="modal-header" style={{ borderBottomColor: 'rgba(214,164,240,0.3)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Moon size={18} color="#f5d487" />
+              <span>
+                夜晚寢宮・良宵佳期（{secretSlideIndex + 1} / {SECRET_BEDCHAMBER_SLIDES.length}）
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: 12, color: '#e6d4f5' }}>{secretRemainingSec} 秒後繼續</span>
+              <button type="button" className="btn btn-sm" onClick={finishSecretSlides}>
+                略過
+              </button>
+            </div>
+          </div>
+          <div className="modal-body" style={{ padding: 12 }}>
+            <img
+              src={SECRET_BEDCHAMBER_SLIDES[secretSlideIndex]}
+              alt={`良宵剪影 ${secretSlideIndex + 1}`}
+              style={{
+                maxWidth: '88vw',
+                maxHeight: '76vh',
+                objectFit: 'contain',
+                borderRadius: 10,
+                display: 'block',
+                margin: '0 auto',
+              }}
+            />
           </div>
         </div>
       </div>

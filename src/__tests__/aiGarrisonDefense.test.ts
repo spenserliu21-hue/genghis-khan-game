@@ -6,6 +6,7 @@ import {
   findIdleGeneralsAtCity,
   findSiegeDefender,
   getMoveEncounter,
+  musterCityDefendersOnAttack,
   recruitUnit,
 } from '../engine/gameEngine';
 import { getNeighbors, hexDistance } from '../utils/hex';
@@ -168,4 +169,106 @@ describe('AI 守城徵兵（不生臨時民兵，完全沒將領才空城）', (
     const rec = recruitUnit(state, 'karakorum', 'scout', idle[0].id);
     expect(rec.ok).toBe(true);
   });
+
+  it('攻城當下即使國庫現金為 0，只要城內有真實將領與倉庫兵力仍會即時組軍迎戰；無將則維持空城', () => {
+    const base = createInitialGameState('mongol', 'style_a', { lifespanMode: 'immortal' });
+    const zeroGold: GameState = {
+      ...base,
+      factions: {
+        ...base.factions,
+        jin: { ...base.factions.jin, gold: 0, food: 0 },
+      },
+    };
+    const mustered = musterCityDefendersOnAttack(zeroGold, 'bianjing');
+    expect(mustered.unitId).not.toBeNull();
+    expect(mustered.state.units[mustered.unitId!]?.factionId).toBe('jin');
+
+    // 移除城內全部將領後必須維持空城
+    const noGens: GameState = {
+      ...zeroGold,
+      generals: Object.fromEntries(
+        Object.entries(zeroGold.generals).map(([id, g]) =>
+          g.cityId === 'bianjing' && g.factionId === 'jin'
+            ? [id, { ...g, cityId: 'zhongdu' }]
+            : [id, g]
+        )
+      ),
+    };
+    const emptyRes = musterCityDefendersOnAttack(noGens, 'bianjing');
+    expect(emptyRes.unitId).toBeNull();
+  });
+
+  it('非中華文化城（巴格達、德里與缺馬的哈拉和林）皆能正確動員實兵，不因兵種解鎖硬編碼而變空城', () => {
+    const base = createInitialGameState('mongol', 'style_a', { lifespanMode: 'immortal' });
+    const baghdadRes = musterCityDefendersOnAttack(base, 'baghdad');
+    expect(baghdadRes.unitId).not.toBeNull();
+    expect(baghdadRes.state.units[baghdadRes.unitId!]?.factionId).toBe('khwarazm');
+
+    const delhiRes = musterCityDefendersOnAttack(base, 'delhi');
+    expect(delhiRes.unitId).not.toBeNull();
+    expect(delhiRes.state.units[delhiRes.unitId!]?.factionId).toBe('delhi');
+
+    // 蒙古城倉庫缺馬時，應自動退回 scout 零門檻動員，不會變空城
+    const noHorseMongol: GameState = {
+      ...base,
+      cities: {
+        ...base.cities,
+        karakorum: {
+          ...base.cities.karakorum,
+          warehouse: {
+            ...(base.cities.karakorum.warehouse ?? {
+              soldiers: 5000,
+              horses: 0,
+              elephants: 0,
+              bows: 0,
+              siegeEngines: 0,
+              warships: 0,
+              specialties: {},
+            }),
+            soldiers: 5000,
+            horses: 0,
+            bows: 0,
+          },
+        },
+      },
+    };
+    const karaRes = musterCityDefendersOnAttack(noHorseMongol, 'karakorum');
+    expect(karaRes.unitId).not.toBeNull();
+    expect(karaRes.state.units[karaRes.unitId!]?.factionId).toBe('mongol');
+  });
+
+  it('我方武裝部隊靠近距 AI 都市 ≤ 6 格且城內有 ≥ 2 名閒置將領時，AI 會留守城本陣並派出迎擊軍團出城逼近', () => {
+    let state = createInitialGameState('mongol', 'style_a', { lifespanMode: 'immortal' });
+    const targetCity = state.cities.zhongdu;
+    state = {
+      ...state,
+      factions: {
+        ...state.factions,
+        jin: { ...state.factions.jin, gold: 2000, food: 2000 },
+      },
+    };
+    expect(findIdleGeneralsAtCity(state, 'zhongdu').length).toBeGreaterThanOrEqual(2);
+
+    const spawned = spawnPlayerUnitNear(state, 'zhongdu', 'scout', -5, 0);
+    const playerPos = spawned.state.units[spawned.unitId];
+    const startDist = hexDistance(playerPos, targetCity);
+
+    const after = endTurn(spawned.state);
+    const jinCombatNearby = Object.values(after.units).filter(
+      (u) =>
+        u.factionId === 'jin' &&
+        u.type !== 'worker' &&
+        u.type !== 'warship' &&
+        hexDistance(u, targetCity) <= AI_GARRISON_THREAT_RADIUS
+    );
+    expect(jinCombatNearby.length).toBeGreaterThanOrEqual(2);
+    // 至少 1 支留守城格或鄰格（守城本陣）
+    expect(jinCombatNearby.some((u) => hexDistance(u, targetCity) <= 1)).toBe(true);
+    // 至少 1 支迎擊軍團已出城並朝我方部隊拉近距離
+    expect(
+      jinCombatNearby.some(
+        (u) => u.name.includes('迎擊軍團') && hexDistance(u, playerPos) < startDist
+      )
+    ).toBe(true);
+  }, 20000);
 });

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { CULTURES, UNIT_COSTS } from '../data/cultures';
 import { CARAVAN_COST } from '../data/trade';
-import { getCityWorkingRadius } from '../engine/gameEngine';
+import { getCityUpgradeRequirement, getCityWorkingRadius } from '../engine/gameEngine';
 import {
   ensureCityWarehouse,
   isPortOrRiverCity,
@@ -241,7 +241,15 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
             </span>
           </button>
           <button type="button" className="san11-submenu-item" onClick={() => { onUpgradeCity(cityId); closeMenus(); }}>
-            <span>擴建都市規模</span><span className="san11-submenu-meta">Lv.{city.scale}→{Math.min(5, city.scale + 1)}</span>
+            <span>擴建都市規模</span>
+            <span className="san11-submenu-meta">
+              {(() => {
+                const upgradeReq = getCityUpgradeRequirement(city);
+                if (city.scale >= 5) return '已達 Lv.5';
+                if (upgradeReq.canUpgrade) return `Lv.${city.scale}→${city.scale + 1}`;
+                return `Lv.${city.scale}→${city.scale + 1} · 需${Math.round(upgradeReq.requiredPop / 10000)}萬人`;
+              })()}
+            </span>
           </button>
           <button type="button" className="san11-submenu-item" onClick={() => { onReliefCity(cityId); closeMenus(); }}>
             <span>賑濟安民</span><span className="san11-submenu-meta">提升民忠</span>

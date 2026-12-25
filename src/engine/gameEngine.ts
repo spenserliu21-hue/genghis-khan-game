@@ -27,6 +27,7 @@ import type {
   CaravanTradeEstimate,
   City,
   CityIncomePreview,
+  CityWarehouse,
   CultureId,
   CultureLevels,
   CustomGeneralDraft,
@@ -97,9 +98,15 @@ import {
   advanceMilitaryProductionTurn,
   advanceSupplyConvoys,
   createInitialCityWarehouse,
+  ensureCityWarehouse,
+  executeMilitaryOrder,
   interceptSupplyConvoy,
 } from './militaryLogistics';
 import {
+  calcDivisionEquipmentCost,
+  formArmyCorps,
+  getDivisionMaxSoldiers,
+  meetsUnitUnlock,
   processArmyCorpsTurnMaintenance,
   returnArmyCorpsToCity,
 } from './armyCorps';
@@ -298,7 +305,7 @@ export function createInitialGameState(
         factionId: cfId,
         culture: customFaction.culture,
         scale: 3,
-        population: 22000,
+        population: 520000,
         gold: 500,
         food: 700,
         loyalty: 92,
@@ -710,7 +717,7 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   const autumnMult = state.season === 'autumn' ? 1.4 : state.season === 'winter' ? 0.8 : 1;
 
   const baseGold = Math.round(
-    (45 + city.commerce * 1.15 + city.population / 520 + city.scale * 18) * taxMult
+    (45 + city.commerce * 1.15 + city.population / 5200 + city.scale * 18) * taxMult
   );
   const commerceBonus =
     nearbyMarkets * 48 +
@@ -783,7 +790,7 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   const loyaltyFactor = city.loyalty >= 75 ? 1.15 : city.loyalty < 50 ? 0.6 : 1;
   const taxPopMult = city.taxRate === 'low' ? 1.35 : city.taxRate === 'high' ? 0.65 : 1;
   const seasonalPopGrowth =
-    (120 + city.scale * 60 + nearbyVillages * 110 + nearbyFarms * 45 + nearbyCanals * 90) *
+    (1200 + city.scale * 600 + nearbyVillages * 1100 + nearbyFarms * 450 + nearbyCanals * 900) *
     loyaltyFactor *
     taxPopMult;
   const popGrowth = Math.max(10, Math.round(seasonalPopGrowth / 6));
@@ -1273,9 +1280,22 @@ export function captureCity(
         : `「${city.name}」陷落，改屬「${newFaction.name}」。`;
     newLogs.unshift(createLog(state.year, state.season, logText, 'info'));
   } else {
-    // 分支 B：最後一座都市陷落 → 勢力消滅
+    // 分支 B：最後一座都市陷落 → 勢力消滅，繳獲半數殘餘國庫並標記滅亡
     if (oldFaction) {
-      newFactions[oldFactionId] = { ...oldFaction, advisorGeneralId: null };
+      const lootGold = Math.round(oldFaction.gold * 0.5);
+      const lootFood = Math.round(oldFaction.food * 0.5);
+      newFactions[oldFactionId] = {
+        ...oldFaction,
+        gold: 0,
+        food: 0,
+        rulerName: '（已滅亡）',
+        advisorGeneralId: null,
+      };
+      newFactions[newFactionId] = {
+        ...newFaction,
+        gold: newFaction.gold + lootGold,
+        food: newFaction.food + lootFood,
+      };
     }
     newUnits = Object.fromEntries(
       Object.entries(state.units).filter(([, u]) => u.factionId !== oldFactionId)
@@ -1383,12 +1403,28 @@ export function captureCity(
     ...state.cities,
     [cityId]: { ...city, factionId: newFactionId, governorGeneralId: null, delegated: false },
   };
-  // 城格地塊的領土歸屬一併改屬，否則地塊仍算原勢力領土。
+  // 城格與腹地領土改屬；若原勢力已滅亡則徹底清除全圖所有殘餘舊勢力色塊
+  const cityRadius = getCityWorkingRadius(city.scale);
+  const newTiles = { ...state.tiles };
+  for (const [key, tile] of Object.entries(state.tiles)) {
+    if (tile.ownerFactionId !== oldFactionId) continue;
+    const dist = hexDistance(tile, city);
+    if (factionEliminated) {
+      newTiles[key] = {
+        ...tile,
+        ownerFactionId: dist <= cityRadius + 1 ? newFactionId : null,
+      };
+    } else if (dist <= cityRadius) {
+      const closerSurviving = remainingCities.some((rc) => hexDistance(tile, rc) < dist);
+      if (!closerSurviving) {
+        newTiles[key] = { ...tile, ownerFactionId: newFactionId };
+      }
+    }
+  }
   const cityTileKey = hexKey(city.col, city.row);
-  const cityTile = state.tiles[cityTileKey];
-  const newTiles = cityTile
-    ? { ...state.tiles, [cityTileKey]: { ...cityTile, ownerFactionId: newFactionId } }
-    : { ...state.tiles };
+  if (newTiles[cityTileKey]) {
+    newTiles[cityTileKey] = { ...newTiles[cityTileKey], ownerFactionId: newFactionId };
+  }
 
   const shouldNotify =
     newFactionId === state.playerFactionId ||
@@ -1559,6 +1595,27 @@ export function resolveCityCaptureCaptive(
     ok: true,
     state: nextState,
   };
+}
+
+/** 一次處置佇列首筆城池攻陷／勢力消滅視窗中所有尚未決斷的俘虜。 */
+export function resolveAllCityCaptureCaptives(
+  state: GameState,
+  action: CaptiveDisposalAction
+): ActionResult {
+  const head = state.pendingCityCaptures?.[0];
+  if (!head) return { state, ok: false, error: '目前無待處置的俘虜。' };
+  const unresolvedIds = head.captives
+    .filter((c) => !c.resolved)
+    .map((c) => c.generalId);
+  if (unresolvedIds.length === 0) {
+    return { state, ok: false, error: '目前無待處置的俘虜。' };
+  }
+  let working = state;
+  for (const gid of unresolvedIds) {
+    const res = resolveCityCaptureCaptive(working, gid, action);
+    if (res.ok) working = res.state;
+  }
+  return { ok: true, state: working };
 }
 
 /** 關閉佇列首筆城池攻陷／勢力消滅視窗（仍有未處置俘虜時拒絕關閉）。 */
@@ -1901,7 +1958,7 @@ export function buildImprovement(
       factionId: unit.factionId,
       culture: placeCulture,
       scale: 1,
-      population: 6500,
+      population: 120000,
       gold: 150,
       food: 200,
       loyalty: 85,
@@ -3017,6 +3074,18 @@ export function setCityTaxRate(state: GameState, cityId: string, taxRate: TaxRat
   };
 }
 
+export const CITY_SCALE_POP_MIN = [0, 0, 250000, 500000, 750000, 1000000] as const;
+
+export const CITY_MAX_POP_BY_SCALE = [0, 350000, 620000, 900000, 1250000, 2000000] as const;
+
+export function getExpectedCityScaleForPopulation(population: number): number {
+  if (population >= CITY_SCALE_POP_MIN[5]) return 5;
+  if (population >= CITY_SCALE_POP_MIN[4]) return 4;
+  if (population >= CITY_SCALE_POP_MIN[3]) return 3;
+  if (population >= CITY_SCALE_POP_MIN[2]) return 2;
+  return 1;
+}
+
 export function getCityUpgradeRequirement(city: City): {
   canUpgrade: boolean;
   goldCost: number;
@@ -3027,7 +3096,7 @@ export function getCityUpgradeRequirement(city: City): {
     return { canUpgrade: false, goldCost: 0, requiredPop: 0, reason: '已達最高都市規模 Lv.5' };
   }
   const goldCost = city.scale * 260;
-  const requiredPop = city.scale * 11000;
+  const requiredPop = CITY_SCALE_POP_MIN[city.scale + 1] ?? 1000000;
   if (city.population < requiredPop) {
     return {
       canUpgrade: false,
@@ -3639,14 +3708,48 @@ export function setCityDelegated(
 /** AI 守城警戒半徑（格）：非己方（可攻打：交戰／中立）武裝部隊進入此範圍時，無守軍的 AI 城會立即嘗試徵兵守城。 */
 export const AI_GARRISON_THREAT_RADIUS = 10;
 
+function findNearestApproachingThreat(state: GameState, city: City): Unit | null {
+  let best: Unit | null = null;
+  let bestDist = Infinity;
+  for (const u of Object.values(state.units)) {
+    if (!isCombatUnitLocal(u) || u.factionId === city.factionId) continue;
+    if (getAttackBlockReason(state, u.factionId, city.factionId) !== null) continue;
+    const d = hexDistance(u, city);
+    if (d <= AI_GARRISON_THREAT_RADIUS && d < bestDist) {
+      best = u;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
 function hasApproachingThreat(state: GameState, city: City): boolean {
-  return Object.values(state.units).some(
-    (u) =>
-      isCombatUnitLocal(u) &&
-      u.factionId !== city.factionId &&
-      getAttackBlockReason(state, u.factionId, city.factionId) === null &&
-      hexDistance(u, city) <= AI_GARRISON_THREAT_RADIUS
+  return findNearestApproachingThreat(state, city) !== null;
+}
+
+/** 挑選此城「已文化解鎖且倉庫軍備足以支付」的最強陸戰兵種；無則安全退回 scout。 */
+function pickBestUnlockedWarehouseUnitType(
+  city: City,
+  wh: CityWarehouse,
+  soldiers: number
+): UnitType {
+  const candidates = CULTURAL_UNIT_ORDER.filter((t) => {
+    if (t === 'warship' || t === 'siege_trebuchet') return false;
+    if (!meetsUnitUnlock(city, t)) return false;
+    const eq = calcDivisionEquipmentCost(t, soldiers);
+    return (
+      wh.horses >= eq.horses &&
+      wh.elephants >= eq.elephants &&
+      wh.bows >= eq.bows &&
+      wh.siegeEngines >= eq.siegeEngines
+    );
+  });
+  if (candidates.length === 0) return 'scout';
+  candidates.sort(
+    (a, b) =>
+      UNIT_COSTS[b].defense + UNIT_COSTS[b].strength - (UNIT_COSTS[a].defense + UNIT_COSTS[a].strength)
   );
+  return candidates[0];
 }
 
 function pickBestGarrisonUnitType(
@@ -3669,9 +3772,173 @@ function pickBestGarrisonUnitType(
   return allowed[0];
 }
 
+interface MusterGarrisonOptions {
+  allowExtraUnit?: boolean;
+  idleOnly?: boolean;
+  nameSuffix?: string;
+  spawnToward?: { col: number; row: number };
+}
+
+/**
+ * 內部共用：指派城內真實閒置將領（未限定 idleOnly 且無閒置時亦允許非帶隊太守）
+ * 優先以城市倉庫兵力編組守軍／迎擊軍團；倉庫兵力不足時才退回舊版徵兵招募。
+ * 絕不憑空生成無名民兵。
+ */
+function musterRealGarrison(
+  state: GameState,
+  cityId: string,
+  opts?: MusterGarrisonOptions
+): { state: GameState; unitId: string | null } {
+  const city = state.cities[cityId];
+  if (!city) return { state, unitId: null };
+  if (!opts?.allowExtraUnit && findSiegeDefender(state, city) !== null) {
+    return { state, unitId: null };
+  }
+
+  const idleGens = findIdleGeneralsAtCity(state, cityId).sort((a, b) => {
+    const sa = getEffectiveGeneralStats(state, a);
+    const sb = getEffectiveGeneralStats(state, b);
+    return Math.max(sb.leadership, sb.combat) - Math.max(sa.leadership, sa.combat);
+  });
+
+  // 閒置將領優先；未限定 idleOnly 且完全無閒置將領時，允許在城且未帶隊／督造的太守親自督戰
+  let candidates = idleGens;
+  let tempState = state;
+  if (!opts?.idleOnly && candidates.length === 0 && city.governorGeneralId) {
+    const gov = state.generals[city.governorGeneralId];
+    if (
+      gov &&
+      gov.status === 'active' &&
+      gov.factionId === city.factionId &&
+      gov.cityId === cityId &&
+      !Object.values(state.units).some(
+        (u) =>
+          u.generalId === gov.id ||
+          u.armyCorps?.commanderId === gov.id ||
+          u.armyCorps?.strategistId === gov.id ||
+          u.armyCorps?.divisions.some((d) => d.generalId === gov.id)
+      )
+    ) {
+      tempState = {
+        ...state,
+        cities: {
+          ...state.cities,
+          [cityId]: { ...city, governorGeneralId: null },
+        },
+      };
+      candidates = [gov];
+    }
+  }
+  if (candidates.length === 0) return { state, unitId: null };
+
+  const leader = candidates[0];
+  const wh = ensureCityWarehouse(city);
+  // 1. 優先動用城市倉庫常備兵編組軍團（不因現金一時短缺變空城，亦不硬寫單一文化兵種）
+  if (wh.soldiers >= 1000) {
+    const maxLead = getDivisionMaxSoldiers(tempState, leader.id, true);
+    const cmdSoldiers = Math.min(maxLead, wh.soldiers, 5000);
+    if (cmdSoldiers >= 1000) {
+      const unitType = pickBestUnlockedWarehouseUnitType(city, wh, cmdSoldiers);
+      const divisions: Array<{
+        slot: 'vanguard';
+        generalId: string;
+        unitType: UnitType;
+        soldiers: number;
+      }> = [];
+      if (opts?.allowExtraUnit && candidates.length >= 2) {
+        const subGen = candidates[1];
+        const cmdEq = calcDivisionEquipmentCost(unitType, cmdSoldiers);
+        const remSoldiers = wh.soldiers - cmdSoldiers;
+        if (remSoldiers >= 1000) {
+          const remWh: CityWarehouse = {
+            ...wh,
+            soldiers: remSoldiers,
+            horses: Math.max(0, wh.horses - cmdEq.horses),
+            elephants: Math.max(0, wh.elephants - cmdEq.elephants),
+            bows: Math.max(0, wh.bows - cmdEq.bows),
+            siegeEngines: Math.max(0, wh.siegeEngines - cmdEq.siegeEngines),
+          };
+          const subSoldiers = Math.min(
+            getDivisionMaxSoldiers(tempState, subGen.id, false),
+            remSoldiers,
+            4000
+          );
+          if (subSoldiers >= 1000) {
+            const subType = pickBestUnlockedWarehouseUnitType(city, remWh, subSoldiers);
+            divisions.push({
+              slot: 'vanguard',
+              generalId: subGen.id,
+              unitType: subType,
+              soldiers: subSoldiers,
+            });
+          }
+        }
+      }
+      const formed = formArmyCorps(tempState, {
+        cityId,
+        name: `${city.name}${opts?.nameSuffix ?? '守城軍'}`,
+        commander: {
+          generalId: leader.id,
+          unitType,
+          soldiers: cmdSoldiers,
+        },
+        divisions,
+        freeGarrisonCost: true,
+      });
+      if (formed.ok && formed.unitId) {
+        let nextState = formed.state;
+        const unitId = formed.unitId;
+        if (opts?.spawnToward) {
+          const spawned = nextState.units[unitId];
+          const cityOccupied = Object.values(nextState.units).some(
+            (u) =>
+              u.id !== unitId &&
+              u.col === city.col &&
+              u.row === city.row &&
+              isCombatUnitLocal(u)
+          );
+          if (spawned && cityOccupied) {
+            const openAdj = getNeighbors(city.col, city.row, nextState.mapCols, nextState.mapRows)
+              .filter((n) => {
+                const t = nextState.tiles[hexKey(n.col, n.row)];
+                if (!t || !TERRAINS[t.terrain].passable || t.terrain === 'ocean') return false;
+                return !Object.values(nextState.units).some(
+                  (u) => u.id !== unitId && u.col === n.col && u.row === n.row
+                );
+              })
+              .sort(
+                (a, b) =>
+                  hexDistance(a, opts.spawnToward!) - hexDistance(b, opts.spawnToward!)
+              )[0];
+            if (openAdj) {
+              nextState = {
+                ...nextState,
+                units: {
+                  ...nextState.units,
+                  [unitId]: { ...spawned, col: openAdj.col, row: openAdj.row },
+                },
+              };
+            }
+          }
+        }
+        return { state: nextState, unitId };
+      }
+    }
+  }
+
+  // 2. 倉庫兵力不足時退回舊版徵兵招募（統一傳 tempState 讓親自出戰的太守通過 validateExecutor）
+  const unitType = pickBestGarrisonUnitType(tempState, cityId, leader.id);
+  if (!unitType) return { state, unitId: null };
+  const beforeIds = new Set(Object.keys(tempState.units));
+  const rec = recruitUnit(tempState, cityId, unitType, leader.id);
+  if (!rec.ok) return { state, unitId: null };
+  const newUnitId = Object.keys(rec.state.units).find((id) => !beforeIds.has(id)) ?? null;
+  return { state: rec.state, unitId: newUnitId };
+}
+
 /**
  * 當非己方武裝部隊靠近無守軍都市時，AI 嘗試指派城內閒置武將徵兵守城。
- * 不臨時組織城防民兵：若城內完全無閒置武將或資源／人口不足，則不徵兵（維持空城）。
+ * 不臨時組織城防民兵：若城內完全無閒置武將或資源／兵力不足，則不徵兵（維持空城）。
  */
 export function tryRecruitThreatenedGarrison(
   state: GameState,
@@ -3681,24 +3948,22 @@ export function tryRecruitThreatenedGarrison(
   if (!city) return { state, unitId: null };
   if (findSiegeDefender(state, city) !== null) return { state, unitId: null };
   if (!hasApproachingThreat(state, city)) return { state, unitId: null };
+  return musterRealGarrison(state, cityId);
+}
 
-  const idleGens = findIdleGeneralsAtCity(state, cityId).sort((a, b) => {
-    const sa = getEffectiveGeneralStats(state, a);
-    const sb = getEffectiveGeneralStats(state, b);
-    return Math.max(sb.leadership, sb.combat) - Math.max(sa.leadership, sa.combat);
-  });
-  if (idleGens.length === 0) return { state, unitId: null };
-
-  const leader = idleGens[0];
-  const unitType = pickBestGarrisonUnitType(state, cityId, leader.id);
-  if (!unitType) return { state, unitId: null };
-
-  const beforeIds = new Set(Object.keys(state.units));
-  const rec = recruitUnit(state, cityId, unitType, leader.id);
-  if (!rec.ok) return { state, unitId: null };
-
-  const newUnitId = Object.keys(rec.state.units).find((id) => !beforeIds.has(id)) ?? null;
-  return { state: rec.state, unitId: newUnitId };
+/**
+ * 玩家或敵軍正式進攻看似無守軍的敵城時，即時檢查城內是否仍有真實武將與可用倉庫兵力／資源迎戰。
+ * 若城內完全無可用將領或兵力不足，維持空城直接佔領（絕不憑空生民兵）。
+ */
+export function musterCityDefendersOnAttack(
+  state: GameState,
+  cityId: string
+): { state: GameState; unitId: string | null } {
+  const city = state.cities[cityId];
+  if (!city) return { state, unitId: null };
+  const existing = findSiegeDefender(state, city);
+  if (existing) return { state, unitId: existing.id };
+  return musterRealGarrison(state, cityId);
 }
 
 /**
@@ -3899,14 +4164,62 @@ function runAiTurn(state: GameState): GameState {
 
     const myCities = Object.values(working.cities).filter((c) => c.factionId === faction.id);
 
-    // 0. AI 守城徵兵：非己方武裝部隊靠近無守軍都市時，優先用城內閒置將領徵兵守城
-    //    （不憑空生民兵；若城內無閒置武將則維持空城）。
+    // 0a. AI 自動徵兵補倉：倉庫常備兵偏低時指派閒置武將補充兵力（受威脅時門檻提高至 5000）
+    for (const c of myCities) {
+      const curCity = working.cities[c.id];
+      if (!curCity || curCity.militaryDoneThisTurn?.conscript) continue;
+      const wh = ensureCityWarehouse(curCity);
+      const threatened = hasApproachingThreat(working, curCity);
+      if (wh.soldiers < (threatened ? 5000 : 3000)) {
+        const idle = findIdleGeneralsAtCity(working, c.id)[0];
+        if (idle) {
+          const con = executeMilitaryOrder(working, c.id, 'conscript', idle.id);
+          if (con.ok) working = con.state;
+        }
+      }
+    }
+
+    // 0b. AI 守城徵兵＋出城迎擊軍團：
+    //    - 無守軍且有威脅靠近時，優先編組守城本陣並留駐城門（不憑空生民兵）。
+    //    - 已有守軍且（已宣戰於 10 格內，或敵軍逼近至 ≤ 6 格）、附近己方非艦戰鬥部隊 < 2、
+    //      且城內仍有閒置武將時，鎖定守城本陣並額外派出「迎擊軍團」出城迎擊。
     const garrisonHoldUnitIds = new Set<string>();
     for (const c of myCities) {
       const gar = tryRecruitThreatenedGarrison(working, c.id);
       if (gar.unitId) {
         working = gar.state;
         garrisonHoldUnitIds.add(gar.unitId);
+      }
+
+      const cityAfter = working.cities[c.id];
+      if (!cityAfter) continue;
+      const threat = findNearestApproachingThreat(working, cityAfter);
+      if (!threat) continue;
+      const isAtWar = getRelation(working, faction.id, threat.factionId).status === 'war';
+      const threatDist = hexDistance(threat, cityAfter);
+      if (!isAtWar && threatDist > 6) continue;
+
+      const existingDef = findSiegeDefender(working, cityAfter);
+      if (!existingDef) continue;
+
+      const nearbyMyCombatCount = Object.values(working.units).filter(
+        (u) =>
+          u.factionId === faction.id &&
+          isCombatUnitLocal(u) &&
+          u.type !== 'warship' &&
+          hexDistance(u, cityAfter) <= AI_GARRISON_THREAT_RADIUS
+      ).length;
+      if (nearbyMyCombatCount < 2 && findIdleGeneralsAtCity(working, c.id).length > 0) {
+        garrisonHoldUnitIds.add(existingDef.id);
+        const sortie = musterRealGarrison(working, c.id, {
+          allowExtraUnit: true,
+          idleOnly: true,
+          nameSuffix: '迎擊軍團',
+          spawnToward: { col: threat.col, row: threat.row },
+        });
+        if (sortie.unitId) {
+          working = sortie.state;
+        }
       }
     }
 
@@ -4041,100 +4354,97 @@ function runAiTurn(state: GameState): GameState {
     //    戰船不走陸路行軍）在 AP 耗盡前朝最近敵方目標（敵軍或敵城）行軍；
     //    鄰接敵軍時記一場待處理遭遇戰（pendingBattle），鄰接敵城時攻城
     //    （有守軍記遭遇戰、空城直接佔領並移入城格）。每季最多一場待處理
-    //    遭遇戰：已記下時其餘部隊該季原地待命，下季再觸發。待處理戰鬥由
-    //    App 消費：玩家參戰彈戰術戰場 UI，AI 對 AI 自動結算。
-    if (!working.pendingBattle) {
-      const aiCombatUnits = Object.values(working.units).filter(
-        (u) => u.factionId === faction.id && isCombatUnitLocal(u) && u.type !== 'warship'
-      );
-      for (const unit of aiCombatUnits) {
-        if (working.pendingBattle) break;
-        if (garrisonHoldUnitIds.has(unit.id)) continue;
-        let guard = 0;
-        while (guard++ < 24) {
-          if (working.pendingBattle) break;
-          const cur = working.units[unit.id];
-          if (!cur || cur.ap <= 0) break;
-          const target = findNearestEnemyTarget(working, cur);
-          if (!target) break;
-          // 單獨駐守城格的部隊在威脅警戒內不離城追擊遠處敵軍，以免放空城門。
-          const onOwnCity = Object.values(working.cities).find(
-            (c) => c.factionId === faction.id && c.col === cur.col && c.row === cur.row
+    //    遭遇戰：僅在即將寫入新 pendingBattle 前才停下，不再凍結全圖其餘勢力行軍。
+    const aiCombatUnits = Object.values(working.units).filter(
+      (u) => u.factionId === faction.id && isCombatUnitLocal(u) && u.type !== 'warship'
+    );
+    for (const unit of aiCombatUnits) {
+      if (garrisonHoldUnitIds.has(unit.id)) continue;
+      let guard = 0;
+      while (guard++ < 24) {
+        const cur = working.units[unit.id];
+        if (!cur || cur.ap <= 0) break;
+        const target = findNearestEnemyTarget(working, cur);
+        if (!target) break;
+        // 單獨駐守城格或鄰接 1 格的守軍在威脅警戒內不離城追擊遠處敵軍，以免放空城門。
+        const onOwnCity = Object.values(working.cities).find(
+          (c) => c.factionId === faction.id && hexDistance(cur, c) <= 1
+        );
+        if (onOwnCity && hasApproachingThreat(working, onOwnCity)) {
+          const otherDefenders = Object.values(working.units).some(
+            (u) =>
+              u.id !== cur.id &&
+              u.factionId === faction.id &&
+              isCombatUnitLocal(u) &&
+              hexDistance(u, onOwnCity) <= 1
           );
-          if (onOwnCity && hasApproachingThreat(working, onOwnCity)) {
-            const otherDefenders = Object.values(working.units).some(
-              (u) =>
-                u.id !== cur.id &&
-                u.factionId === faction.id &&
-                isCombatUnitLocal(u) &&
-                hexDistance(u, onOwnCity) <= 1
-            );
-            const targetPos = target.kind === 'unit' ? target.unit : target.city;
-            if (!otherDefenders && hexDistance(cur, targetPos) > 1) {
-              break;
-            }
+          const targetPos = target.kind === 'unit' ? target.unit : target.city;
+          if (!otherDefenders && hexDistance(cur, targetPos) > 1) {
+            break;
           }
-          if (target.kind === 'unit') {
-            if (hexDistance(cur, target.unit) <= 1) {
-              // Phase 3C-1：攻擊中立對象即自動正式宣戰（同盟／停戰／附庸
-              // 對象已被 findNearestEnemyTarget 跳過，不會走到這裡）。
-              const decl = applyAttackDeclaration(working, faction.id, target.unit.factionId);
-              working = decl.state;
-              const seed = deriveBattleSeed(working, cur.id);
-              const ambush = getAmbushForEncounter(working, cur.id, target.unit.id, seed);
-              working = {
-                ...working,
-                pendingBattle: {
-                  attackerUnitId: cur.id,
-                  targetUnitId: target.unit.id,
-                  targetCityId: null,
-                  seed,
-                  ambush: ambush.ambushed,
-                },
-              };
-              break;
-            }
-          } else if (hexDistance(cur, target.city) <= 1) {
-            const defender = findSiegeDefender(working, target.city);
-            if (!defender) {
-              // 空城：直接佔領並移入城格，不開戰。佔領中立勢力的空城同樣
-              // 是戰爭行為，先自動正式宣戰（Phase 3C-1）。
-              const decl = applyAttackDeclaration(working, faction.id, target.city.factionId);
-              working = decl.state;
-              const cap = captureCity(working, target.city.id, faction.id);
-              if (!cap.ok) break;
-              working = cap.state;
-              const moved = occupyCapturedCity(working, cur.id, target.city.id);
-              if (moved.ok) working = moved.state;
-              break;
-            }
-            const seed = deriveBattleSeed(working, cur.id);
-            const ambush = getAmbushForEncounter(working, cur.id, defender.id, seed);
-            // Phase 3C-1：攻城同樣先結算自動宣戰（中立對象）。
-            const decl = applyAttackDeclaration(working, faction.id, target.city.factionId);
+        }
+        if (target.kind === 'unit') {
+          if (hexDistance(cur, target.unit) <= 1) {
+            if (working.pendingBattle) break;
+            // Phase 3C-1：攻擊中立對象即自動正式宣戰（同盟／停戰／附庸
+            // 對象已被 findNearestEnemyTarget 跳過，不會走到這裡）。
+            const decl = applyAttackDeclaration(working, faction.id, target.unit.factionId);
             working = decl.state;
+            const seed = deriveBattleSeed(working, cur.id);
+            const ambush = getAmbushForEncounter(working, cur.id, target.unit.id, seed);
             working = {
               ...working,
               pendingBattle: {
                 attackerUnitId: cur.id,
-                targetUnitId: defender.id,
-                targetCityId: target.city.id,
+                targetUnitId: target.unit.id,
+                targetCityId: null,
                 seed,
                 ambush: ambush.ambushed,
               },
             };
             break;
           }
-          const step = pickStepToward(
-            working,
-            cur,
-            target.kind === 'unit' ? target.unit : target.city
-          );
-          if (!step) break;
-          const moved = moveUnitInternal(working, cur.id, step.col, step.row);
-          if (!moved.ok) break;
-          working = moved.state;
+        } else if (hexDistance(cur, target.city) <= 1) {
+          const defender = findSiegeDefender(working, target.city);
+          if (!defender) {
+            // 空城：直接佔領並移入城格，不開戰。佔領中立勢力的空城同樣
+            // 是戰爭行為，先自動正式宣戰（Phase 3C-1）。
+            const decl = applyAttackDeclaration(working, faction.id, target.city.factionId);
+            working = decl.state;
+            const cap = captureCity(working, target.city.id, faction.id);
+            if (!cap.ok) break;
+            working = cap.state;
+            const moved = occupyCapturedCity(working, cur.id, target.city.id);
+            if (moved.ok) working = moved.state;
+            break;
+          }
+          if (working.pendingBattle) break;
+          const seed = deriveBattleSeed(working, cur.id);
+          const ambush = getAmbushForEncounter(working, cur.id, defender.id, seed);
+          // Phase 3C-1：攻城同樣先結算自動宣戰（中立對象）。
+          const decl = applyAttackDeclaration(working, faction.id, target.city.factionId);
+          working = decl.state;
+          working = {
+            ...working,
+            pendingBattle: {
+              attackerUnitId: cur.id,
+              targetUnitId: defender.id,
+              targetCityId: target.city.id,
+              seed,
+              ambush: ambush.ambushed,
+            },
+          };
+          break;
         }
+        const step = pickStepToward(
+          working,
+          cur,
+          target.kind === 'unit' ? target.unit : target.city
+        );
+        if (!step) break;
+        const moved = moveUnitInternal(working, cur.id, step.col, step.row);
+        if (!moved.ok) break;
+        working = moved.state;
       }
     }
   }
@@ -4588,6 +4898,24 @@ export function getSearchableGenerals(state: GameState): General[] {
   );
 }
 
+/** 他城在野賢士池：當歷史隱藏人才池已空時，尋訪仍可延攬流落他城的成年在野武將前來本城（優先非我方城市者）。 */
+export function getSearchableWanderingGenerals(state: GameState, cityId: string): General[] {
+  const minAge = getDebutAge(state);
+  return Object.values(state.generals)
+    .filter(
+      (g) =>
+        g.status === 'wandering' &&
+        state.year - g.birthYear >= minAge &&
+        g.cityId !== cityId
+    )
+    .sort((a, b) => {
+      const aOwn = state.cities[a.cityId]?.factionId === state.playerFactionId ? 1 : 0;
+      const bOwn = state.cities[b.cityId]?.factionId === state.playerFactionId ? 1 : 0;
+      if (aOwn !== bOwn) return aOwn - bOwn;
+      return a.id.localeCompare(b.id);
+    });
+}
+
 export interface SearchChanceBreakdown {
   /** 基準 35% */
   base: number;
@@ -4670,25 +4998,29 @@ export const SEARCH_TREASURE_MAX_CHANCE = 6;
 
 /**
  * Phase W0：取得該城可透過「尋訪人才」低機率尋獲的無主寶物清單。
- * local 為登記於本城的無主寶物，regional 為同文化圈他城的無主寶物（機率減半）。
+ * local 為登記於本城的無主寶物，regional 為同文化圈他城的無主寶物（機率減半），
+ * world 為其餘文化圈的無主寶物（機率約三分之一，作為跨區兜底）。
  */
 export function getSearchableTreasures(
   state: GameState,
   cityId: string
-): { local: Treasure[]; regional: Treasure[] } {
+): { local: Treasure[]; regional: Treasure[]; world: Treasure[] } {
   const city = state.cities[cityId];
-  if (!city) return { local: [], regional: [] };
+  if (!city) return { local: [], regional: [], world: [] };
   const local: Treasure[] = [];
   const regional: Treasure[] = [];
+  const world: Treasure[] = [];
   for (const t of Object.values(state.treasures)) {
     if (t.ownerGeneralId !== null) continue;
     if (t.cityId === cityId) {
       local.push(t);
     } else if (t.cityId && state.cities[t.cityId]?.culture === city.culture) {
       regional.push(t);
+    } else {
+      world.push(t);
     }
   }
-  return { local, regional };
+  return { local, regional, world };
 }
 
 export type SearchGeneralsResult = ActionResult & {
@@ -4755,12 +5087,24 @@ export function searchGenerals(
       found: false,
     };
   }
-  const pool = getSearchableGenerals(state);
+  const hiddenPool = getSearchableGenerals(state);
+  const wanderingPool =
+    hiddenPool.length === 0 ? getSearchableWanderingGenerals(state, city.id) : [];
+  const isAttractingWandering = hiddenPool.length === 0 && wanderingPool.length > 0;
+  const pool = isAttractingWandering ? wanderingPool : hiddenPool;
   const treasurePools = getSearchableTreasures(state, city.id);
   const hasAnyTreasure =
-    treasurePools.local.length > 0 || treasurePools.regional.length > 0;
+    treasurePools.local.length > 0 ||
+    treasurePools.regional.length > 0 ||
+    treasurePools.world.length > 0;
   if (pool.length === 0 && !hasAnyTreasure) {
-    return { state, ok: false, error: '目前已無可尋訪的隱藏人才或無主寶物。', chance: 0, found: false };
+    return {
+      state,
+      ok: false,
+      error: '目前已無可尋訪的隱藏人才、在野賢士或無主寶物。',
+      chance: 0,
+      found: false,
+    };
   }
 
   const baseSeed = params.seed ?? Date.now() + state.turn * 997;
@@ -4780,9 +5124,17 @@ export function searchGenerals(
         (executor.traits.includes('博聞') || executor.traits.includes('學者') ? 1 : 0)
     );
     const activePool =
-      treasurePools.local.length > 0 ? treasurePools.local : treasurePools.regional;
+      treasurePools.local.length > 0
+        ? treasurePools.local
+        : treasurePools.regional.length > 0
+          ? treasurePools.regional
+          : treasurePools.world;
     treasureChance =
-      treasurePools.local.length > 0 ? rawChance : Math.max(2, Math.floor(rawChance / 2));
+      treasurePools.local.length > 0
+        ? rawChance
+        : treasurePools.regional.length > 0
+          ? Math.max(2, Math.floor(rawChance / 2))
+          : Math.max(1, Math.floor(rawChance / 3));
     const tRng = mulberry32Seed(baseSeed + 7919);
     if (tRng() * 100 < treasureChance) {
       foundTreasure = activePool[Math.floor(tRng() * activePool.length)];
@@ -4823,7 +5175,9 @@ export function searchGenerals(
   const logParts: string[] = [];
   if (found && foundGeneral) {
     logParts.push(
-      `尋訪有獲！${faction.name}於「${city.name}」尋得隱藏人才「${foundGeneral.name}」（${foundGeneral.title}），現為在野身分，可前往登庸！`
+      isAttractingWandering
+        ? `慕名而來！${faction.name}於「${city.name}」延攬到流落他地的在野賢士「${foundGeneral.name}」（${foundGeneral.title}），現已前來本城，可前往登庸！`
+        : `尋訪有獲！${faction.name}於「${city.name}」尋得隱藏人才「${foundGeneral.name}」（${foundGeneral.title}），現為在野身分，可前往登庸！`
     );
   }
   if (foundTreasure) {
@@ -6949,19 +7303,9 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
         );
       }
     } else {
-      const cityName = state.cities[g.homeCityId]?.name ?? '各地';
-      newGenerals[g.id] = {
-        ...g,
-        status: 'wandering',
-        factionId: null,
-        cityId: g.homeCityId,
-      };
-      if (state.cities[g.homeCityId]?.factionId === state.playerFactionId) {
-        logs = appendLog(
-          logs,
-          createLog(nextYear, 'spring', `在野人士「${g.name}」於「${cityName}」現身，可前往登庸。`, 'info')
-        );
-      }
+      // 方案 A：無父連結且無固定勢力歸屬的自由歷史人才，成年後維持 unborn 留在隱藏人才池，
+      // 必須透過「尋訪人才」發掘現身，避免每年春季自動全部冒出而掏空尋訪池。
+      continue;
     }
 
     // Phase 3C-4（SE-12 王室大婚）：王子（男性王室武將）滿 15 歲出仕
@@ -7100,7 +7444,7 @@ export function endTurn(state: GameState): GameState {
     const academyBonus = plagueHalved
       ? Math.floor(preview.nearbyAcademies / 2)
       : preview.nearbyAcademies;
-    const maxPop = city.scale * 18000;
+    const maxPop = CITY_MAX_POP_BY_SCALE[clamp(city.scale, 1, 5)] ?? 2000000;
 
     const hasGov =
       city.governorGeneralId &&
@@ -8502,7 +8846,7 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
         newCities[city.id] = {
           ...city,
           scale: 5,
-          population: 90000,
+          population: 1100000,
           agriculture: 100,
           pastoral: 100,
           commerce: 100,

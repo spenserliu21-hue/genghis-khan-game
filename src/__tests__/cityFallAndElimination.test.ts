@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   captureCity,
+  CITY_MAX_POP_BY_SCALE,
   createInitialGameState,
   dismissPendingCityCapture,
+  getCityUpgradeRequirement,
+  getExpectedCityScaleForPopulation,
+  resolveAllCityCaptureCaptives,
   resolveCityCaptureCaptive,
 } from '../engine/gameEngine';
 import { migrateGameState } from '../utils/storage';
@@ -157,5 +161,80 @@ describe('城陷武將撤退、勢力消滅與君主俘虜處置', () => {
     const s = createInitialGameState('mongol', 'style_a');
     const m = migrateGameState({ ...s, pendingCityCaptures: undefined });
     expect(m.pendingCityCaptures).toEqual([]);
+  });
+
+  it('勢力消滅後清除全圖所有殘餘舊勢力領土、歸零殘餘國庫並標記已滅亡，大城人口達百萬等級', () => {
+    const s = makeLastCityState('kamakura', 'kamakura');
+    expect(s.cities.linan.population).toBeGreaterThanOrEqual(1000000);
+    expect(s.cities.bianjing.population).toBeGreaterThanOrEqual(700000);
+    const cap = captureCity(s, 'kamakura', 'mongol', { seed: 42 });
+    expect(cap.ok).toBe(true);
+    expect(cap.factionEliminated).toBe(true);
+    const orphaned = Object.values(cap.state.tiles).filter(
+      (t) => t.ownerFactionId === 'kamakura'
+    );
+    expect(orphaned).toHaveLength(0);
+    expect(cap.state.factions.kamakura.gold).toBe(0);
+    expect(cap.state.factions.kamakura.food).toBe(0);
+    expect(cap.state.factions.kamakura.rulerName).toBe('（已滅亡）');
+  });
+
+  it('全部 34 座初始都市規模等級與人口區間、上限及 Lv.1～Lv.5 升級門檻嚴格對齊', () => {
+    const s = createInitialGameState('mongol', 'style_a');
+    const cities = Object.values(s.cities);
+    expect(cities.length).toBe(34);
+
+    for (const city of cities) {
+      expect(
+        city.scale,
+        `${city.name}(${city.id}) 人口 ${city.population} 應為 Lv.${getExpectedCityScaleForPopulation(city.population)}，實為 Lv.${city.scale}`
+      ).toBe(getExpectedCityScaleForPopulation(city.population));
+      expect(
+        city.population,
+        `${city.name}(${city.id}) 人口超過 Lv.${city.scale} 上限`
+      ).toBeLessThanOrEqual(CITY_MAX_POP_BY_SCALE[city.scale]);
+    }
+
+    const base = s.cities.karakorum;
+    expect(getCityUpgradeRequirement({ ...base, scale: 1, population: 249999 }).canUpgrade).toBe(false);
+    expect(getCityUpgradeRequirement({ ...base, scale: 1, population: 250000 })).toMatchObject({
+      canUpgrade: true,
+      requiredPop: 250000,
+    });
+    expect(getCityUpgradeRequirement({ ...base, scale: 2, population: 499999 }).canUpgrade).toBe(false);
+    expect(getCityUpgradeRequirement({ ...base, scale: 2, population: 500000 })).toMatchObject({
+      canUpgrade: true,
+      requiredPop: 500000,
+    });
+    expect(getCityUpgradeRequirement({ ...base, scale: 3, population: 749999 }).canUpgrade).toBe(false);
+    expect(getCityUpgradeRequirement({ ...base, scale: 3, population: 750000 })).toMatchObject({
+      canUpgrade: true,
+      requiredPop: 750000,
+    });
+    expect(getCityUpgradeRequirement({ ...base, scale: 4, population: 999999 }).canUpgrade).toBe(false);
+    expect(getCityUpgradeRequirement({ ...base, scale: 4, population: 1000000 })).toMatchObject({
+      canUpgrade: true,
+      requiredPop: 1000000,
+    });
+    expect(getCityUpgradeRequirement({ ...base, scale: 5, population: 1500000 }).canUpgrade).toBe(false);
+  });
+
+  it('resolveAllCityCaptureCaptives 可一次處置所有剩餘俘虜並允許關閉視窗', () => {
+    const s = makeLastCityState('kamakura', 'kamakura');
+    const cap = captureCity(s, 'kamakura', 'mongol', { seed: 2026 });
+    const notice = cap.state.pendingCityCaptures?.[0]!;
+    expect(notice.captives.length).toBeGreaterThanOrEqual(2);
+
+    // 先單獨登用第 1 位（君主），剩餘交由一鍵全部登用
+    const first = resolveCityCaptureCaptive(cap.state, notice.captives[0].generalId, 'recruit');
+    expect(first.ok).toBe(true);
+    expect(dismissPendingCityCapture(first.state).ok).toBe(false);
+
+    const batch = resolveAllCityCaptureCaptives(first.state, 'recruit');
+    expect(batch.ok).toBe(true);
+    expect(
+      batch.state.pendingCityCaptures?.[0]?.captives.every((c) => c.resolved === 'recruit')
+    ).toBe(true);
+    expect(dismissPendingCityCapture(batch.state).ok).toBe(true);
   });
 });

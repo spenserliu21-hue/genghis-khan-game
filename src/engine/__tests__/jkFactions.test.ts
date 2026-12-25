@@ -4,7 +4,7 @@ import { TERRAINS } from '../../data/cultures';
 import { CITY_SEEDS, FACTION_SEEDS, MAP_COLS, MAP_ROWS } from '../../data/eurasiaMap';
 import { SPECIALTIES } from '../../data/trade';
 import { getNeighbors, hexKey } from '../../utils/hex';
-import { createInitialGameState, endTurn } from '../gameEngine';
+import { createInitialGameState, endTurn, getExpectedCityScaleForPopulation } from '../gameEngine';
 
 const NEW_FACTION_IDS = ['southeast', 'frontier'] as const;
 
@@ -34,7 +34,7 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
     const state = createInitialGameState('mongol');
     expect(Object.keys(state.factions)).toHaveLength(13);
     expect(Object.keys(state.cities)).toHaveLength(34);
-    expect(Object.keys(state.generals)).toHaveLength(500);
+    expect(Object.keys(state.generals)).toHaveLength(600);
   });
 
   it('registers both new factions with rulers, advantages, and Mongol-capped starting resources', () => {
@@ -77,7 +77,7 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
       expect(city.factionId).toBe(want.factionId);
       expect(TERRAINS[state.tiles[hexKey(city.col, city.row)].terrain].passable).toBe(true);
       expect(SPECIALTIES[city.specialtyId]).toBeDefined();
-      expect(city.scale).toBeGreaterThanOrEqual(3);
+      expect(city.scale).toBe(getExpectedCityScaleForPopulation(city.population));
       const passableNeighbors = getNeighbors(city.col, city.row, MAP_COLS, MAP_ROWS).filter(
         (n) => TERRAINS[state.tiles[hexKey(n.col, n.row)].terrain].passable,
       );
@@ -134,16 +134,16 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
     const wandering = generals.filter((g) => g.status === 'wandering');
     const active = generals.filter((g) => g.status === 'active');
     expect(assigned.length).toBeGreaterThanOrEqual(340);
-    expect(assigned.length).toBe(456);
+    expect(assigned.length).toBe(556);
     expect(wandering.length).toBe(14);
-    expect(active.length).toBe(193);
+    expect(active.length).toBe(239);
   });
 
   it('leaves no J/K general wandering; only envoy 周達觀 stays factionless', () => {
     const state = createInitialGameState('mongol');
     const generals = Object.values(state.generals);
     const jk = generals.filter((g) => g.regionTag === 'southeast_asia' || g.regionTag === 'frontier');
-    expect(jk).toHaveLength(80);
+    expect(jk).toHaveLength(87);
     expect(jk.filter((g) => g.status === 'wandering')).toHaveLength(0);
     const jkHomeless = jk.filter((g) => g.factionId === null);
     expect(jkHomeless.map((g) => g.name)).toEqual(['周達觀']);
@@ -193,9 +193,9 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
   it('keeps the 500-general roster, 80 father links, and scenario data intact (SC-02/SC-03 compatible)', () => {
     const state = createInitialGameState('mongol');
     const generals = Object.values(state.generals);
-    expect(generals).toHaveLength(500);
-    expect(new Set(generals.map((g) => g.id)).size).toBe(500);
-    expect(generals.filter((g) => g.fatherId).length).toBe(80);
+    expect(generals).toHaveLength(600);
+    expect(new Set(generals.map((g) => g.id)).size).toBe(600);
+    expect(generals.filter((g) => g.fatherId).length).toBe(82);
     for (const g of generals) {
       if (g.fatherId) expect(state.generals[g.fatherId]).toBeDefined();
       expect(state.cities[g.cityId]).toBeDefined();

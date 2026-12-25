@@ -6,6 +6,7 @@ import {
   createInitialGameState,
   endTurn,
   getSearchableGenerals,
+  getSearchableWanderingGenerals,
   getSearchChanceBreakdown,
   isGeneralBusy,
   recruitWanderingGeneral,
@@ -201,7 +202,9 @@ describe('尋訪武將 searchGenerals', () => {
       ...state,
       generals: Object.fromEntries(
         Object.entries(state.generals).map(([id, g]) =>
-          poolIds.has(id) ? [id, { ...g, status: 'active' as const }] : [id, g],
+          poolIds.has(id) || (g.status === 'wandering' && g.cityId !== 'karakorum')
+            ? [id, { ...g, status: 'active' as const }]
+            : [id, g],
         ),
       ),
       treasures: Object.fromEntries(
@@ -374,5 +377,59 @@ describe('尋訪成功率明細 getSearchChanceBreakdown（UI 共用）', () => 
   it('unknown city returns total 0', () => {
     const state = mongolState();
     expect(getSearchChanceBreakdown(state, 'no-such-city').total).toBe(0);
+  });
+});
+
+describe('方案 A：隱藏人才池保留與延攬他城在野賢士', () => {
+  it('跨年春季結算後，無父連結且無固定勢力歸屬的剛成年歷史人才留在 unborn 尋訪池', () => {
+    let state = {
+      ...mongolState(),
+      year: 1206,
+      month: 12,
+      halfMonth: 'late' as const,
+      season: 'winter' as const,
+    };
+    const freeUnborn = Object.values(state.generals).filter(
+      (g) => g.status === 'unborn' && !g.fatherId && !g.factionId && !g.isRuler && g.birthYear === 1192
+    );
+    expect(freeUnborn.length).toBeGreaterThan(0);
+
+    const after = endTurn(state);
+    expect(after.year).toBe(1207);
+    const afterPoolIds = new Set(getSearchableGenerals(after).map((g) => g.id));
+    for (const g of freeUnborn) {
+      expect(after.generals[g.id].status).toBe('unborn');
+      expect(afterPoolIds.has(g.id)).toBe(true);
+    }
+  }, 20000);
+
+  it('隱藏人才池已空時，searchGenerals 可延攬流落他城的成年在野武將前來本城', () => {
+    const state = mongolState();
+    const hiddenIds = new Set(getSearchableGenerals(state).map((g) => g.id));
+    const drained = {
+      ...state,
+      generals: Object.fromEntries(
+        Object.entries(state.generals).map(([id, g]) =>
+          hiddenIds.has(id) ? [id, { ...g, status: 'active' as const }] : [id, g],
+        ),
+      ),
+    };
+    expect(getSearchableGenerals(drained)).toHaveLength(0);
+    const remoteWandering = getSearchableWanderingGenerals(drained, 'karakorum');
+    expect(remoteWandering.length).toBeGreaterThan(0);
+
+    const executor = activeMongolAt(drained, 'karakorum');
+    const res = searchGenerals(drained, {
+      cityId: 'karakorum',
+      executorGeneralId: executor.id,
+      seed: 1,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.found).toBe(true);
+    expect(res.general).toBeDefined();
+    expect(res.state.generals[res.general!.id].status).toBe('wandering');
+    expect(res.state.generals[res.general!.id].cityId).toBe('karakorum');
+    expect(res.state.generals[res.general!.id].foundThisSeason).toBe(true);
+    expect(res.state.logs[0].text).toContain('延攬到流落他地的在野賢士');
   });
 });

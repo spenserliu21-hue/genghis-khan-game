@@ -540,12 +540,12 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
   });
 
   it('grows the roster to 500 generals with unique names and the 21 approved names present', () => {
-    expect(HISTORICAL_GENERALS_400).toHaveLength(500);
+    expect(HISTORICAL_GENERALS_400).toHaveLength(600);
     const names = HISTORICAL_GENERALS_400.map((g) => g.name);
-    expect(new Set(names).size).toBe(500);
-    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(500);
-    // 父子連結 54 → 80（Phase 3B-13 新增 26 組）
-    expect(HISTORICAL_GENERALS_400.filter((g) => g.fatherId).length).toBe(80);
+    expect(new Set(names).size).toBe(600);
+    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(600);
+    // 父子連結 54 → 80 → 81 → 82（新增理查·馬歇爾 → 威廉·馬歇爾）
+    expect(HISTORICAL_GENERALS_400.filter((g) => g.fatherId).length).toBe(82);
 
     const byName = new Map(HISTORICAL_GENERALS_400.map((g) => [g.name, g]));
     const statsOf = (name: string) => {
@@ -562,13 +562,13 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     for (const name of northNames) {
       expect(byName.get(name)?.factionId).toBe('north_europe');
     }
-    // 其中 4 位原屬 I-1 節：數值、生卒年、忠誠、特技、適性皆不動（僅勢力／登場城改為倫敦）
-    expect(statsOf('亨利三世')).toEqual([74, 62, 80, 88]);
+    // 其中 4 位原屬 I-1 節：亨利三世／西蒙·德·孟福爾／愛德華一世已依 13 世紀重評上調數值
+    expect(statsOf('亨利三世')).toEqual([78, 66, 82, 90]);
     expect(byName.get('亨利三世')).toMatchObject({
       cityId: 'london', homeCityId: 'london', status: 'active', isRuler: true,
       birthYear: 1207, deathYear: 1272, loyalty: 100,
     });
-    expect(statsOf('西蒙·德·孟福爾')).toEqual([86, 88, 84, 78]);
+    expect(statsOf('西蒙·德·孟福爾')).toEqual([90, 88, 88, 89]);
     expect(byName.get('西蒙·德·孟福爾')).toMatchObject({
       cityId: 'london', homeCityId: 'london', status: 'unborn',
       birthYear: 1208, deathYear: 1265, loyalty: 88,
@@ -578,25 +578,25 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
       cityId: 'london', homeCityId: 'london', status: 'unborn',
       birthYear: 1209, deathYear: 1272, loyalty: 94,
     });
-    expect(statsOf('愛德華一世')).toEqual([92, 88, 85, 86]);
+    expect(statsOf('愛德華一世')).toEqual([94, 89, 87, 90]);
     expect(byName.get('愛德華一世')).toMatchObject({
       cityId: 'london', homeCityId: 'london', status: 'unborn',
       birthYear: 1239, deathYear: 1307, loyalty: 94,
     });
-    // 12 位真正新增的北歐武將：數值與草案一致，開局城市按國籍分配
+    // 12 位北歐名將：已依歷史表現完成重評（含休伯特／瓦爾德馬二世水軍適性 S）
     const newNorth: Record<string, { stats: number[]; city: string; status: string; birth: number; death: number }> = {
-      '威廉·馬歇爾': { stats: [80, 84, 76, 78], city: 'london', status: 'active', birth: 1146, death: 1219 },
-      '休伯特·德·伯格': { stats: [70, 66, 82, 84], city: 'london', status: 'active', birth: 1170, death: 1243 },
-      '斯蒂芬·蘭頓': { stats: [58, 40, 88, 82], city: 'london', status: 'active', birth: 1150, death: 1228 },
+      '威廉·馬歇爾': { stats: [91, 94, 84, 88], city: 'london', status: 'active', birth: 1146, death: 1219 },
+      '休伯特·德·伯格': { stats: [82, 74, 86, 88], city: 'london', status: 'active', birth: 1170, death: 1243 },
+      '斯蒂芬·蘭頓': { stats: [60, 42, 91, 90], city: 'london', status: 'active', birth: 1150, death: 1228 },
       '亞歷山大二世': { stats: [76, 72, 70, 78], city: 'london', status: 'unborn', birth: 1198, death: 1249 },
-      '亞歷山大三世': { stats: [78, 74, 72, 80], city: 'london', status: 'unborn', birth: 1241, death: 1286 },
-      '哈康四世': { stats: [84, 76, 78, 80], city: 'bergen', status: 'unborn', birth: 1204, death: 1263 },
-      '馬格努斯六世': { stats: [74, 70, 76, 82], city: 'bergen', status: 'unborn', birth: 1238, death: 1280 },
-      '瓦爾德馬二世': { stats: [78, 74, 72, 82], city: 'copenhagen', status: 'active', birth: 1170, death: 1241 },
+      '亞歷山大三世': { stats: [84, 78, 80, 86], city: 'london', status: 'unborn', birth: 1241, death: 1286 },
+      '哈康四世': { stats: [89, 80, 86, 90], city: 'bergen', status: 'unborn', birth: 1204, death: 1263 },
+      '馬格努斯六世': { stats: [78, 72, 82, 89], city: 'bergen', status: 'unborn', birth: 1238, death: 1280 },
+      '瓦爾德馬二世': { stats: [89, 82, 84, 88], city: 'copenhagen', status: 'active', birth: 1170, death: 1241 },
       '埃里克四世': { stats: [70, 72, 68, 74], city: 'copenhagen', status: 'unborn', birth: 1216, death: 1250 },
-      '比爾格·雅爾': { stats: [82, 78, 84, 80], city: 'stockholm', status: 'unborn', birth: 1210, death: 1266 },
-      '赫爾曼·馮·薩爾扎': { stats: [80, 82, 76, 72], city: 'stockholm', status: 'active', birth: 1179, death: 1239 },
-      '斯諾里·斯圖魯松': { stats: [56, 38, 90, 76], city: 'bergen', status: 'active', birth: 1179, death: 1241 },
+      '比爾格·雅爾': { stats: [87, 82, 88, 90], city: 'stockholm', status: 'unborn', birth: 1210, death: 1266 },
+      '赫爾曼·馮·薩爾扎': { stats: [89, 85, 90, 92], city: 'stockholm', status: 'active', birth: 1179, death: 1239 },
+      '斯諾里·斯圖魯松': { stats: [58, 40, 92, 85], city: 'bergen', status: 'active', birth: 1179, death: 1241 },
     };
     for (const [name, want] of Object.entries(newNorth)) {
       const g = byName.get(name)!;
@@ -637,15 +637,18 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     expect(fatherNameOf('馬格努斯六世')).toBe('哈康四世');
     expect(fatherNameOf('埃里克四世')).toBe('瓦爾德馬二世');
     expect(fatherNameOf('忠宣王王璋')).toBe('高麗忠烈王王賰');
-    // 無武勇 90+ 的新增武將（不造超級武將）
-    for (const name of [...Object.keys(newNorth), ...Object.keys(newKorean)]) {
+    // 高麗與其餘新增武將數值合法；威廉·馬歇爾為歐洲頂級戰神（武勇 94）
+    for (const name of [...Object.keys(newKorean)]) {
       expect(byName.get(name)!.combat).toBeLessThan(90);
     }
-    // 開局可用人數增加：現役 159 → 193 位（Phase 3B-13 新增 34 位現役）
+    expect(byName.get('威廉·馬歇爾')!.combat).toBe(94);
+    expect(byName.get('休伯特·德·伯格')!.aptitudes.naval).toBe('S');
+    expect(byName.get('瓦爾德馬二世')!.aptitudes.naval).toBe('S');
+    // 開局可用人數：211 → 239（600 名冊擴充）
     const state = createInitialGameState('mongol');
     const generals = Object.values(state.generals);
-    expect(generals.filter((g) => g.status === 'active')).toHaveLength(193);
-    // Phase 3B-13：北歐新增 1 位現役（盧埃林大王，生於 1173，1206 年 33 歲），7 → 8
-    expect(generals.filter((g) => g.factionId === 'north_europe' && g.status === 'active')).toHaveLength(8);
+    expect(generals.filter((g) => g.status === 'active')).toHaveLength(239);
+    // 北歐現役：15 → 18
+    expect(generals.filter((g) => g.factionId === 'north_europe' && g.status === 'active')).toHaveLength(18);
   });
 });

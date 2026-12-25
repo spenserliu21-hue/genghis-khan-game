@@ -143,7 +143,7 @@ function isGeneralBusyLocal(state: GameState, generalId: string): boolean {
   return false;
 }
 
-function meetsUnitUnlock(city: City, unitType: UnitType): boolean {
+export function meetsUnitUnlock(city: City, unitType: UnitType): boolean {
   const req = UNIT_COSTS[unitType]?.unlockReq;
   if (!req) return true;
   for (const [axis, need] of Object.entries(req)) {
@@ -391,6 +391,8 @@ export interface ArmyFormationDraft {
   strategistId?: string | null;
   divisions: ArmyDivisionDraft[];
   equipTransportShips?: boolean;
+  /** 緊急守城編組（由城內倉庫常備兵直接出城迎戰，免收額外出征金糧） */
+  freeGarrisonCost?: boolean;
 }
 
 export interface ArmyFormationPreview {
@@ -504,8 +506,12 @@ export function previewArmyFormation(
   }
 
   const wh = ensureCityWarehouse(city);
-  const goldCost = Math.round(totalSoldiers * 0.05) + allDivs.length * 40;
-  const foodCost = Math.round(totalSoldiers * 0.08);
+  const goldCost = draft.freeGarrisonCost
+    ? 0
+    : Math.round(totalSoldiers * 0.05) + allDivs.length * 40;
+  const foodCost = draft.freeGarrisonCost
+    ? 0
+    : Math.round(totalSoldiers * 0.08);
   const cp = getArmyStrategistCp(state, draft.strategistId);
   const synergies = detectArmySynergies(state, allGeneralIds);
 

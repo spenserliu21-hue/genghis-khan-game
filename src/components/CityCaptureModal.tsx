@@ -6,6 +6,7 @@ import type { CaptiveDisposalAction, PendingCityCapture } from '../types/game';
 interface CityCaptureModalProps {
   capture: PendingCityCapture;
   onResolveCaptive: (generalId: string, action: CaptiveDisposalAction) => void;
+  onResolveAllCaptives?: (action: CaptiveDisposalAction) => void;
   onClose: () => void;
 }
 
@@ -18,13 +19,27 @@ const ACTION_LABELS: Record<CaptiveDisposalAction, string> = {
 export const CityCaptureModal: React.FC<CityCaptureModalProps> = ({
   capture,
   onResolveCaptive,
+  onResolveAllCaptives,
   onClose,
 }) => {
-  const unresolvedCount = capture.requiresPlayerDisposal
-    ? capture.captives.filter((c) => !c.resolved).length
-    : 0;
+  const unresolvedCaptives = capture.captives.filter((c) => !c.resolved);
+  const unresolvedCount = capture.requiresPlayerDisposal ? unresolvedCaptives.length : 0;
   const canClose = unresolvedCount === 0;
   const bannerSrc = CULTURE_ART[capture.cityCulture];
+  // 未處置俘虜自動置頂，避免已決斷名單占滿上方捲軸而遮住剩餘待決斷者
+  const orderedCaptives = [
+    ...unresolvedCaptives,
+    ...capture.captives.filter((c) => Boolean(c.resolved)),
+  ];
+  const handleBatch = (action: CaptiveDisposalAction) => {
+    if (onResolveAllCaptives) {
+      onResolveAllCaptives(action);
+      return;
+    }
+    for (const c of unresolvedCaptives) {
+      onResolveCaptive(c.generalId, action);
+    }
+  };
 
   return (
     <div className="modal-backdrop">
@@ -100,16 +115,43 @@ export const CityCaptureModal: React.FC<CityCaptureModalProps> = ({
 
           {capture.captives.length > 0 && (
             <div className="captive-section">
-              <div className="captive-section-title">
-                {capture.requiresPlayerDisposal
-                  ? `俘虜處置（君主必定被俘，尚餘 ${unresolvedCount} 人待決斷）`
-                  : `被俘武將（AI 已自動放逐為在野）`}
+              <div className="captive-section-header">
+                <div className="captive-section-title">
+                  {capture.requiresPlayerDisposal
+                    ? `俘虜處置（君主必定被俘，尚餘 ${unresolvedCount} 人待決斷，未處置優先置頂）`
+                    : `被俘武將（AI 已自動放逐為在野）`}
+                </div>
+                {capture.requiresPlayerDisposal && unresolvedCount > 0 && (
+                  <div className="captive-batch-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-captive-recruit"
+                      onClick={() => handleBatch('recruit')}
+                    >
+                      <UserPlus size={12} /> 剩餘全部登用
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-captive-exile"
+                      onClick={() => handleBatch('exile')}
+                    >
+                      <Wind size={12} /> 剩餘全部放逐
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-captive-execute"
+                      onClick={() => handleBatch('execute')}
+                    >
+                      <Skull size={12} /> 剩餘全部處決
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="captive-list">
-                {capture.captives.map((cap) => (
+                {orderedCaptives.map((cap) => (
                   <div
                     key={cap.generalId}
-                    className={`captive-row ${cap.isRuler ? 'is-ruler' : ''}`}
+                    className={`captive-row ${cap.isRuler ? 'is-ruler' : ''} ${cap.resolved ? 'is-resolved' : ''}`}
                   >
                     <div className="captive-profile">
                       <img

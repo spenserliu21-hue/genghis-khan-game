@@ -60,7 +60,7 @@ describe('Phase W1 — 腹地擴張、城市倉庫、六線軍務、市集商貿
       ...s,
       cities: {
         ...s.cities,
-        karakorum: { ...k, scale: 2, population: 30000 },
+        karakorum: { ...k, scale: 2, population: 500000 },
       },
     };
     const upg = upgradeCityScale(s, 'karakorum');

@@ -158,6 +158,7 @@ export const DiplomacyModal: React.FC<DiplomacyModalProps> = ({
       Object.values(state.factions).filter(
         (f) =>
           f.id !== playerFactionId &&
+          countFactionCities(state, f.id) > 0 &&
           getRelation(state, playerFactionId, f.id).status === 'war',
       ),
     [state, playerFactionId],
@@ -165,7 +166,9 @@ export const DiplomacyModal: React.FC<DiplomacyModalProps> = ({
 
   const factionRows = useMemo(() => {
     const mine = state.factions[playerFactionId];
-    const others = Object.values(state.factions).filter((f) => f.id !== playerFactionId);
+    const others = Object.values(state.factions).filter(
+      (f) => f.id !== playerFactionId && countFactionCities(state, f.id) > 0
+    );
     return mine ? [mine, ...others] : others;
   }, [state.factions, playerFactionId]);
 

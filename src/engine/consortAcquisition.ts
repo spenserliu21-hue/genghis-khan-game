@@ -99,7 +99,8 @@ function appendConsortLog(
 export function canClaimConsortForRuler(
   state: GameState,
   victorFactionId: string,
-  consort: Consort
+  consort: Consort,
+  opts?: { ignoreSpouseBlock?: boolean }
 ): { allowed: boolean; reason?: string } {
   const victorFaction = state.factions[victorFactionId];
   if (!victorFaction) return { allowed: false, reason: '找不到目標勢力。' };
@@ -132,8 +133,14 @@ export function canClaimConsortForRuler(
     cursor = state.generals[cursor.fatherId];
   }
 
-  // 2. 婚姻倫常檢查：若配偶為目前效力於本勢力的現役將領（且非君主本人），不得強納部屬之妻
-  if (consort.spouseGeneralId && consort.spouseGeneralId !== ruler.id) {
+  // 2. 婚姻倫常檢查：若配偶為目前效力於本勢力的現役將領（且非君主本人），不得強納部屬之妻。
+  //    例外：亡國之君的舊妃子（faction_eliminated / ignoreSpouseBlock）不受此限，即使亡國之君已被登用為臣子仍可納妾。
+  if (
+    !opts?.ignoreSpouseBlock &&
+    consort.source !== 'faction_eliminated' &&
+    consort.spouseGeneralId &&
+    consort.spouseGeneralId !== ruler.id
+  ) {
     const spouse = state.generals[consort.spouseGeneralId];
     if (
       spouse &&
@@ -299,7 +306,8 @@ export function collectEliminatedFactionConsorts(
     const claimCheck = canClaimConsortForRuler(
       { ...state, factions: nextFactions },
       victorFactionId,
-      consort
+      consort,
+      { ignoreSpouseBlock: true }
     );
     const tagged: Consort = {
       ...consort,
@@ -521,7 +529,11 @@ export function resolveConsortOffer(
   if (offer.blockedReason) {
     return { state, ok: false, error: offer.blockedReason };
   }
-  const claimCheck = canClaimConsortForRuler(state, playerId, offer.consort);
+  const isEliminatedRulerConsort =
+    offer.kind === 'faction_eliminated' || offer.consort.source === 'faction_eliminated';
+  const claimCheck = canClaimConsortForRuler(state, playerId, offer.consort, {
+    ignoreSpouseBlock: isEliminatedRulerConsort,
+  });
   if (!claimCheck.allowed) {
     return { state, ok: false, error: claimCheck.reason ?? '受倫常限制無法納入後宮。' };
   }
@@ -560,7 +572,12 @@ export function resolveConsortOffer(
     ),
   };
 
-  if (offer.consort.spouseGeneralId && offer.consort.spouseGeneralId !== ruler.id) {
+  // 亡國之君的舊妃子納妾不引發任何仇恨／宿敵或事件；其餘來源（如戰場強奪）維持奪妻之恨。
+  if (
+    !isEliminatedRulerConsort &&
+    offer.consort.spouseGeneralId &&
+    offer.consort.spouseGeneralId !== ruler.id
+  ) {
     nextState = recordConsortTheftFeud(nextState, offer.consort.spouseGeneralId, ruler.id);
   }
 

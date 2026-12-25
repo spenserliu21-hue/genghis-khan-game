@@ -53,6 +53,7 @@ import {
   investCity,
   levyCityEmergency,
   moveUnit,
+  musterCityDefendersOnAttack,
   occupyCapturedCity,
   performDiplomacy,
   performStrategy,
@@ -60,6 +61,7 @@ import {
   recruitWanderingGeneral,
   replaceUnitLeader,
   reliefCity,
+  resolveAllCityCaptureCaptives,
   resolveCityCaptureCaptive,
   resolveTruceProposal,
   rewardGeneralGold,
@@ -198,6 +200,7 @@ export const App: React.FC = () => {
   >(null);
   const [pickerAutoRepeat, setPickerAutoRepeat] = useState(false);
   const [showCheatModal, setShowCheatModal] = useState(false);
+  const [secretKeyUnlocked, setSecretKeyUnlocked] = useState(false);
   const [tacticalBattle, setTacticalBattle] = useState<TacticalBattle | null>(null);
   /** 目前戰術戰場的會話（Phase 3B-19：戰後需 targetCityId／發起部隊回寫攻城歸屬） */
   const [tacticalBattleSession, setTacticalBattleSession] = useState<BattleSession | null>(null);
@@ -490,6 +493,7 @@ export const App: React.FC = () => {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'g') {
         e.preventDefault();
+        setSecretKeyUnlocked(true);
         setShowCheatModal((prev) => !prev);
         playSfx('milestone', soundEnabled);
       }
@@ -949,10 +953,26 @@ export const App: React.FC = () => {
         encounter.targetFactionId !== null &&
         getRelation(gameState, gameState.playerFactionId, encounter.targetFactionId)
           .status !== 'war';
-      if (encounter.targetUnitId) {
-        const preview = buildEngagementPreview(gameState, unitId, encounter.targetUnitId, {
-          targetCityId: encounter.kind === 'siege' ? encounter.targetCityId : null,
-          ambushFactionId: encounter.ambushFactionId ?? null,
+      // 若看似空城，先即時檢視城內是否仍有真實現役將領與倉庫兵力可出城迎戰（絕不憑空生民兵）
+      let effectiveState = gameState;
+      let effectiveEncounter = encounter;
+      if (encounter.kind === 'siege' && !encounter.targetUnitId && encounter.targetCityId) {
+        const mustered = musterCityDefendersOnAttack(gameState, encounter.targetCityId);
+        if (mustered.unitId) {
+          effectiveState = mustered.state;
+          const defUnit = effectiveState.units[mustered.unitId];
+          effectiveEncounter = {
+            ...encounter,
+            targetUnitId: mustered.unitId,
+            defenderName: defUnit?.name ?? encounter.defenderName,
+          };
+          setGameState(effectiveState);
+        }
+      }
+      if (effectiveEncounter.targetUnitId) {
+        const preview = buildEngagementPreview(effectiveState, unitId, effectiveEncounter.targetUnitId, {
+          targetCityId: effectiveEncounter.kind === 'siege' ? effectiveEncounter.targetCityId : null,
+          ambushFactionId: effectiveEncounter.ambushFactionId ?? null,
           willAutoDeclareWar,
         });
         if (preview) {
@@ -961,7 +981,7 @@ export const App: React.FC = () => {
           return;
         }
       }
-      setBattleConfirm({ ...encounter, unitId, willAutoDeclareWar });
+      setBattleConfirm({ ...effectiveEncounter, unitId, willAutoDeclareWar });
       return;
     }
     const unit = gameState.units[unitId];
@@ -1741,6 +1761,22 @@ export const App: React.FC = () => {
     [soundEnabled, notify]
   );
 
+  const handleResolveAllCaptives = useCallback(
+    (action: CaptiveDisposalAction) => {
+      setGameState((prev) => {
+        if (!prev) return prev;
+        const res = resolveAllCityCaptureCaptives(prev, action);
+        if (!res.ok && res.error) {
+          notify(res.error, 'error');
+          return res.state;
+        }
+        playSfx(action === 'execute' ? 'demolish' : action === 'recruit' ? 'milestone' : 'click', soundEnabled);
+        return res.state;
+      });
+    },
+    [soundEnabled, notify]
+  );
+
   const handleDismissCityCapture = useCallback(() => {
     setGameState((prev) => {
       if (!prev) return prev;
@@ -2098,6 +2134,7 @@ export const App: React.FC = () => {
         <CityCaptureModal
           capture={activeCityCapture}
           onResolveCaptive={handleResolveCaptive}
+          onResolveAllCaptives={handleResolveAllCaptives}
           onClose={handleDismissCityCapture}
         />
       )}
@@ -2264,6 +2301,7 @@ export const App: React.FC = () => {
           state={gameState}
           cityId={banquetCityId}
           soundEnabled={soundEnabled}
+          secretSceneUnlocked={secretKeyUnlocked}
           onStartBanquet={(nextState) => setGameState(nextState)}
           onFinishBanquet={(session: BanquetSession) => {
             setGameState((prev) =>
