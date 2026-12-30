@@ -578,7 +578,8 @@ export interface PendingCityCapture {
  * 忠誠數字、不可賞賜、不可離間／反間。
  */
 export function isLoyaltyExempt(general: General): boolean {
-  return general.role === 'ruler' || general.role === 'royal';
+  if (general.status !== 'active' || !general.factionId) return false;
+  return Boolean(general.isRuler) || general.role === 'royal';
 }
 
 /** 寫入武將忠誠時的夾限：豁免者一律 100，其餘 0–100。 */

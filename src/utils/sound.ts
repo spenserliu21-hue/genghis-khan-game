@@ -17,7 +17,12 @@ export type SfxKind =
   | 'battle_duel'
   | 'battle_victory'
   | 'battle_defeat'
-  | 'battle_capture';
+  | 'battle_capture'
+  /** 宴會 AVG 劇場音效（方案 B） */
+  | 'banquet_toast'
+  | 'banquet_gift'
+  | 'banquet_heart'
+  | 'banquet_quiz';
 
 let sharedCtx: AudioContext | null = null;
 
@@ -148,6 +153,26 @@ export function playSfx(kind: SfxKind, enabled: boolean): void {
     case 'battle_capture':
       playTone(ctx, 660, 0.1, 'sawtooth', 0.06);
       playTone(ctx, 660, 0.1, 'sawtooth', 0.06, 0.14);
+      break;
+    case 'banquet_toast':
+      playTone(ctx, 1318.5, 0.09, 'sine', 0.045, 0);
+      playTone(ctx, 1760.0, 0.18, 'sine', 0.04, 0.04);
+      playTone(ctx, 392.0, 0.16, 'triangle', 0.035, 0.08);
+      break;
+    case 'banquet_gift':
+      playTone(ctx, 587.33, 0.12, 'triangle', 0.045, 0);
+      playTone(ctx, 880.0, 0.14, 'sine', 0.045, 0.07);
+      playTone(ctx, 1174.66, 0.24, 'sine', 0.04, 0.14);
+      break;
+    case 'banquet_heart':
+      playTone(ctx, 523.25, 0.2, 'sine', 0.04, 0);
+      playTone(ctx, 659.25, 0.24, 'sine', 0.04, 0.09);
+      playTone(ctx, 783.99, 0.3, 'sine', 0.038, 0.18);
+      playTone(ctx, 1046.5, 0.36, 'sine', 0.035, 0.27);
+      break;
+    case 'banquet_quiz':
+      playTone(ctx, 659.25, 0.11, 'triangle', 0.045, 0);
+      playTone(ctx, 987.77, 0.18, 'sine', 0.045, 0.09);
       break;
   }
 }

@@ -1,5 +1,6 @@
 import { CUSTOM_PORTRAITS } from '../data/assets';
 import { CULTURES, SEASON_LABELS } from '../data/cultures';
+import { HISTORICAL_GENERALS_400 } from '../data/generals400';
 import { createMarketState, SPECIALTIES } from '../data/trade';
 import { normalizeRelations } from '../engine/gameEngine';
 import { ensureCityWarehouse } from '../engine/militaryLogistics';
@@ -114,19 +115,58 @@ export function migrateGameState(raw: GameState): GameState {
     };
   }
 
+  const customPortraitByUrl = new Map(CUSTOM_PORTRAITS.map((p) => [p.url, p]));
+  const historicalPortraitById = new Map(
+    HISTORICAL_GENERALS_400.map((hg) => [hg.id, hg.portraitUrl])
+  );
+
   const generals: Record<string, General> = {};
   for (const [id, g] of Object.entries(raw.generals ?? {})) {
-    // Phase 3C 使用者追加決定：舊存檔讀入時，君主／一門忠誠一律校正為 100。
-    const role = g.role ?? (g.isRuler ? 'ruler' : 'general');
+    // 舊存檔讀入校正：
+    // 1. 若現役武將已非現任君主（isRuler=false）卻殘留 role='ruler'（舊版在野登庸遺留），
+    //    自動降回 general，避免誤判為君主而豁免忠誠（顯示「忠 —」）。
+    //    在野流亡君主（status='wandering'）保留 role='ruler' 以維持原籍不流動設定。
+    // 2. 僅現役且有勢力的現任君主或一門忠誠固定校正為 100。
+    const status = g.status ?? 'active';
+    const rawRole = g.role ?? (g.isRuler ? 'ruler' : 'general');
+    const isRuler = Boolean(g.isRuler) && status === 'active' && Boolean(g.factionId);
+    const role = rawRole === 'ruler' && !isRuler && status === 'active' ? 'general' : rawRole;
+    const exempt = status === 'active' && Boolean(g.factionId) && (isRuler || role === 'royal');
+    const gender = g.gender ?? 'male';
+    const regionTag = g.regionTag ?? 'chinese';
+    let portraitUrl = g.portraitUrl ?? CUSTOM_PORTRAITS[0].url;
+    if (id === 'gen_416' && portraitUrl.endsWith('.svg')) {
+      portraitUrl = '/assets/portraits/southeast.jpg';
+    } else if (id === 'gen_449' && portraitUrl.endsWith('.svg')) {
+      portraitUrl = '/assets/portraits/frontier.jpg';
+    } else if (id === 'gen_480' && portraitUrl.endsWith('.svg')) {
+      portraitUrl = '/assets/portraits/north_europe.jpg';
+    } else {
+      portraitUrl = portraitUrl.replace(/^(\/assets\/portraits\/custom\/custom_\d{2})\.svg$/, '$1.jpg');
+    }
+    const pMeta = customPortraitByUrl.get(portraitUrl);
+    const isLegacyExpanded = /^gen_5\d\d$|^gen_600$/.test(id);
+    if ((pMeta && pMeta.gender !== gender) || (isLegacyExpanded && historicalPortraitById.has(id))) {
+      const histUrl = historicalPortraitById.get(id);
+      if (histUrl) {
+        portraitUrl = histUrl;
+      } else {
+        const match =
+          CUSTOM_PORTRAITS.find((cp) => cp.gender === gender && cp.region === regionTag) ??
+          CUSTOM_PORTRAITS.find((cp) => cp.gender === gender);
+        if (match) portraitUrl = match.url;
+      }
+    }
     generals[id] = {
       ...g,
       homeCityId: g.homeCityId ?? g.cityId,
-      regionTag: g.regionTag ?? 'chinese',
-      gender: g.gender ?? 'male',
+      regionTag,
+      gender,
       birthYear: g.birthYear ?? 1180,
       deathYear: g.deathYear ?? 1245,
       role,
-      status: g.status ?? 'active',
+      isRuler,
+      status,
       aptitudes: g.aptitudes ?? {
         cavalry: 'B',
         archery: 'B',
@@ -135,9 +175,9 @@ export function migrateGameState(raw: GameState): GameState {
         naval: 'C',
       },
       traits: g.traits ?? [],
-      portraitUrl: g.portraitUrl ?? CUSTOM_PORTRAITS[0].url,
+      portraitUrl,
       treasureIds: g.treasureIds ?? [],
-      loyalty: role === 'ruler' || role === 'royal' ? 100 : (g.loyalty ?? 80),
+      loyalty: exempt ? 100 : (g.loyalty ?? 80),
     };
   }
 
@@ -194,6 +234,13 @@ export function migrateGameState(raw: GameState): GameState {
         {
           ...f,
           culture: migrateLegacyCulture(id, f.culture) ?? f.culture,
+          rulerPortraitUrl: (() => {
+            const rawUrl = f.rulerPortraitUrl ?? CUSTOM_PORTRAITS[0].url;
+            if (id === 'southeast' && rawUrl.endsWith('.svg')) return '/assets/portraits/southeast.jpg';
+            if (id === 'frontier' && rawUrl.endsWith('.svg')) return '/assets/portraits/frontier.jpg';
+            if (id === 'north_europe' && rawUrl.endsWith('.svg')) return '/assets/portraits/north_europe.jpg';
+            return rawUrl.replace(/^(\/assets\/portraits\/custom\/custom_\d{2})\.svg$/, '$1.jpg');
+          })(),
           prestige: typeof f.prestige === 'number' ? f.prestige : 50,
           modifiers: Array.isArray(f.modifiers) ? f.modifiers : [],
           harem: Array.isArray(f.harem)

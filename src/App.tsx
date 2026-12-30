@@ -46,7 +46,6 @@ import {
   endTurn,
   enterFriendlyCity,
   expandRoadWaypoints,
-  fastForwardTurns,
   getAttackBlockReason,
   getMoveEncounter,
   getRelation,
@@ -68,6 +67,7 @@ import {
   searchGenerals,
   setCityDelegated,
   setCityTaxRate,
+  setFactionColor,
   setNationDelegated,
   transferGeneral,
   unequipTreasure,
@@ -1669,34 +1669,13 @@ export const App: React.FC = () => {
     });
   }, [soundEnabled, pushMapEffect, notify]);
 
-  const handleFastForward = useCallback(
-    (mode: 'month_end' | 'season_start') => {
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const result = fastForwardTurns(prev, mode);
-        if (result.turnsAdvanced === 0 && result.stoppedBy) {
-          notify(`快進暫停：${result.stoppedBy}，請先處理。`, 'info');
-          return prev;
-        }
-        playSfx('turn', soundEnabled);
-        const label = mode === 'month_end' ? '月底' : '下季';
-        if (result.stoppedBy) {
-          notify(
-            `快進 ${result.turnsAdvanced} 回合後自動暫停：${result.stoppedBy}。`,
-            'info'
-          );
-        } else {
-          notify(`已快進 ${result.turnsAdvanced} 回合至${label}。`, 'info');
-        }
-        const aiAlerts = result.state.aiDiplomacyAlerts ?? [];
-        if (aiAlerts.length > 0) {
-          notify(`【外交動態】${aiAlerts.join('；')}`, 'info');
-        }
-        saveGameToSlot(AUTO_SAVE_SLOT, '自動存檔（快進更新）', result.state);
-        return { ...result.state, aiDiplomacyAlerts: [] };
-      });
+  const handleChangeFactionColor = useCallback(
+    (factionId: string, color: string, accentColor?: string) => {
+      setGameState((prev) =>
+        prev ? setFactionColor(prev, factionId, color, accentColor) : prev
+      );
     },
-    [soundEnabled, notify]
+    []
   );
 
   const handleToggleNationDelegation = useCallback(
@@ -1881,7 +1860,7 @@ export const App: React.FC = () => {
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled((v) => !v)}
             onEndTurn={handleEndTurn}
-            onFastForward={handleFastForward}
+            onChangeFactionColor={handleChangeFactionColor}
             onOpenCultureTrade={() => setShowCultureTradeModal(true)}
             onOpenIntelligence={() => setShowIntelligenceModal(true)}
             onOpenDiplomacy={() => setShowDiplomacyModal(true)}
@@ -1989,18 +1968,26 @@ export const App: React.FC = () => {
                 />
               )}
 
-              <ChronicleLog logs={gameState.logs} />
-
-              {/* Phase W1：三國志 11 底部六大類都市指令列＋精簡都市小卡 */}
               {(() => {
-                if (drawerMode || !gameState.selectedHexKey) return null;
-                const selTile = gameState.tiles[gameState.selectedHexKey];
-                const selCity = selTile?.cityId ? gameState.cities[selTile.cityId] : undefined;
-                if (!selCity || selCity.factionId !== gameState.playerFactionId) return null;
+                const commandBarCity = (() => {
+                  if (drawerMode || !gameState.selectedHexKey) return null;
+                  const selTile = gameState.tiles[gameState.selectedHexKey];
+                  const selCity = selTile?.cityId ? gameState.cities[selTile.cityId] : undefined;
+                  if (!selCity || selCity.factionId !== gameState.playerFactionId) return null;
+                  return selCity;
+                })();
                 return (
-                  <CityCommandBar
-                    state={gameState}
-                    cityId={selCity.id}
+                  <>
+                    <ChronicleLog
+                      logs={gameState.logs}
+                      hasBottomLeftCityCard={Boolean(commandBarCity)}
+                    />
+
+                    {/* Phase W1：三國志 11 底部六大類都市指令列＋精簡都市小卡 */}
+                    {commandBarCity && (
+                      <CityCommandBar
+                        state={gameState}
+                        cityId={commandBarCity.id}
                     onOpenSidePanel={() => setDrawerMode('inspect')}
                     onInvest={(cityId, focus) => {
                       setPickerAutoRepeat(false);
@@ -2049,6 +2036,8 @@ export const App: React.FC = () => {
                     onUpgradeCity={handleUpgradeCity}
                     onReliefCity={handleReliefCity}
                   />
+                    )}
+                  </>
                 );
               })()}
 
@@ -2113,6 +2102,7 @@ export const App: React.FC = () => {
           onRewardGold={handleRewardGold}
           onBestowTreasure={handleBestowTreasure}
           onRecruitWandering={handleRecruitWandering}
+          onChangeFactionColor={handleChangeFactionColor}
           onFocusHex={(col, row) => {
             handleSelectHex(col, row);
             focusHex(col, row);

@@ -2300,7 +2300,7 @@ export function getRecruitStrengthBreakdown(
   if (!leader) return { strength: spec.strength, sources: [] };
   let multiplier = 1;
   const sources: string[] = [];
-  if (leader.role === 'ruler') {
+  if (leader.isRuler) {
     multiplier *= 1 + RULER_MAX_STRENGTH_BONUS;
     sources.push('君主 +30%');
   } else if (leader.role === 'royal') {
@@ -4834,10 +4834,10 @@ export function recruitWanderingGeneral(state: GameState, generalId: string): Ac
           status: 'active',
           factionId: faction.id,
           loyalty: 82,
-          role: gen.role === 'wandering' ? 'general' : gen.role,
-          // Phase 3C 使用者追加決定：歸順他國的流亡君主不再是君主，
-          // 清除 isRuler（否則以一般武將身分仍會被「無法讓君主下野」擋下）。
-          isRuler: gen.role === 'wandering' ? false : gen.isRuler,
+          role: 'general',
+          // 在野登庸一律歸為一般家臣，清除歷史頭銜殘留的 role/isRuler，
+          // 避免被誤判為本國君主或王室一門而豁免忠誠（顯示「忠 —」）。
+          isRuler: false,
           // 已登庸出仕，不再是「本季剛尋訪到」的在野身分，清除標記
           foundThisSeason: false,
         },
@@ -6706,7 +6706,7 @@ export function canPerformStrategy(
     if ((action === 'sow_discord' || action === 'counter_spy') && isLoyaltyExempt(general)) {
       return {
         allowed: false,
-        reason: `「${general.name}」為${general.role === 'ruler' ? '君主' : '一門'}，忠誠固定為 100，不可離間。`,
+        reason: `「${general.name}」為${general.isRuler ? '君主' : '一門'}，忠誠固定為 100，不可離間。`,
       };
     }
   }
@@ -8284,7 +8284,7 @@ export function rewardGeneralGold(state: GameState, generalId: string): ActionRe
   }
   // Phase 3C 使用者追加決定：君主與一門忠誠固定 100，無須賞賜。
   if (isLoyaltyExempt(gen)) {
-    return { state, ok: false, error: `「${gen.name}」為${gen.role === 'ruler' ? '君主' : '一門'}，忠誠固定為 100，無須賞賜。` };
+    return { state, ok: false, error: `「${gen.name}」為${gen.isRuler ? '君主' : '一門'}，忠誠固定為 100，無須賞賜。` };
   }
   const faction = state.factions[state.playerFactionId];
   if (!faction || faction.gold < REWARD_GOLD_COST) {
@@ -9228,4 +9228,64 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
       };
     }
   }
+}
+
+export const FACTION_COLOR_PRESETS: Array<{ color: string; accent: string; label: string }> = [
+  { color: '#d4a13d', accent: '#fae19e', label: '金戈帝黃' },
+  { color: '#b53a2d', accent: '#f5b3aa', label: '赤焰朱紅' },
+  { color: '#2b7a78', accent: '#9be8df', label: '青嵐碧玉' },
+  { color: '#445e93', accent: '#b7ccf5', label: '滄海靛藍' },
+  { color: '#7a4282', accent: '#e4c2eb', label: '紫微玄曜' },
+  { color: '#4d7c3f', accent: '#c3e3b8', label: '蒼松翠綠' },
+  { color: '#c45b2d', accent: '#ffd0b8', label: '烈陽琥珀' },
+  { color: '#c44574', accent: '#f8bdd2', label: '緋櫻玫紅' },
+  { color: '#1f8f72', accent: '#9ee8d3', label: '翡翠湖綠' },
+  { color: '#2d7cc4', accent: '#b5daf8', label: '湛藍晴空' },
+  { color: '#8c5230', accent: '#e8c4ab', label: '焦糖赤銅' },
+  { color: '#6e7b8b', accent: '#d2dae3', label: '銀霜玄灰' },
+];
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** 由勢力主色推算柔和亮邊強調色（與白色以 55% 混合）。 */
+export function deriveFactionAccentColor(hex: string): string {
+  if (!HEX_COLOR_RE.test(hex)) return '#ffe59c';
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const mix = (c: number) =>
+    Math.min(255, Math.round(c + (255 - c) * 0.55))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${mix(r)}${mix(g)}${mix(b)}`;
+}
+
+/** 更改指定勢力的代表色與強調色（即時同步大地圖領土、城環、部隊、商隊與存檔）。 */
+export function setFactionColor(
+  state: GameState,
+  factionId: string,
+  color: string,
+  accentColor?: string
+): GameState {
+  const faction = state.factions[factionId];
+  if (!faction || !HEX_COLOR_RE.test(color)) return state;
+  const normalized = color.toLowerCase();
+  const nextAccent =
+    accentColor && HEX_COLOR_RE.test(accentColor)
+      ? accentColor.toLowerCase()
+      : deriveFactionAccentColor(normalized);
+  if (faction.color.toLowerCase() === normalized && (faction.accentColor ?? '').toLowerCase() === nextAccent) {
+    return state;
+  }
+  return {
+    ...state,
+    factions: {
+      ...state.factions,
+      [factionId]: {
+        ...faction,
+        color: normalized,
+        accentColor: nextAccent,
+      },
+    },
+  };
 }

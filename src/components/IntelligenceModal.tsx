@@ -21,18 +21,21 @@ import {
   getFactionAvailableTreasures,
   getFactionCultureLevels,
   getRelation,
+  isGeneralBusy,
   REWARD_GOLD_COST,
   WANDERING_RECRUIT_COST,
 } from '../engine/gameEngine';
 import type { GameState } from '../types/game';
 import { isLoyaltyExempt, RELATION_STATUS_LABELS } from '../types/game';
 import { GeneralDetailModal } from './GeneralDetailModal';
+import { FactionColorButton } from './FactionColorButton';
 
 interface IntelligenceModalProps {
   state: GameState;
   onRewardGold: (generalId: string) => void;
   onBestowTreasure: (generalId: string, treasureId: string) => void;
   onRecruitWandering: (generalId: string) => void;
+  onChangeFactionColor?: (factionId: string, color: string, accentColor?: string) => void;
   onFocusHex: (col: number, row: number) => void;
   onClose: () => void;
 }
@@ -59,6 +62,7 @@ type CitySortKey =
   | 'culture'
   | 'scale'
   | 'population'
+  | 'generals'
   | 'loyalty'
   | 'agriculture'
   | 'pastoral'
@@ -92,6 +96,7 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
   onRewardGold,
   onBestowTreasure,
   onRecruitWandering,
+  onChangeFactionColor,
   onFocusHex,
   onClose,
 }) => {
@@ -228,6 +233,21 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
   // --- Cities rows ---
   const cityRows = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const generalStatsByCity = new Map<string, { total: number; idle: number }>();
+    for (const g of Object.values(state.generals)) {
+      if (
+        g.status === 'active' &&
+        Boolean(g.cityId) &&
+        g.factionId === state.cities[g.cityId]?.factionId
+      ) {
+        const entry = generalStatsByCity.get(g.cityId) ?? { total: 0, idle: 0 };
+        entry.total += 1;
+        if (!isGeneralBusy(state, g.id)) {
+          entry.idle += 1;
+        }
+        generalStatsByCity.set(g.cityId, entry);
+      }
+    }
     const rows = Object.values(state.cities)
       .filter((c) => (factionFilter === 'all' ? true : c.factionId === factionFilter))
       .filter((c) => {
@@ -242,7 +262,15 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
         const preview = calculateCityPreview(state, city.id);
         const faction = state.factions[city.factionId];
         const gov = city.governorGeneralId ? state.generals[city.governorGeneralId] : null;
-        return { city, preview, faction, gov };
+        const stats = generalStatsByCity.get(city.id);
+        return {
+          city,
+          preview,
+          faction,
+          gov,
+          generalCount: stats?.total ?? 0,
+          idleGeneralCount: stats?.idle ?? 0,
+        };
       });
 
     const mult = citySortDir === 'asc' ? 1 : -1;
@@ -258,6 +286,8 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
           return (a.city.scale - b.city.scale) * mult;
         case 'population':
           return (a.city.population - b.city.population) * mult;
+        case 'generals':
+          return (a.generalCount - b.generalCount) * mult;
         case 'loyalty':
           return (a.city.loyalty - b.city.loyalty) * mult;
         case 'agriculture':
@@ -740,6 +770,13 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                     <th className={`num th-sortable ${citySortKey === 'population' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'population', setCitySortKey, setCitySortDir)}>
                       人口 {renderSortIcon(citySortKey === 'population', citySortDir)}
                     </th>
+                    <th
+                      className={`num th-sortable ${citySortKey === 'generals' ? 'is-sorted' : ''}`}
+                      onClick={() => toggleSort(citySortKey, citySortDir, 'generals', setCitySortKey, setCitySortDir)}
+                      title="駐城現役武將數"
+                    >
+                      武將 {renderSortIcon(citySortKey === 'generals', citySortDir)}
+                    </th>
                     <th className={`num th-sortable ${citySortKey === 'loyalty' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'loyalty', setCitySortKey, setCitySortDir)}>
                       民忠 {renderSortIcon(citySortKey === 'loyalty', citySortDir)}
                     </th>
@@ -766,7 +803,7 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {cityRows.map(({ city, preview, faction, gov }) => (
+                  {cityRows.map(({ city, preview, faction, gov, generalCount, idleGeneralCount }) => (
                     <tr key={city.id}>
                       <td className="sticky-col">
                         <button
@@ -787,6 +824,13 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                       <td>{CULTURES[city.culture].shortName}</td>
                       <td className="num">Lv.{city.scale}</td>
                       <td className="num">{city.population.toLocaleString()}</td>
+                      <td
+                        className="num"
+                        style={{ color: generalCount === 0 ? '#f59c8f' : undefined }}
+                        title={`駐城現役武將 ${generalCount} 人（閒置 ${idleGeneralCount} 人）`}
+                      >
+                        {generalCount}
+                      </td>
                       <td className="num" style={{ color: city.loyalty < 60 ? '#f59c8f' : '#9be8bd' }}>{city.loyalty}</td>
                       <td className="num">{city.agriculture}</td>
                       <td className="num">{city.pastoral}</td>
@@ -853,7 +897,17 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                     <tr key={r.f.id} className={r.f.id === state.playerFactionId ? 'intel-row-mine' : ''} style={r.cityCount === 0 ? { opacity: 0.55 } : undefined}>
                       <td className="sticky-col">
                         <div className="intel-name-cell">
-                          <span className="faction-dot" style={{ backgroundColor: r.f.color }} />
+                          {onChangeFactionColor ? (
+                            <FactionColorButton
+                              factionId={r.f.id}
+                              factionName={r.f.name}
+                              color={r.f.color}
+                              size={13}
+                              onChangeColor={onChangeFactionColor}
+                            />
+                          ) : (
+                            <span className="faction-dot" style={{ backgroundColor: r.f.color }} />
+                          )}
                           <strong>{r.f.name}</strong>
                           {r.cityCount === 0 && (
                             <span style={{ fontSize: 10, color: '#f5a599', marginLeft: 4 }}>已滅亡</span>

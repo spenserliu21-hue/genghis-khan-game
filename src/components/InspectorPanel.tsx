@@ -375,6 +375,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const myCities = Object.values(state.cities).filter(
     (c) => c.factionId === state.playerFactionId
   );
+  const cityGeneralCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const g of Object.values(state.generals)) {
+      if (
+        g.status === 'active' &&
+        Boolean(g.cityId) &&
+        g.factionId === state.cities[g.cityId]?.factionId
+      ) {
+        counts.set(g.cityId, (counts.get(g.cityId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [state.generals, state.cities]);
   const myUnits = Object.values(state.units).filter(
     (u) => u.factionId === state.playerFactionId
   );
@@ -1001,8 +1014,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const cityPreview = calculateCityPreview(state, tileCity.id);
     const upgradeReq = getCityUpgradeRequirement(tileCity);
     const cityGenerals = Object.values(state.generals).filter(
-      (g) => g.cityId === tileCity.id && g.status === 'active'
+      (g) => g.cityId === tileCity.id && g.status === 'active' && g.factionId === tileCity.factionId
     );
+    const idleCityGeneralCount = cityGenerals.filter((g) => !isGeneralBusy(state, g.id)).length;
     const wanderingHere = Object.values(state.generals).filter(
       (g) => g.cityId === tileCity.id && g.status === 'wandering'
     );
@@ -1058,6 +1072,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <strong>
               <span style={{ color: '#f3cb6c' }}>金+{cityPreview.goldIncome}</span>{' '}
               <span style={{ color: '#9cd177' }}>糧+{cityPreview.foodIncome}</span>
+            </strong>
+          </div>
+          <div className="kv-item" style={{ gridColumn: '1 / -1' }}>
+            <span>駐城武將</span>
+            <strong>
+              {cityGenerals.length} 人（閒置 {idleCityGeneralCount} 人）
             </strong>
           </div>
         </div>
@@ -2077,7 +2097,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       ) : null}
                     </div>
                     <div style={{ fontSize: 11, color: '#bba98b' }}>
-                      {SPECIALTIES[city.specialtyId]?.name} · {city.population.toLocaleString()} 人
+                      {SPECIALTIES[city.specialtyId]?.name} · {city.population.toLocaleString()} 人 · 武將{' '}
+                      {cityGeneralCounts.get(city.id) ?? 0} 人
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', fontSize: 11.5 }}>

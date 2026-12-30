@@ -26,13 +26,14 @@ import { getFactionSummary } from '../engine/gameEngine';
 import { HISTORICAL_GENERALS_400 } from '../data/generals400';
 import { defaultMonthForSeason, HALF_MONTH_LABELS } from '../utils/calendar';
 import type { GameState } from '../types/game';
+import { FactionColorButton } from './FactionColorButton';
 
 interface TopBarProps {
   state: GameState;
   soundEnabled: boolean;
   onToggleSound: () => void;
   onEndTurn: () => void;
-  onFastForward?: (mode: 'month_end' | 'season_start') => void;
+  onChangeFactionColor?: (factionId: string, color: string, accentColor?: string) => void;
   onOpenCultureTrade: () => void;
   onOpenIntelligence: () => void;
   onOpenDiplomacy: () => void;
@@ -53,7 +54,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   soundEnabled,
   onToggleSound,
   onEndTurn,
-  onFastForward,
+  onChangeFactionColor,
   onOpenCultureTrade,
   onOpenIntelligence,
   onOpenDiplomacy,
@@ -116,10 +117,21 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }}
               />
             )}
-            <span
-              className="faction-dot"
-              style={{ backgroundColor: faction.color, width: 10, height: 10, flexShrink: 0 }}
-            />
+            {onChangeFactionColor ? (
+              <FactionColorButton
+                factionId={faction.id}
+                factionName={faction.name}
+                color={faction.color}
+                size={12}
+                title="點擊更改我方勢力顏色"
+                onChangeColor={onChangeFactionColor}
+              />
+            ) : (
+              <span
+                className="faction-dot"
+                style={{ backgroundColor: faction.color, width: 10, height: 10, flexShrink: 0 }}
+              />
+            )}
             <strong>{faction.name}</strong>
             <span className="hide-compact" style={{ color: '#bba98b', fontSize: 12 }}>
               {faction.rulerName}
@@ -228,26 +240,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button type="button" className="btn btn-sm btn-icon" onClick={onReturnTitle} title="回到主選單">
           <Home size={14} />
         </button>
-        {onFastForward && (
-          <>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onFastForward('month_end')}
-              title="快進至下個月上旬（遇戰事、事件或待裁決事項自動暫停）"
-            >
-              月底
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => onFastForward('season_start')}
-              title="快進至下一個季初（遇戰事、事件或待裁決事項自動暫停）"
-            >
-              下季
-            </button>
-          </>
-        )}
         <button
           type="button"
           className="btn btn-primary btn-next-turn"

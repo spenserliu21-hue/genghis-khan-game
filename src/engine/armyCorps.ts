@@ -306,7 +306,7 @@ export function detectArmySynergies(
   }
 
   // 2. 一門王室
-  const royals = gens.filter((g) => g.role === 'ruler' || g.role === 'royal');
+  const royals = gens.filter((g) => Boolean(g.isRuler) || g.role === 'royal');
   if (royals.length >= 2) {
     synergies.push({
       kind: 'royal',

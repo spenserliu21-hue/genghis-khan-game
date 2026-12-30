@@ -1,17 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Crown,
+  GripHorizontal,
   Handshake,
   PanelLeftOpen,
+  RotateCcw,
   ScrollText,
   Sparkles,
   Swords,
   Users,
 } from 'lucide-react';
+import { useDraggablePanel } from '../hooks/useDraggablePanel';
 import { CULTURES, UNIT_COSTS } from '../data/cultures';
 import { CARAVAN_COST } from '../data/trade';
-import { getCityUpgradeRequirement, getCityWorkingRadius } from '../engine/gameEngine';
+import { getCityUpgradeRequirement, getCityWorkingRadius, isGeneralBusy } from '../engine/gameEngine';
 import {
   ensureCityWarehouse,
   isPortOrRiverCity,
@@ -83,6 +86,17 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
 }) => {
   const [openCat, setOpenCat] = useState<MenuCategory | null>(null);
   const [pinnedCat, setPinnedCat] = useState<MenuCategory | null>(null);
+  const {
+    containerRef: cardRef,
+    isDragging: isCardDragging,
+    hasMoved: isCardMoved,
+    dragHandleProps: cardDragHandleProps,
+    resetOffset: resetCardOffset,
+    containerStyle: cardContainerStyle,
+  } = useDraggablePanel({
+    storageKey: 'gk_panel_offset_city_card',
+    reclampDeps: [cityId],
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -101,6 +115,20 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
   }, [cityId]);
 
   const city = state.cities[cityId];
+  const { cityGeneralCount, idleGeneralCount } = useMemo(() => {
+    if (!city) return { cityGeneralCount: 0, idleGeneralCount: 0 };
+    let total = 0;
+    let idle = 0;
+    for (const g of Object.values(state.generals)) {
+      if (g.status === 'active' && g.cityId === city.id && g.factionId === city.factionId) {
+        total += 1;
+        if (!isGeneralBusy(state, g.id)) {
+          idle += 1;
+        }
+      }
+    }
+    return { cityGeneralCount: total, idleGeneralCount: idle };
+  }, [state, city]);
   if (!city || city.factionId !== state.playerFactionId) return null;
 
   const wh = ensureCityWarehouse(city);
@@ -420,26 +448,56 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
   return (
     <>
       {/* 左下精簡都市狀態小卡 */}
-      <div className="san11-city-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <div>
-            <strong style={{ fontSize: 15, color: '#f5d996' }}>
-              {city.name} Lv.{city.scale}
-            </strong>
-            <span style={{ fontSize: 11, color: '#d8c298', marginLeft: 6 }}>
-              {CULTURES[city.culture]?.shortName}・腹地{radius}格
-              {isPort ? '・港' : ''}
-            </span>
+      <div
+        ref={cardRef}
+        className={`san11-city-card${isCardDragging ? ' is-dragging' : ''}`}
+        style={cardContainerStyle}
+        onPointerDown={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+      >
+        <div
+          className="san11-city-card-header"
+          title="按住拖曳移動城市資料視窗"
+          {...cardDragHandleProps}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+            <GripHorizontal size={13} className="panel-drag-grip" />
+            <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <strong style={{ fontSize: 15, color: '#f5d996' }}>
+                {city.name} Lv.{city.scale}
+              </strong>
+              <span style={{ fontSize: 11, color: '#d8c298', marginLeft: 6 }}>
+                {CULTURES[city.culture]?.shortName}・腹地{radius}格
+                {isPort ? '・港' : ''}
+              </span>
+            </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={onOpenSidePanel}
-            title="開啟完整都市側欄（含招募與詳情）"
-            style={{ padding: '2px 7px', fontSize: 11 }}
-          >
-            <PanelLeftOpen size={12} /> 詳情
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            {isCardMoved && (
+              <button
+                type="button"
+                className="panel-reset-btn"
+                data-no-drag="true"
+                title="恢復預設位置"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  resetCardOffset();
+                }}
+              >
+                <RotateCcw size={11} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm"
+              data-no-drag="true"
+              onClick={onOpenSidePanel}
+              title="開啟完整都市側欄（含招募與詳情）"
+              style={{ padding: '2px 7px', fontSize: 11 }}
+            >
+              <PanelLeftOpen size={12} /> 詳情
+            </button>
+          </div>
         </div>
         <div className="san11-city-stats">
           <span>人口 {city.population.toLocaleString()}</span>
@@ -458,7 +516,9 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
           <span>艦 {wh.warships}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#bfa985', marginTop: 3 }}>
-          <span>太守：{gov?.name ?? '未任'}</span>
+          <span title={`駐城現役武將 ${cityGeneralCount} 人（閒置 ${idleGeneralCount} 人）`}>
+            太守：{gov?.name ?? '未任'} · 武將 {cityGeneralCount}
+          </span>
           {activeJobs.length > 0 && (
             <span style={{ color: '#ffd97d' }}>
               <Sparkles size={10} style={{ verticalAlign: 'middle' }} />{' '}

@@ -1,16 +1,29 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Film,
   Gift,
   Heart,
   MessageCircle,
+  Mic,
+  MicOff,
   Moon,
   Music,
+  ScrollText,
   Sparkles,
   Users,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { CULTURES } from '../data/cultures';
+import {
+  buildBanquetActionBeats,
+  buildBanquetOpeningBeats,
+  buildBedchamberGreetingBeat,
+  buildGuestGreetingBeat,
+  buildQuizResultBeats,
+  type BanquetDialogueBeat,
+} from '../data/banquetDialogues';
 import {
   answerBanquetQuiz,
   BANQUET_ACTION_COSTS,
@@ -34,6 +47,17 @@ import {
 import type { GameState } from '../types/game';
 import { playBanquetBandPhrase, playSfx } from '../utils/sound';
 import { resolveConsortDisplay, resolveConsortPortraitUrl } from '../utils/consortPhotoStore';
+import {
+  BANQUET_BEDCHAMBER_SCENE_URL,
+  BANQUET_SCENE_FALLBACK_CULTURE,
+  getBanquetSceneImageUrl,
+} from '../utils/banquetMedia';
+import {
+  isBanquetVoiceSupported,
+  speakBanquetLine,
+  stopBanquetSpeech,
+} from '../utils/banquetVoice';
+import { BanquetStage } from './BanquetStage';
 
 const SECRET_BEDCHAMBER_SLIDES = [
   '/assets/consorts/JPG/224751_0.jpg',
@@ -75,13 +99,20 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
 
   const [session, setSession] = useState<BanquetSession | null>(null);
   const [activeGuestId, setActiveGuestId] = useState<string | null>(null);
-  const [quizFeedback, setQuizFeedback] = useState<{
-    correct: boolean;
-    consortName: string;
-    correctAnswer: string;
-    question: string;
-  } | null>(null);
-  const [bandPulse, setBandPulse] = useState(0);
+  const [dialogueQueue, setDialogueQueue] = useState<BanquetDialogueBeat[]>([]);
+  const [beatIndex, setBeatIndex] = useState(0);
+  const [actionSeq, setActionSeq] = useState(1);
+
+  const [voiceEnabled, setVoiceEnabled] = useState(soundEnabled && isBanquetVoiceSupported());
+  const [autoBandEnabled, setAutoBandEnabled] = useState(soundEnabled);
+  const [showLogs, setShowLogs] = useState(false);
+  const [showVideoSlots, setShowVideoSlots] = useState(false);
+
+  // 方案 C：本機即時預覽影片 Blob URL（關閉 modal 自動釋放）
+  const [customSceneVideoUrl, setCustomSceneVideoUrl] = useState<string | null>(null);
+  const [customConsortVideoUrls, setCustomConsortVideoUrls] = useState<Record<string, string>>({});
+  const objectUrlsRef = useRef<string[]>([]);
+
   const [bedchamberChoiceId, setBedchamberChoiceId] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [secretSlideIndex, setSecretSlideIndex] = useState<number | null>(null);
@@ -94,12 +125,59 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
     selectedConsortIds.length
   );
 
-  // 文化樂隊律動動畫
+  const currentBeat = dialogueQueue[beatIndex] ?? null;
+  const hasMoreBeats = beatIndex + 1 < dialogueQueue.length;
+
+  // 離開宴會時停止語音並釋放 Blob URL
   useEffect(() => {
-    if (!session || session.phase !== 'banquet') return;
-    const t = window.setInterval(() => setBandPulse((p) => p + 1), 450);
+    const urls = objectUrlsRef.current;
+    return () => {
+      stopBanquetSpeech();
+      for (const u of urls) {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
+  // 文化宮廷樂隊自動伴奏（方案 B）
+  useEffect(() => {
+    if (!session || session.phase !== 'banquet' || !autoBandEnabled || !soundEnabled) return;
+    const t = window.setInterval(() => {
+      playBanquetBandPhrase(theme.notes, true);
+    }, 7000);
     return () => window.clearInterval(t);
-  }, [session?.phase]);
+  }, [session?.phase, autoBandEnabled, soundEnabled, theme.notes]);
+
+  // 語音朗讀當前對話 beat（方案 B）
+  const speakBeat = (beat: BanquetDialogueBeat | null, guestKind?: 'general' | 'consort') => {
+    if (!beat || !voiceEnabled) return;
+    const role =
+      beat.speaker === 'ruler'
+        ? 'ruler'
+        : beat.speaker === 'narrator'
+          ? 'narrator'
+          : guestKind === 'consort'
+            ? 'consort'
+            : 'general';
+    speakBanquetLine(beat.text, role, voiceEnabled);
+  };
+
+  useEffect(() => {
+    if (!session || session.phase !== 'banquet' || session.pendingQuiz) return;
+    const guest = session.guests.find((g) => g.id === activeGuestId) ?? session.guests[0];
+    speakBeat(currentBeat, guest?.kind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentBeat?.id, voiceEnabled, session?.phase, session?.pendingQuiz]);
+
+  // 考題出現時朗讀考題
+  useEffect(() => {
+    if (!session?.pendingQuiz || !voiceEnabled) return;
+    speakBanquetLine(session.pendingQuiz.question, 'consort', voiceEnabled);
+  }, [session?.pendingQuiz?.questionId, session?.pendingQuiz?.question, voiceEnabled]);
 
   // 進入寢宮預設選第一位滿好感妃子
   useEffect(() => {
@@ -131,6 +209,19 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
       window.clearTimeout(timer);
     };
   }, [secretSlideIndex, pendingFinishedSession]);
+
+  const registerCustomVideo = (file: File | undefined, kind: 'scene' | 'consort', targetId?: string) => {
+    if (!file) return;
+    const blobUrl = URL.createObjectURL(file);
+    objectUrlsRef.current.push(blobUrl);
+    if (kind === 'scene') {
+      setCustomSceneVideoUrl(blobUrl);
+      onNotify(`已掛載背景影片預覽：${file.name}`, 'info');
+    } else if (targetId) {
+      setCustomConsortVideoUrls((prev) => ({ ...prev, [targetId]: blobUrl }));
+      onNotify(`已掛載人物影片預覽：${file.name}`, 'info');
+    }
+  };
 
   const toggleGeneral = (id: string) => {
     setInviteError(null);
@@ -173,8 +264,24 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
     }
     onStartBanquet(res.state);
     setSession(res.session);
-    setActiveGuestId(res.session.guests[0]?.id ?? null);
-    playBanquetBandPhrase(theme.notes, soundEnabled);
+    const firstGuest = res.session.guests[0];
+    setActiveGuestId(firstGuest?.id ?? null);
+    setDialogueQueue(buildBanquetOpeningBeats(res.session, firstGuest));
+    setBeatIndex(0);
+    if (soundEnabled) {
+      playBanquetBandPhrase(theme.notes, true);
+    }
+  };
+
+  const handleSelectGuest = (guestId: string) => {
+    if (!session || guestId === activeGuestId) return;
+    setActiveGuestId(guestId);
+    const guest = session.guests.find((g) => g.id === guestId);
+    if (guest && !session.pendingQuiz) {
+      setDialogueQueue([buildGuestGreetingBeat(session, guest)]);
+      setBeatIndex(0);
+      playSfx('click', soundEnabled);
+    }
   };
 
   const handleAction = (action: BanquetActionType) => {
@@ -185,10 +292,38 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
       return;
     }
     setSession(res.session);
+    const updatedGuest = res.session.guests.find((g) => g.id === activeGuestId);
+    const nextSeed = actionSeq + 1;
+    setActionSeq(nextSeed);
+
+    if (updatedGuest) {
+      const afterValue =
+        updatedGuest.kind === 'consort'
+          ? updatedGuest.affection ?? 0
+          : updatedGuest.loyalty ?? 80;
+      const beats = buildBanquetActionBeats({
+        session: res.session,
+        action,
+        guest: updatedGuest,
+        delta: res.delta ?? 0,
+        afterValue,
+        seed: nextSeed,
+        quizTriggered: res.quizTriggered,
+      });
+      setDialogueQueue(beats);
+      setBeatIndex(0);
+    }
+
     if (res.quizTriggered) {
-      playSfx('milestone', soundEnabled);
+      playSfx('banquet_quiz', soundEnabled);
+    } else if (action === 'gift_consort') {
+      playSfx('banquet_gift', soundEnabled);
+    } else if (action === 'talk_general') {
+      playSfx('banquet_toast', soundEnabled);
+    } else if ((res.delta ?? 0) >= 12 || (updatedGuest?.affection ?? 0) >= 100) {
+      playSfx('banquet_heart', soundEnabled);
     } else {
-      playSfx(action === 'gift_consort' ? 'coin' : 'click', soundEnabled);
+      playSfx('click', soundEnabled);
     }
   };
 
@@ -198,17 +333,20 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
     const res = answerBanquetQuiz(session, optionIndex);
     if (!res.ok) return;
     setSession(res.session);
-    setQuizFeedback({
-      correct: Boolean(res.correct),
+    const beats = buildQuizResultBeats({
       consortName: q.consortName,
+      rulerName: session.rulerName,
+      correct: Boolean(res.correct),
       correctAnswer: res.correctAnswer ?? '',
-      question: q.question,
     });
-    playSfx(res.correct ? 'milestone' : 'demolish', soundEnabled);
+    setDialogueQueue(beats);
+    setBeatIndex(0);
+    playSfx(res.correct ? 'banquet_heart' : 'demolish', soundEnabled);
   };
 
   const handleEndHall = () => {
     if (!session) return;
+    stopBanquetSpeech();
     const next = finishBanquetHall(session);
     if (next.phase === 'finished') {
       onFinishBanquet(next);
@@ -220,6 +358,7 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
 
   const handleBedchamberConfirm = () => {
     if (!session || !bedchamberChoiceId) return;
+    stopBanquetSpeech();
     const res = resolveBedchamberNight(session, bedchamberChoiceId);
     if (!res.ok) return;
     playSfx(res.conceived ? 'milestone' : 'turn', soundEnabled);
@@ -232,11 +371,9 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
     setSession(res.session);
   };
 
-  const handlePlayBand = () => {
-    playBanquetBandPhrase(theme.notes, soundEnabled);
-  };
-
   if (!city || !faction) return null;
+
+  const inviteSceneImg = getBanquetSceneImageUrl(city.culture);
 
   /* -------------------- 階段 1：邀請入席 -------------------- */
   if (!session) {
@@ -248,7 +385,7 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
           style={{
             background: theme.bgGradient,
             border: `1px solid ${theme.accentColor}`,
-            maxWidth: 920,
+            maxWidth: 940,
             width: '94vw',
           }}
         >
@@ -270,7 +407,29 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
             </button>
           </div>
 
-          <div className="modal-body" style={{ overflowY: 'auto', maxHeight: '72vh' }}>
+          <div className="modal-body" style={{ overflowY: 'auto', maxHeight: '76vh' }}>
+            <div className="banquet-invite-banner">
+              <img
+                src={inviteSceneImg}
+                alt={theme.hallTitle}
+                onError={(e) => {
+                  const el = e.currentTarget as HTMLImageElement;
+                  const fb = getBanquetSceneImageUrl(
+                    BANQUET_SCENE_FALLBACK_CULTURE[city.culture] ?? 'mongol'
+                  );
+                  if (!el.src.endsWith(fb)) el.src = fb;
+                }}
+              />
+              <div className="banquet-invite-banner-overlay">
+                <strong style={{ fontSize: 16, color: '#fff3d6' }}>
+                  {theme.hallTitle}・電影級影像對話劇場
+                </strong>
+                <span style={{ fontSize: 11.5, color: '#e2d2b5' }}>
+                  支援雙人對談立繪、文化樂曲與語音朗讀，亦支援掛載自訂 MP4/WebM 背景與后妃動態影像
+                </span>
+              </div>
+            </div>
+
             {!startCheck.allowed && (
               <div
                 style={{
@@ -339,7 +498,7 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                 {candidates.generals.length === 0 ? (
                   <div style={{ fontSize: 12.5, color: '#bba98b' }}>此城暫無其他可邀請將軍。</div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
                     {candidates.generals.map((g) => {
                       const picked = selectedGeneralIds.includes(g.id);
                       return (
@@ -394,7 +553,7 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                   <strong>後宮妃子（每人金 {BANQUET_CONSORT_COST}，滿好感入寢宮）</strong>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
                   {candidates.availableConsorts.map((raw) => {
                     const c = resolveConsortDisplay(raw);
                     const cPhoto = resolveConsortPortraitUrl(raw.id, c.portraitUrl, raw.name);
@@ -556,21 +715,28 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
     );
   }
 
-  /* -------------------- 階段 3：夜晚寢宮 -------------------- */
+  /* -------------------- 階段 3：夜晚寢宮（影像劇場版） -------------------- */
   if (session.phase === 'bedchamber') {
     const candidatesFull = session.guests.filter((g) =>
       session.bedchamberCandidateIds.includes(g.id)
     );
+    const chosenGuest =
+      candidatesFull.find((g) => g.id === bedchamberChoiceId) ?? candidatesFull[0] ?? null;
+    const rulerPortrait = state.generals[session.rulerId]?.portraitUrl;
+    const bedBeat = chosenGuest
+      ? buildBedchamberGreetingBeat(chosenGuest.name, chosenGuest.culture)
+      : null;
+
     return (
       <div className="modal-backdrop">
         <div
-          className="modal-box"
+          className="modal-box modal-lg"
           onClick={(e) => e.stopPropagation()}
           style={{
             background: 'linear-gradient(160deg, #131129 0%, #2a1c3f 55%, #160f24 100%)',
             border: '1px solid #d6a4f0',
-            maxWidth: 680,
-            width: '92vw',
+            maxWidth: 960,
+            width: '94vw',
           }}
         >
           <div className="modal-header" style={{ borderBottomColor: 'rgba(214,164,240,0.3)' }}>
@@ -578,69 +744,84 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
               <Moon size={18} color="#f5d487" />
               <span>夜晚寢宮・良宵佳期（{session.cityName}）</span>
             </div>
+            <span style={{ fontSize: 12, color: '#e9daf5' }}>
+              若喜懷龍嗣，將於 {BANQUET_PREGNANCY_COOLDOWN_TURNS} 回合後臨盆
+            </span>
           </div>
-          <div className="modal-body">
-            <p style={{ fontSize: 13.5, color: '#e9daf5', lineHeight: 1.7 }}>
-              宴會散席，月色如水。以下妃子本場好感度已達 <strong>100%</strong>，請選擇今晚臨幸對象
-              （若喜懷龍嗣，妃子將於 <strong>{BANQUET_PREGNANCY_COOLDOWN_TURNS} 回合</strong>後臨盆，期間暫不出現於宴會名單）：
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 10, margin: '12px 0' }}>
-              {candidatesFull.map((raw) => {
-                const c = resolveConsortDisplay(raw);
-                const photoUrl = resolveConsortPortraitUrl(raw.id, c.portraitUrl, raw.name);
-                const picked = bedchamberChoiceId === raw.id;
-                return (
-                  <button
-                    key={raw.id}
-                    type="button"
-                    onClick={() => setBedchamberChoiceId(raw.id)}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: 12,
-                      borderRadius: 10,
-                      border: `2px solid ${picked ? '#f5d487' : 'rgba(255,255,255,0.2)'}`,
-                      background: picked ? 'rgba(245,212,135,0.16)' : 'rgba(0,0,0,0.3)',
-                      color: '#fff6e5',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {photoUrl && (
-                      <img
-                        src={photoUrl}
-                        alt={c.name}
-                        style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover', border: '2px solid #f5d487' }}
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = 'none';
-                        }}
-                      />
-                    )}
-                    <strong style={{ fontSize: 14 }}>{c.name}</strong>
-                    <span style={{ fontSize: 11.5, color: '#ffb8cc' }}>
-                      {CULTURES[c.culture ?? 'mongol']?.shortName} · 好感 100%
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => onFinishBanquet({ ...session, phase: 'finished' })}
-              >
-                今夜歇息（直接返回）
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={!bedchamberChoiceId}
-                onClick={handleBedchamberConfirm}
-              >
-                共度良宵
-              </button>
+          <div className="modal-body" style={{ padding: '10px 14px 14px' }}>
+            {candidatesFull.length > 1 && (
+              <div className="banquet-seat-strip">
+                {candidatesFull.map((raw) => {
+                  const c = resolveConsortDisplay(raw);
+                  const photoUrl = resolveConsortPortraitUrl(raw.id, c.portraitUrl, raw.name);
+                  const picked = bedchamberChoiceId === raw.id;
+                  return (
+                    <button
+                      key={raw.id}
+                      type="button"
+                      className={`banquet-seat-chip is-consort${picked ? ' is-active' : ''}`}
+                      onClick={() => setBedchamberChoiceId(raw.id)}
+                    >
+                      {photoUrl && (
+                        <img
+                          src={photoUrl}
+                          alt={c.name}
+                          className="banquet-seat-avatar"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = 'none';
+                          }}
+                        />
+                      )}
+                      <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700 }}>{c.name}</div>
+                        <div style={{ fontSize: 10.5, color: '#ffb8cc' }}>好感 100%</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <BanquetStage
+              session={session}
+              rulerPortraitUrl={rulerPortrait}
+              activeGuest={chosenGuest}
+              currentBeat={bedBeat}
+              hasMoreBeats={false}
+              onAdvanceBeat={() => {}}
+              pendingQuiz={null}
+              onAnswerQuiz={() => {}}
+              isBedchamber
+              customSceneVideoUrl={null}
+              customConsortVideoUrl={
+                chosenGuest ? customConsortVideoUrls[chosenGuest.id] ?? null : null
+              }
+              accentColor="#d6a4f0"
+              voiceEnabled={voiceEnabled}
+              onSpeakCurrent={() => bedBeat && speakBeat(bedBeat, 'consort')}
+            />
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 }}>
+              <span style={{ fontSize: 12, color: '#cbb7df' }}>
+                背景圖路徑：<code>{BANQUET_BEDCHAMBER_SCENE_URL}</code>
+              </span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => onFinishBanquet({ ...session, phase: 'finished' })}
+                >
+                  今夜歇息（直接返回）
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!bedchamberChoiceId}
+                  onClick={handleBedchamberConfirm}
+                >
+                  共度良宵
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -692,7 +873,7 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                 <img
                   src={outcomePhoto}
                   alt={outcomeDisplay?.name ?? outcome.consortName}
-                  style={{ width: 68, height: 68, borderRadius: '50%', objectFit: 'cover', border: '2px solid #f5d487' }}
+                  style={{ width: 78, height: 78, borderRadius: '50%', objectFit: 'cover', border: '2px solid #f5d487' }}
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).style.display = 'none';
                   }}
@@ -721,9 +902,11 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
     );
   }
 
-  /* -------------------- 階段 2：宴會廳互動 -------------------- */
-  const activeGuest = session.guests.find((g) => g.id === activeGuestId) ?? session.guests[0];
+  /* -------------------- 階段 2：電影級 AVG 宴會影像對話劇場 -------------------- */
+  const activeGuest = session.guests.find((g) => g.id === activeGuestId) ?? session.guests[0] ?? null;
+  const rulerPortraitUrl = state.generals[session.rulerId]?.portraitUrl;
   const staminaPct = Math.round((session.stamina / session.maxStamina) * 100);
+  const voiceSupported = isBanquetVoiceSupported();
 
   return (
     <div className="modal-backdrop">
@@ -733,37 +916,31 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
         style={{
           background: theme.bgGradient,
           border: `1px solid ${theme.accentColor}`,
-          maxWidth: 1020,
+          maxWidth: 1080,
           width: '96vw',
-          position: 'relative',
+          maxHeight: '94vh',
+          display: 'flex',
+          flexDirection: 'column',
         }}
       >
-        <div className="modal-header" style={{ borderBottomColor: 'rgba(255,255,255,0.16)' }}>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 16 }}>
+        <div className="modal-header" style={{ borderBottomColor: 'rgba(255,255,255,0.14)', padding: '10px 14px' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: 15.5 }}>
               {theme.hallTitle} — {session.cityName}
             </div>
-            <div style={{ fontSize: 11.5, color: '#e2d2b5', fontWeight: 400 }}>
-              服飾：{theme.attireLabel} ｜ 君主：{session.rulerName}
+            <div style={{ fontSize: 11, color: '#e2d2b5', fontWeight: 400 }}>
+              {theme.bandName}（{theme.instruments.join('・')}）｜ 君主：{session.rulerName}
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ minWidth: 150 }}>
-              <div style={{ fontSize: 11.5, display: 'flex', justifyContent: 'space-between' }}>
-                <span>君主體力</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            <div style={{ minWidth: 120, marginRight: 4 }}>
+              <div style={{ fontSize: 11, display: 'flex', justifyContent: 'space-between' }}>
+                <span>體力</span>
                 <strong style={{ color: theme.accentColor }}>
-                  {session.stamina} / {session.maxStamina}
+                  {session.stamina}/{session.maxStamina}
                 </strong>
               </div>
-              <div
-                style={{
-                  height: 7,
-                  borderRadius: 99,
-                  background: 'rgba(0,0,0,0.45)',
-                  overflow: 'hidden',
-                  marginTop: 2,
-                }}
-              >
+              <div style={{ height: 6, borderRadius: 99, background: 'rgba(0,0,0,0.45)', overflow: 'hidden', marginTop: 2 }}>
                 <div
                   style={{
                     width: `${staminaPct}%`,
@@ -775,192 +952,253 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                 />
               </div>
             </div>
+            {voiceSupported && (
+              <button
+                type="button"
+                className={`btn btn-sm${voiceEnabled ? ' btn-primary' : ''}`}
+                title="切換角色語音朗讀"
+                onClick={() => {
+                  const next = !voiceEnabled;
+                  setVoiceEnabled(next);
+                  if (!next) stopBanquetSpeech();
+                }}
+              >
+                {voiceEnabled ? <Mic size={13} /> : <MicOff size={13} />} 語音
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn btn-sm${autoBandEnabled ? ' btn-primary' : ''}`}
+              title="切換文化樂隊自動伴奏"
+              onClick={() => {
+                const next = !autoBandEnabled;
+                setAutoBandEnabled(next);
+                if (next && soundEnabled) playBanquetBandPhrase(theme.notes, true);
+              }}
+            >
+              {autoBandEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />} 樂隊
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm${showVideoSlots ? ' btn-primary' : ''}`}
+              title="影像槽（MP4/WebM 背景與后妃動態短片）"
+              onClick={() => setShowVideoSlots((v) => !v)}
+            >
+              <Film size={13} /> 影像槽
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm${showLogs ? ' btn-primary' : ''}`}
+              title="切換對話紀錄"
+              onClick={() => setShowLogs((v) => !v)}
+            >
+              <ScrollText size={13} /> 紀錄
+            </button>
             <button type="button" className="btn btn-sm btn-primary" onClick={handleEndHall}>
               結束宴會
             </button>
           </div>
         </div>
 
-        <div
-          className="modal-body"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 220px',
-            gap: 12,
-            maxHeight: '75vh',
-            overflowY: 'auto',
-          }}
-        >
-          {/* 左側：入席賓客與互動操作 */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
-                gap: 8,
-              }}
-            >
-              {session.guests.map((g) => {
-                const isSelected = activeGuest?.id === g.id;
-                const isConsort = g.kind === 'consort';
-                const displayGuest = isConsort ? resolveConsortDisplay(g) : g;
-                const guestPhoto = isConsort
-                  ? resolveConsortPortraitUrl(g.id, displayGuest.portraitUrl, g.name)
-                  : g.portraitUrl;
-                const aff = g.affection ?? 0;
-                const meta = isConsort ? TENDENCY_META[displayGuest.tendency ?? 'scholarship'] : null;
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => setActiveGuestId(g.id)}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 4,
-                      padding: '8px 6px',
-                      borderRadius: 8,
-                      border: `2px solid ${
-                        isSelected
-                          ? isConsort
-                            ? '#ff9bb3'
-                            : theme.accentColor
-                          : 'rgba(255,255,255,0.16)'
-                      }`,
-                      background: isSelected ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.34)',
-                      color: '#fff6e5',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {guestPhoto && (
-                      <img
-                        src={guestPhoto}
-                        alt={displayGuest.name}
-                        style={{
-                          width: 48,
-                          height: 48,
-                          borderRadius: '50%',
-                          objectFit: 'cover',
-                          border: `2px solid ${isConsort ? '#ff9bb3' : theme.accentColor}`,
-                        }}
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = 'none';
-                        }}
-                      />
-                    )}
-                    <div style={{ fontWeight: 700, fontSize: 12.5 }}>{displayGuest.name}</div>
-                    {isConsort ? (
-                      <>
-                        <div style={{ fontSize: 10.5, color: '#f3d7c0' }}>
-                          {CULTURES[g.culture ?? 'mongol']?.shortName} · {meta?.label}
-                        </div>
-                        <div style={{ width: '90%', fontSize: 10.5, color: '#ffb8cc' }}>
-                          好感 {aff}%{aff >= 100 ? ' ♥ 滿' : ''}
-                          <div
-                            style={{
-                              height: 5,
-                              background: 'rgba(0,0,0,0.5)',
-                              borderRadius: 99,
-                              marginTop: 2,
-                              overflow: 'hidden',
-                            }}
-                          >
-                            <div
-                              style={{
-                                width: `${aff}%`,
-                                height: '100%',
-                                background: aff >= 100 ? '#ff6fa0' : '#ff9bb3',
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </>
-                    ) : (
-                      <div style={{ fontSize: 11, color: '#d8c298' }}>
-                        將軍 · 忠誠 {g.loyalty}/100
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 互動按鈕列 */}
-            {activeGuest && (
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  background: 'rgba(0,0,0,0.38)',
-                  border: '1px solid rgba(255,255,255,0.14)',
-                }}
-              >
-                <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-                  目前對象：<strong>{activeGuest.name}</strong>
-                  {activeGuest.kind === 'consort' && (
-                    <span style={{ color: '#f3d7c0', marginLeft: 8 }}>
-                      傾向：{TENDENCY_META[activeGuest.tendency ?? 'scholarship'].label}（
-                      {TENDENCY_META[activeGuest.tendency ?? 'scholarship'].hint}）
-                    </span>
+        <div className="modal-body" style={{ padding: '10px 14px 12px', overflowY: 'auto' }}>
+          {/* 上方席位切換列（最多 8 席） */}
+          <div className="banquet-seat-strip" style={{ ['--banquet-accent' as string]: theme.accentColor }}>
+            {session.guests.map((g) => {
+              const isSelected = activeGuest?.id === g.id;
+              const isConsort = g.kind === 'consort';
+              const displayGuest = isConsort ? resolveConsortDisplay(g) : g;
+              const guestPhoto = isConsort
+                ? resolveConsortPortraitUrl(g.id, displayGuest.portraitUrl, g.name)
+                : g.portraitUrl;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`banquet-seat-chip${isConsort ? ' is-consort' : ''}${
+                    isSelected ? ' is-active' : ''
+                  }`}
+                  onClick={() => handleSelectGuest(g.id)}
+                >
+                  {guestPhoto && (
+                    <img
+                      src={guestPhoto}
+                      alt={displayGuest.name}
+                      className="banquet-seat-avatar"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = 'none';
+                      }}
+                    />
                   )}
-                </div>
+                  <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700 }}>{displayGuest.name}</div>
+                    <div style={{ fontSize: 10.5, color: isConsort ? '#ffb8cc' : '#d8c298' }}>
+                      {isConsort
+                        ? `好感 ${g.affection ?? 0}%${(g.affection ?? 0) >= 100 ? ' ♥' : ''}`
+                        : `忠誠 ${g.loyalty ?? 80}`}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
 
-                {activeGuest.kind === 'consort' ? (
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      disabled={session.stamina < BANQUET_ACTION_COSTS.talk_consort || Boolean(session.pendingQuiz)}
-                      onClick={() => handleAction('talk_consort')}
-                    >
-                      <MessageCircle size={14} /> 與妃子說話（體力 −2）
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      disabled={session.stamina < BANQUET_ACTION_COSTS.listen_consort || Boolean(session.pendingQuiz)}
-                      onClick={() => handleAction('listen_consort')}
-                    >
-                      <Sparkles size={14} /> 聽妃子說話（體力 −1・考題機率高）
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      disabled={session.stamina < BANQUET_ACTION_COSTS.gift_consort || Boolean(session.pendingQuiz)}
-                      onClick={() => handleAction('gift_consort')}
-                    >
-                      <Gift size={14} /> 送妃子禮物（體力 −2）
-                    </button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      disabled={session.stamina < BANQUET_ACTION_COSTS.talk_general}
-                      onClick={() => handleAction('talk_general')}
-                    >
-                      <MessageCircle size={14} /> 跟將軍說話（體力 −2・提升忠誠）
-                    </button>
-                  </div>
+          {/* 中央電影級 16:9 AVG 影像對話舞台 */}
+          <BanquetStage
+            session={session}
+            rulerPortraitUrl={rulerPortraitUrl}
+            activeGuest={activeGuest}
+            currentBeat={currentBeat}
+            hasMoreBeats={hasMoreBeats}
+            onAdvanceBeat={() => setBeatIndex((i) => Math.min(dialogueQueue.length - 1, i + 1))}
+            pendingQuiz={session.pendingQuiz}
+            onAnswerQuiz={handleAnswerQuiz}
+            customSceneVideoUrl={customSceneVideoUrl}
+            customConsortVideoUrl={
+              activeGuest ? customConsortVideoUrls[activeGuest.id] ?? null : null
+            }
+            accentColor={theme.accentColor}
+            voiceEnabled={voiceEnabled}
+            onSpeakCurrent={() => speakBeat(currentBeat, activeGuest?.kind)}
+          />
+
+          {/* 下方精簡互動指令列 */}
+          {activeGuest && (
+            <div className="banquet-action-bar">
+              <div style={{ fontSize: 12, color: '#ead8b8' }}>
+                對象：<strong>{activeGuest.name}</strong>
+                {activeGuest.kind === 'consort' && (
+                  <span style={{ color: '#ffd0de', marginLeft: 8 }}>
+                    {TENDENCY_META[activeGuest.tendency ?? 'scholarship'].label}（
+                    {TENDENCY_META[activeGuest.tendency ?? 'scholarship'].hint}）
+                  </span>
                 )}
               </div>
-            )}
 
-            {/* 即時對話紀錄 */}
-            <div
-              style={{
-                padding: '8px 12px',
-                borderRadius: 8,
-                background: 'rgba(0,0,0,0.34)',
-                maxHeight: 150,
-                overflowY: 'auto',
-                fontSize: 12.5,
-                lineHeight: 1.65,
-                color: '#f0e2c6',
-              }}
-            >
+              {activeGuest.kind === 'consort' ? (
+                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={session.stamina < BANQUET_ACTION_COSTS.talk_consort || Boolean(session.pendingQuiz)}
+                    onClick={() => handleAction('talk_consort')}
+                  >
+                    <MessageCircle size={13} /> 與妃子說話（−2）
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={session.stamina < BANQUET_ACTION_COSTS.listen_consort || Boolean(session.pendingQuiz)}
+                    onClick={() => handleAction('listen_consort')}
+                  >
+                    <Sparkles size={13} /> 聽妃子說話（−1・考題高）
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={session.stamina < BANQUET_ACTION_COSTS.gift_consort || Boolean(session.pendingQuiz)}
+                    onClick={() => handleAction('gift_consort')}
+                  >
+                    <Gift size={13} /> 送妃子禮物（−2）
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={session.stamina < BANQUET_ACTION_COSTS.talk_general}
+                    onClick={() => handleAction('talk_general')}
+                  >
+                    <MessageCircle size={13} /> 跟將軍把酒言歡（−2・提升忠誠）
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 方案 C：MP4/WebM 影像槽管理面板 */}
+          {showVideoSlots && (
+            <div className="banquet-slot-drawer">
+              <div style={{ fontWeight: 700, color: '#ffe39c', marginBottom: 6 }}>
+                真實影片槽（MP4 / WebM・有放影片自動播放，無影片自動回退寫實底圖）
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <div>
+                    背景影片目錄：<code>public/assets/banquet/videos/{session.cityCulture}.mp4</code>
+                  </div>
+                  <label className="btn btn-sm" style={{ marginTop: 5, display: 'inline-flex', cursor: 'pointer' }}>
+                    挑選本機背景影片預覽
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm"
+                      style={{ display: 'none' }}
+                      onChange={(e) => registerCustomVideo(e.target.files?.[0], 'scene')}
+                    />
+                  </label>
+                  {customSceneVideoUrl && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ marginLeft: 6 }}
+                      onClick={() => setCustomSceneVideoUrl(null)}
+                    >
+                      清除預覽
+                    </button>
+                  )}
+                </div>
+                <div>
+                  <div>
+                    {activeGuest?.kind === 'consort' ? (
+                      <>
+                        妃子影片目錄：
+                        <code>
+                          public/assets/consorts/videos/{activeGuest.id}_talk.mp4
+                        </code>
+                      </>
+                    ) : (
+                      '請切換至妃子席位以掛載后妃動態影像。'
+                    )}
+                  </div>
+                  {activeGuest?.kind === 'consort' && (
+                    <>
+                      <label className="btn btn-sm" style={{ marginTop: 5, display: 'inline-flex', cursor: 'pointer' }}>
+                        挑選「{activeGuest.name}」影片預覽
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm"
+                          style={{ display: 'none' }}
+                          onChange={(e) =>
+                            registerCustomVideo(e.target.files?.[0], 'consort', activeGuest.id)
+                          }
+                        />
+                      </label>
+                      {customConsortVideoUrls[activeGuest.id] && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ marginLeft: 6 }}
+                          onClick={() =>
+                            setCustomConsortVideoUrls((prev) => {
+                              const next = { ...prev };
+                              delete next[activeGuest.id];
+                              return next;
+                            })
+                          }
+                        >
+                          清除預覽
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 可收合對話紀錄抽屜 */}
+          {showLogs && (
+            <div className="banquet-log-drawer">
               {session.logs.map((line, i) => (
                 <div
                   key={`${i}-${line}`}
@@ -973,201 +1211,8 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                 </div>
               ))}
             </div>
-          </div>
-
-          {/* 右側：文化樂隊演奏區 */}
-          <div
-            style={{
-              padding: 12,
-              borderRadius: 10,
-              background: 'rgba(0,0,0,0.42)',
-              border: `1px solid ${theme.accentColor}55`,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 10,
-              textAlign: 'center',
-            }}
-          >
-            <Music size={26} color={theme.accentColor} />
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: theme.accentColor }}>
-                {theme.bandName}
-              </div>
-              <div style={{ fontSize: 11, color: '#d8c298', marginTop: 2 }}>
-                {CULTURES[session.cityCulture]?.shortName}文化宮廷樂
-              </div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 5, height: 42 }}>
-              {[0, 1, 2, 3, 4].map((idx) => {
-                const h = 12 + ((bandPulse * 7 + idx * 11) % 28);
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      width: 8,
-                      height: h,
-                      borderRadius: 4,
-                      background: theme.accentColor,
-                      opacity: 0.85,
-                      transition: 'height 0.35s ease',
-                    }}
-                  />
-                );
-              })}
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%' }}>
-              {theme.instruments.map((inst) => (
-                <div
-                  key={inst}
-                  style={{
-                    fontSize: 11.5,
-                    padding: '3px 6px',
-                    borderRadius: 5,
-                    background: 'rgba(255,255,255,0.08)',
-                    color: '#f5e7cb',
-                  }}
-                >
-                  ♪ {inst}
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ width: '100%', marginTop: 'auto' }}
-              onClick={handlePlayBand}
-            >
-              <Volume2 size={13} /> 演奏樂曲
-            </button>
-          </div>
+          )}
         </div>
-
-        {/* 後宮考題覆蓋視窗 */}
-        {session.pendingQuiz && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: 'rgba(10, 6, 14, 0.86)',
-              borderRadius: 12,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 20,
-              zIndex: 20,
-            }}
-          >
-            <div
-              style={{
-                maxWidth: 520,
-                width: '100%',
-                padding: 20,
-                borderRadius: 12,
-                background: 'linear-gradient(155deg, #2d1c2e 0%, #1c1324 100%)',
-                border: '2px solid #f5d487',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                <img
-                  src={resolveConsortPortraitUrl(
-                    session.pendingQuiz.consortId,
-                    session.pendingQuiz.consortPortraitUrl
-                  )}
-                  alt={session.pendingQuiz.consortName}
-                    style={{
-                      width: 52,
-                      height: 52,
-                      borderRadius: '50%',
-                      objectFit: 'cover',
-                      border: '2px solid #f5d487',
-                    }}
-                  />
-                <div>
-                  <div style={{ color: '#f5d487', fontWeight: 700, fontSize: 15 }}>
-                    後宮考題 #{session.pendingQuiz.questionId}
-                  </div>
-                  <div style={{ fontSize: 12, color: '#f0d8ea' }}>
-                    「{session.pendingQuiz.consortName}」笑問道（答對好感度瞬間全滿！）
-                  </div>
-                </div>
-              </div>
-              <p style={{ fontSize: 15, color: '#fff8ea', lineHeight: 1.7, margin: '12px 0' }}>
-                {session.pendingQuiz.question}
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {session.pendingQuiz.options.map((opt, idx) => (
-                  <button
-                    key={`${idx}-${opt.text}`}
-                    type="button"
-                    className="btn"
-                    style={{
-                      justifyContent: 'flex-start',
-                      padding: '10px 14px',
-                      fontSize: 14,
-                    }}
-                    onClick={() => handleAnswerQuiz(idx)}
-                  >
-                    {idx + 1}. {opt.text}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 答題結果回饋視窗 */}
-        {quizFeedback && !session.pendingQuiz && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: 'rgba(10, 6, 14, 0.78)',
-              borderRadius: 12,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 20,
-              zIndex: 20,
-            }}
-          >
-            <div
-              style={{
-                maxWidth: 440,
-                width: '100%',
-                padding: 20,
-                borderRadius: 12,
-                background: '#221728',
-                border: `2px solid ${quizFeedback.correct ? '#7ddb8a' : '#f5a599'}`,
-                textAlign: 'center',
-              }}
-            >
-              <div
-                style={{
-                  fontSize: 18,
-                  fontWeight: 700,
-                  color: quizFeedback.correct ? '#7ddb8a' : '#f5a599',
-                  marginBottom: 8,
-                }}
-              >
-                {quizFeedback.correct ? '答對了！' : '答錯了'}
-              </div>
-              <div style={{ fontSize: 13.5, color: '#fff5e0', lineHeight: 1.7 }}>
-                {quizFeedback.correct
-                  ? `「${quizFeedback.consortName}」喜出望外，好感度瞬間全滿（100%）！`
-                  : `正解是「${quizFeedback.correctAnswer}」。下回再接再厲！`}
-              </div>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ marginTop: 14 }}
-                onClick={() => setQuizFeedback(null)}
-              >
-                繼續宴會
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
