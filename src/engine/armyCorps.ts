@@ -899,7 +899,6 @@ export function processArmyCorpsTurnMaintenance(
 }
 
 /** AI 自動組建正規軍團（1 主帥＋選配軍師＋1～2 部曲）。 */
-export const AI_CORPS_MIN_FOOD = 2000;
 
 /** 依勢力城市規模計算 AI 低糧煞車門檻（小國最低 800，每城 500）。 */
 export function getAiFoodMinThreshold(state: GameState, factionId: string): number {

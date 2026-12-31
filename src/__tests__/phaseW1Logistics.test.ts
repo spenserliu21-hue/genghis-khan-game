@@ -20,6 +20,7 @@ import {
   dispatchSupplyConvoy,
   ensureCityMarketStock,
   ensureCityWarehouse,
+  estimateSegmentedFoodTrade,
   executeMilitaryOrder,
   getCityGrainPriceInfo,
   getCityMarketCatalog,
@@ -509,5 +510,97 @@ describe('Phase W1 — 腹地擴張、城市倉庫、六線軍務、市集商貿
     const siegeInfo = getCityGrainPriceInfo(besieged, 'karakorum');
     expect(siegeInfo.factors.some((f) => f.label === '敵軍壓境搶糧' && f.multiplier === 1.25)).toBe(true);
     expect(siegeInfo.buyPrice).toBeGreaterThan(warInfo.buyPrice);
+  });
+
+  it('9. 分段計價（H2）：糧食單筆買賣按 1,000 石分段，浮動立即反映在下一段', () => {
+    const base = richMongol();
+    const autumnState: GameState = {
+      ...base,
+      season: 'autumn',
+      market: { ...base.market, grainEvent: null },
+    };
+    // 規模 5 都市秋季存貨 2,550 石；秋價 0.32 金/石（浮動前）。
+    expect(ensureCityMarketStock(autumnState, 'karakorum').food).toBe(2550);
+    const flatBuy = getCityGrainPriceInfo(autumnState, 'karakorum').buyPrice;
+    expect(flatBuy).toBe(0.32);
+
+    // 2,550 石分三段：1,000@0.32、1,000@0.35、550@0.38，合計 879（舊整筆 816）。
+    const est = estimateSegmentedFoodTrade(autumnState, 'karakorum', 'buy', 2550);
+    expect(est.segments).toEqual([
+      { qty: 1000, unitPrice: 0.32, total: 320 },
+      { qty: 1000, unitPrice: 0.35, total: 350 },
+      { qty: 550, unitPrice: 0.38, total: 209 },
+    ]);
+    expect(est.total).toBe(879);
+    expect(est.avgUnitPrice).toBe(0.34);
+
+    // 小額買賣不跨段，與整筆價一致。
+    const small = estimateSegmentedFoodTrade(autumnState, 'karakorum', 'buy', 500);
+    expect(small.segments).toHaveLength(1);
+    expect(small.total).toBe(160);
+
+    // 分段與當季累計淨量對齊：已買 500 石後再估 1,000 石，第一段只剩 500 石用現價。
+    const after500 = tradeCityMarket(autumnState, 'karakorum', {
+      action: 'buy',
+      kind: 'food',
+      quantity: 500,
+    });
+    expect(after500.ok).toBe(true);
+    const est2 = estimateSegmentedFoodTrade(after500.state, 'karakorum', 'buy', 1000);
+    expect(est2.segments).toEqual([
+      { qty: 500, unitPrice: 0.34, total: 170 },
+      { qty: 500, unitPrice: 0.35, total: 175 },
+    ]);
+    expect(est2.total).toBe(345);
+
+    // 實買 2,550 石扣金 879（非舊制 816），且 netBought 累計正確。
+    const goldBefore = autumnState.factions.mongol.gold;
+    const bought = tradeCityMarket(autumnState, 'karakorum', {
+      action: 'buy',
+      kind: 'food',
+      quantity: 2550,
+    });
+    expect(bought.ok).toBe(true);
+    expect(goldBefore - bought.state.factions.mongol.gold).toBe(879);
+    expect(bought.state.cities.karakorum.marketStock?.foodNetBought).toBe(2550);
+  });
+
+  it('10. 分段計價（H2）：秋買冬賣套利由舊制約 +31% 降至約 +15%', () => {
+    const base = richMongol();
+    const autumnState: GameState = {
+      ...base,
+      season: 'autumn',
+      market: { ...base.market, grainEvent: null },
+    };
+    const bought = tradeCityMarket(autumnState, 'karakorum', {
+      action: 'buy',
+      kind: 'food',
+      quantity: 2550,
+    });
+    expect(bought.ok).toBe(true);
+    const goldBeforeBuy = autumnState.factions.mongol.gold;
+
+    // 冬季跨季：市集重新進貨、淨量重設；賣 2,550 石分段 420+390+198＝1,008。
+    const winterState: GameState = {
+      ...bought.state,
+      season: 'winter',
+      market: { ...bought.state.market, grainEvent: null },
+    };
+    const sellEst = estimateSegmentedFoodTrade(winterState, 'karakorum', 'sell', 2550);
+    expect(sellEst.segments).toEqual([
+      { qty: 1000, unitPrice: 0.42, total: 420 },
+      { qty: 1000, unitPrice: 0.39, total: 390 },
+      { qty: 550, unitPrice: 0.36, total: 198 },
+    ]);
+    expect(sellEst.total).toBe(1008);
+    const sold = tradeCityMarket(winterState, 'karakorum', {
+      action: 'sell',
+      kind: 'food',
+      quantity: 2550,
+    });
+    expect(sold.ok).toBe(true);
+    const profit = sold.state.factions.mongol.gold - goldBeforeBuy;
+    expect(profit).toBe(129);
+    expect(profit / 879).toBeLessThan(0.2);
   });
 });

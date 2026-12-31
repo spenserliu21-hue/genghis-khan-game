@@ -30,6 +30,7 @@ import {
 } from './gameEngine';
 import { ensureCityWarehouse } from './militaryLogistics';
 import { getFactionCultureBonuses, grantFactionCulturePoints } from './cultureTree';
+import { getActiveFactionModifierValue } from './historicalEvents';
 import { wallRepairPerRound } from './tacticalBonuses';
 import {
   applyBattleMasteryToState,
@@ -432,6 +433,15 @@ export interface GrandBattleState {
   isAutoResolved?: boolean;
   capturedGenerals?: GrandBattleCaptive[];
   tacticDamageMult?: Record<string, number>;
+  /**
+   * 勢力生效中的計時攻防修正快照（開戰時取 `faction.modifiers`，與
+   * `tacticDamageMult` 同口徑）：「興文振武」全軍攻防 +6% 等事件類修正
+   * 皆由此進大會戰（H1）。戰術戰鬥由 `tacticalBattleSession` 逐單位傳入，
+   * 大會戰無 `state` 可讀，故開戰時快照；大會戰回合不推進遊戲回合，
+   * 快照在整場戰鬥期間有效。
+   */
+  factionAttackModifier?: Record<string, number>;
+  factionDefenseModifier?: Record<string, number>;
 }
 
 export interface GrandDamageResult {
@@ -1789,6 +1799,14 @@ export function createGrandBattle(
       [preview.attackerFactionId]: atkBonuses.tacticDamageMult,
       [preview.defenderFactionId]: defBonuses.tacticDamageMult,
     },
+    factionAttackModifier: {
+      [preview.attackerFactionId]: getActiveFactionModifierValue(state, preview.attackerFactionId, 'attack'),
+      [preview.defenderFactionId]: getActiveFactionModifierValue(state, preview.defenderFactionId, 'attack'),
+    },
+    factionDefenseModifier: {
+      [preview.attackerFactionId]: getActiveFactionModifierValue(state, preview.attackerFactionId, 'defense'),
+      [preview.defenderFactionId]: getActiveFactionModifierValue(state, preview.defenderFactionId, 'defense'),
+    },
     granaryBurned,
     sabotageOpenedGate,
     phase: 'ongoing',
@@ -1918,6 +1936,10 @@ export function calculateGrandDamage(
     facing.mult *
     elevMult *
     synergyMult *
+    // H1：勢力計時攻防修正（與戰術戰鬥同口徑：攻擊 1+修正、防禦 1-修正）。
+    // 「興文振武」全軍攻防 +6% 與歷史事件攻防修正皆由此進大會戰。
+    (1 + (battle.factionAttackModifier?.[atk.factionId] ?? 0)) *
+    (1 - (battle.factionDefenseModifier?.[def.factionId] ?? 0)) *
     randFactor;
   const damage = Math.min(def.soldiers, Math.max(10, Math.round(rawDamage)));
 
@@ -2400,10 +2422,11 @@ export function executeFatedDuel(
   const getDuelTraitBonus = (u: GrandUnit): number => {
     let b = 0;
     const t = u.acquiredTraits ?? [];
-    if (t.includes('peerless')) b += 6;
-    if (t.includes('valiant')) b += 4;
-    if (u.maxSoldiers > 0 && u.soldiers / u.maxSoldiers < 0.35 && t.includes('immovable')) b += 6;
-    if (u.unitType === 'kamakura_samurai') b += 4;
+    // M4：與戰術引擎 effectiveDuelCombat 對齊，各 +10（原 +6／+4／+6／+4）。
+    if (t.includes('peerless')) b += 10;
+    if (t.includes('valiant')) b += 10;
+    if (u.maxSoldiers > 0 && u.soldiers / u.maxSoldiers < 0.35 && t.includes('immovable')) b += 10;
+    if (u.unitType === 'kamakura_samurai') b += 10;
     return b;
   };
   const atkScore = atk.combat + atk.leadership * 0.5 + getDuelTraitBonus(atk);
@@ -2665,7 +2688,9 @@ export function attackGrandStructure(
     : atk.acquiredTraits?.includes('siege_craft')
       ? 1.2
       : 1.0;
-  const dmg = Math.max(50, Math.round(base * mult * traitBonus));
+  // H1：攻城亦吃勢力計時攻擊修正（「興文振武」全軍攻防 +6% 含攻城）。
+  const attackModifier = battle.factionAttackModifier?.[atk.factionId] ?? 0;
+  const dmg = Math.max(50, Math.round(base * mult * traitBonus * (1 + attackModifier)));
   const nextHp = Math.max(0, cell.structureHp - dmg);
   const breached = nextHp <= 0;
 

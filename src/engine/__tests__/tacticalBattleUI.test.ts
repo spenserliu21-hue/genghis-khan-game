@@ -364,6 +364,84 @@ describe('Post-battle write-back', () => {
     expect(next.logs.some((l) => /戰術戰場/.test(l.text))).toBe(true);
   });
 
+  it('L20：軍團戰後回寫同步部曲傷兵與士氣（與大會戰一致）', () => {
+    const { state: base, attacker, defender } = adjacentWorldState();
+    // 把攻方換成軍團：3 部曲 500/300/200（既有傷兵 10/5/0、士氣皆 80），總兵 1000。
+    const leader = attacker.generalId!;
+    const corpsState: GameState = {
+      ...base,
+      units: {
+        ...base.units,
+        [attacker.id]: {
+          ...attacker,
+          strength: 1000,
+          armyCorps: {
+            commanderId: leader,
+            transportShips: 0,
+            synergies: [],
+            cpMax: 8,
+            cpRegen: 3,
+            bottleneckUnitType: 'siege_trebuchet',
+            divisions: [
+              {
+                slot: 'commander',
+                generalId: leader,
+                unitType: 'mongol_light_cav',
+                soldiers: 500,
+                maxSoldiers: 5000,
+                wounded: 10,
+                morale: 80,
+                equipped: { horses: 500, elephants: 0, bows: 0, siegeEngines: 0, warships: 0 },
+              },
+              {
+                slot: 'vanguard',
+                generalId: leader,
+                unitType: 'mongol_light_cav',
+                soldiers: 300,
+                maxSoldiers: 5000,
+                wounded: 5,
+                morale: 80,
+                equipped: { horses: 300, elephants: 0, bows: 0, siegeEngines: 0, warships: 0 },
+              },
+              {
+                slot: 'rear',
+                generalId: leader,
+                unitType: 'mongol_light_cav',
+                soldiers: 200,
+                maxSoldiers: 5000,
+                wounded: 0,
+                morale: 80,
+                equipped: { horses: 200, elephants: 0, bows: 0, siegeEngines: 0, warships: 0 },
+              },
+            ],
+          },
+        },
+      },
+    };
+    const session = createBattleSession(corpsState, attacker.id, defender.id, 1);
+    if ('error' in session) throw new Error(session.error);
+    let battle = placeAdjacent(session.battle, attacker.id, defender.id);
+    // 戰後殘 700（損失 300）、士氣 65。
+    battle = {
+      ...battle,
+      phase: 'attacker_won',
+      winnerFactionId: 'mongol',
+      units: {
+        ...battle.units,
+        [attacker.id]: { ...battle.units[attacker.id], hp: 700, morale: 65 },
+      },
+    };
+    const { state: next } = applyBattleResultToState(corpsState, battle);
+    const corps = next.units[attacker.id]!;
+    expect(corps.strength).toBe(700);
+    const divs = corps.armyCorps!.divisions;
+    // 兵力按占比 5:3:2 → 350/210/140；士氣皆取戰場殘值 65。
+    expect(divs.map((d) => d.soldiers)).toEqual([350, 210, 140]);
+    expect(divs.map((d) => d.morale)).toEqual([65, 65, 65]);
+    // 傷兵：損失 300 × 40% = 120，按占比 60/36/24 累加到既有傷兵上。
+    expect(divs.map((d) => d.wounded)).toEqual([70, 41, 24]);
+  });
+
   it('killed units are removed from the world state', () => {
     const { state, attacker, defender } = adjacentWorldState();
     const session = createBattleSession(state, attacker.id, defender.id, 1);

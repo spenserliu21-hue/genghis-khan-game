@@ -9,6 +9,7 @@ import {
   calculateGrandDamage,
   createGrandBattle,
   endGrandSideTurn,
+  executeFatedDuel,
   executeGrandTactic,
   forceRetreatFromEngagement,
   getAptitudeMultiplier,
@@ -23,7 +24,7 @@ import {
   type GrandBattleState,
   type GrandUnit,
 } from '../engine/grandBattle';
-import type { GameState, Unit } from '../types/game';
+import type { AcquiredTraitId, GameState, Unit } from '../types/game';
 import { hexKey } from '../utils/hex';
 
 function makeTestState(): GameState {
@@ -438,5 +439,112 @@ describe('Phase W3 — 21×15 大戰場系統', () => {
     const { state: postState, summary } = applyGrandBattleResultToState(state, finished);
     expect(summary.attackerKIA + summary.defenderKIA).toBeGreaterThan(0);
     expect(postState.logs[0].text).toContain('野戰會戰');
+  });
+
+  it('H1：勢力計時攻防修正（興文振武 +6%）進大會戰傷害', () => {
+    const base = makeTestState();
+    const enemyFaction = Object.values(base.units).find((u) => u.factionId !== 'mongol')!.factionId;
+    const withDecree: GameState = {
+      ...base,
+      factions: {
+        ...base.factions,
+        mongol: {
+          ...base.factions.mongol,
+          modifiers: [
+            { kind: 'attack' as const, value: 0.06, untilTurn: base.turn + 6, source: 'culture_decree' },
+            { kind: 'defense' as const, value: 0.06, untilTurn: base.turn + 6, source: 'culture_decree' },
+          ],
+        },
+      },
+    };
+    const preview = buildEngagementPreview(base, 'atk_main', 'def_main', { seed: 42 });
+    const plain = createGrandBattle(base, preview!, 42);
+    const buffed = createGrandBattle(withDecree, preview!, 42);
+    expect(buffed.factionAttackModifier?.mongol).toBe(0.06);
+    expect(buffed.factionDefenseModifier?.mongol).toBe(0.06);
+    expect(buffed.factionAttackModifier?.[enemyFaction] ?? 0).toBe(0);
+
+    const atk = Object.values(plain.units).find((u) => u.factionId === 'mongol' && u.isCommander)!;
+    const def = Object.values(plain.units).find((u) => u.factionId === enemyFaction)!;
+    const plainDmg = calculateGrandDamage(plain, atk.id, def.id, { deterministicMid: true })!.result.damage;
+    const buffedDmg = calculateGrandDamage(buffed, atk.id, def.id, { deterministicMid: true })!.result.damage;
+    // 攻擊 +6%：傷害 ×1.06（取整誤差 ±1% 內）
+    expect(buffedDmg).toBeGreaterThan(plainDmg);
+    expect(Math.abs(buffedDmg / plainDmg - 1.06)).toBeLessThan(0.01);
+
+    // 反向：守方有防禦修正時傷害 ×0.94（此處僅守方帶修正，避免與攻方 +6% 相乘）
+    const defBuffed: GameState = {
+      ...base,
+      factions: {
+        ...base.factions,
+        [enemyFaction]: {
+          ...base.factions[enemyFaction],
+          modifiers: [
+            { kind: 'defense' as const, value: 0.06, untilTurn: base.turn + 6, source: 'culture_decree' },
+          ],
+        },
+      },
+    };
+    const defBattle = createGrandBattle(defBuffed, preview!, 42);
+    const defDmg = calculateGrandDamage(defBattle, atk.id, def.id, { deterministicMid: true })!.result.damage;
+    expect(Math.abs(defDmg / plainDmg - 0.94)).toBeLessThan(0.01);
+  });
+
+  it('M4：大會戰單挑特技加成與戰術戰鬥對齊（各 +10）', () => {
+    const state = makeTestState();
+    const preview = buildEngagementPreview(state, 'atk_main', 'def_main', { seed: 42 });
+    const battle = createGrandBattle(state, preview!, 42);
+    const atk = Object.values(battle.units).find((u) => u.factionId === 'mongol' && u.isCommander)!;
+    const def = Object.values(battle.units).find((u) => u.factionId !== 'mongol' && u.isCommander)!;
+    // 基礎分差 12（攻 80+40×0.5=100 vs 守 68+40×0.5=88）；特技 +10 → 分差 22，
+    // 大於單挑隨機擺幅 20，任何擲骰皆必勝；舊制 +6（分差 18）則仍可能打和或落敗。
+    // 兩將鄰接擺放（10,7）／（11,7），攻方回合、AP 足。
+    const duelWith = (
+      traits: AcquiredTraitId[],
+      extra: Partial<GrandUnit> = {},
+      rngState = 7
+    ): GrandBattleState => ({
+      ...battle,
+      phase: 'ongoing',
+      activeFactionId: 'mongol',
+      rngState,
+      units: {
+        ...battle.units,
+        [atk.id]: {
+          ...atk,
+          col: 10,
+          row: 7,
+          combat: 80,
+          leadership: 40,
+          acquiredTraits: traits,
+          ap: 5,
+          acted: false,
+          ...extra,
+        },
+        [def.id]: { ...def, col: 11, row: 7, combat: 68, leadership: 40, acquiredTraits: [], ap: 5 },
+      },
+    });
+    const atkWins = (b: GrandBattleState) => {
+      const res = executeFatedDuel(b, atk.id, def.id);
+      return res.ok && !res.tied && res.winnerName === atk.generalName;
+    };
+    expect(atkWins(duelWith(['peerless']))).toBe(true);
+    expect(atkWins(duelWith(['valiant']))).toBe(true);
+    expect(
+      atkWins(
+        duelWith(['immovable'], { soldiers: 1000, maxSoldiers: 3000 })
+      )
+    ).toBe(true);
+    expect(atkWins(duelWith([], { unitType: 'kamakura_samurai' }))).toBe(true);
+
+    // 對照：無特技、分差 12 時，40 組擲骰中至少有一場非勝（隨機擺幅仍能翻盤）。
+    let allWin = true;
+    for (let seed = 0; seed < 40; seed++) {
+      if (!atkWins(duelWith([], {}, seed))) {
+        allWin = false;
+        break;
+      }
+    }
+    expect(allWin).toBe(false);
   });
 });

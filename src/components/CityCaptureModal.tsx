@@ -1,7 +1,7 @@
 import React from 'react';
 import { Crown, Flag, Skull, Swords, UserPlus, Wind } from 'lucide-react';
 import { CULTURE_ART } from '../data/assets';
-import type { CaptiveDisposalAction, PendingCityCapture } from '../types/game';
+import type { CaptiveDisposalAction, CaptiveDisposalResolution, PendingCityCapture } from '../types/game';
 
 interface CityCaptureModalProps {
   capture: PendingCityCapture;
@@ -10,10 +10,11 @@ interface CityCaptureModalProps {
   onClose: () => void;
 }
 
-const ACTION_LABELS: Record<CaptiveDisposalAction, string> = {
+const ACTION_LABELS: Record<CaptiveDisposalResolution, string> = {
   recruit: '已登用',
   exile: '已放逐',
   execute: '已處決',
+  deceased: '已故',
 };
 
 export const CityCaptureModal: React.FC<CityCaptureModalProps> = ({

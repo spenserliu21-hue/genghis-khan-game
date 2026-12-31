@@ -863,7 +863,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       {
         id: 'B',
         label: '重整萬戶軍制',
-        effectText: ['蒙古初始部隊 AP +1', '戰術文化 +4'],
+        effectText: ['蒙古初始部隊 AP +1', '勢力文化點 +20'],
       },
     ],
     condition: (state, factionId) =>
@@ -875,7 +875,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         return { state: s, notes: ['全武將忠誠 +8', '金 +300'] };
       }
       // B：初始部隊 AP +1——開局當下既有部隊 maxAp 與 ap 各 +1（補的口徑）；
-      // 戰術文化 +4 為該勢力全部都市戰術軸 +4。
+      // 戰術文化 +4 折算為勢力文化點 +20。
       let s = state;
       for (const unit of Object.values(s.units)) {
         if (unit.factionId !== factionId) continue;
@@ -894,7 +894,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       {
         id: 'A',
         label: '嚴明法度重商',
-        effectText: ['商隊利潤 +15%', '全城治安 +10', '商業 +5'],
+        effectText: ['商隊利潤 +15%', '全城治安 +10', '勢力文化點 +25'],
       },
       {
         id: 'B',
@@ -909,7 +909,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
     apply: (state, factionId, branch) => {
       if (branch === 'A') {
         // 商隊利潤 +15%：永久 caravanProfit 修正；治安無獨立欄位，
-        // 折算為全城民忠 +10（補的口徑）；商業 +5 為全城商業軸 +5。
+        // 折算為全城民忠 +10（補的口徑）；商業 +5 折算為勢力文化點 +25。
         let s = addModifier(state, factionId, {
           kind: 'caravanProfit',
           value: 0.15,
@@ -952,7 +952,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       {
         id: 'B',
         label: '正面會戰',
-        effectText: ['雙方損耗戰，勝者獲金 200 與武器文化 +6'],
+        effectText: ['雙方損耗戰，勝者獲金 200 與勢力文化點 +30'],
       },
     ],
     condition: (state, factionId) =>
@@ -978,7 +978,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         };
       }
       // B：勝者以雙方戰鬥部隊總兵力判定（高者勝；平手以種子 RNG 決定，
-      // 補的口徑）；勝者得金 200 與全城武器文化 +6，敗者無額外效果。
+      // 補的口徑）；勝者得金 200 與勢力文化點 +30，敗者無額外效果。
       const mongolStrength = totalCombatStrength(state, 'mongol');
       const jinStrength = totalCombatStrength(state, 'jin');
       const mongolWins =
@@ -990,7 +990,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       return {
         state: s,
         notes: [
-          `正面會戰：${s.factions[winnerId]?.name ?? winnerId}獲勝（總兵力 ${mongolWins ? mongolStrength : jinStrength} 對 ${mongolWins ? jinStrength : mongolStrength}），得金 200、武器文化 +6`,
+          `正面會戰：${s.factions[winnerId]?.name ?? winnerId}獲勝（總兵力 ${mongolWins ? mongolStrength : jinStrength} 對 ${mongolWins ? jinStrength : mongolStrength}），得金 200、勢力文化點 +30`,
         ],
       };
     },
@@ -1150,7 +1150,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       {
         id: 'A',
         label: '虛心問道止殺',
-        effectText: ['全城民忠 +10', '學術 +8', '攻城屠戮懲罰降低'],
+        effectText: ['全城民忠 +10', '勢力文化點 +40', '攻城屠戮懲罰降低'],
       },
       {
         id: 'B',
@@ -1167,13 +1167,13 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
     apply: (state, factionId, branch) => {
       if (branch === 'A') {
         // 攻城屠戮懲罰無此系統，折算為全城民忠再 +5（補的口徑），
-        // 故民忠合計 +15；學術 +8 為全城學術軸 +8。
+        // 故民忠合計 +15；學術 +8 折算為勢力文化點 +40。
         let s = adjustAllCitiesLoyalty(state, factionId, 10);
         s = grantEventCp(s, factionId, 40);
         s = adjustAllCitiesLoyalty(s, factionId, 5);
         return {
           state: s,
-          notes: ['全城民忠 +10', '學術 +8', '攻城屠戮懲罰降低（折算全城民忠 +5）'],
+          notes: ['全城民忠 +10', '勢力文化點 +40', '攻城屠戮懲罰降低（折算全城民忠 +5）'],
         };
       }
       const granted = grantTreasureToFaction(state, factionId, 'TR-16');
@@ -1190,7 +1190,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       {
         id: 'A',
         label: '假退誘敵包抄',
-        effectText: ['羅斯諸侯軍士氣 -25', '蒙古戰術 +8'],
+        effectText: ['羅斯諸侯軍士氣 -25', '勢力文化點 +40'],
       },
       {
         id: 'B',
@@ -1213,7 +1213,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
     apply: (state, factionId, branch) => {
       if (branch === 'A') {
         // 羅斯諸侯軍士氣 -25 折算為東歐勢力攻擊 -12.5%（2:1，4 季，補的口徑）；
-        // 蒙古戰術 +8 為全城戰術軸 +8。
+        // 蒙古戰術 +8 折算為勢力文化點 +40。
         let s = addModifier(state, 'east_europe', {
           kind: 'attack',
           value: -0.125,
@@ -1389,7 +1389,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       {
         id: 'A',
         label: '雙路鉗形包圍歐陸',
-        effectText: ['西歐／東歐各城民忠 -10', '蒙古獲武器 +6'],
+        effectText: ['西歐／東歐各城民忠 -10', '勢力文化點 +30'],
       },
       {
         id: 'B',
@@ -1435,19 +1435,19 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       {
         id: 'A',
         label: '保護智慧宮學者',
-        effectText: ['學術 +15', '獲「撒馬爾罕天文星盤」', '學者投效'],
+        effectText: ['勢力文化點 +75', '獲「撒馬爾罕天文星盤」', '學者投效'],
       },
       {
         id: 'B',
         label: '劫掠府庫',
-        effectText: ['獲金 +1500', '巴格達規模 -2', '學術 -15'],
+        effectText: ['獲金 +1500', '巴格達規模 -2'],
       },
     ],
     condition: (state, factionId) =>
       inYears(state, 1254, 1259) && besiegerOf(state, 'baghdad') === factionId,
     apply: (state, factionId, branch) => {
       if (branch === 'A') {
-        // 學術 +15 為事件勢力全部都市學術軸 +15；學者投效：智謀最高
+        // 學術 +15 折算為勢力文化點 +75；學者投效：智謀最高
         // 的在野武將來投（無在野武將時僅記一筆，補的口徑）。
         let s = grantEventCp(state, factionId, 75);
         const granted = grantTreasureToFaction(s, factionId, 'TR-12');
@@ -1714,7 +1714,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       {
         id: 'B',
         label: '專注內政貿易拒戰',
-        effectText: ['威尼斯商業 +8', '金 +400'],
+        effectText: ['勢力文化點 +40', '金 +400'],
       },
     ],
     condition: (state, factionId) => {
@@ -1783,7 +1783,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       {
         id: 'B',
         label: '開放港口共榮',
-        effectText: ['歐亞商路全線建築與商業 +4'],
+        effectText: ['歐亞各國勢力文化點 +40'],
       },
     ],
     condition: (state, factionId) => {
@@ -1830,7 +1830,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       {
         id: 'B',
         label: '醫館救治維持商貿',
-        effectText: ['商路暢通', '人口損 12% 但學術 +10'],
+        effectText: ['商路暢通', '人口損 12%，勢力文化點 +50'],
       },
     ],
     condition: (state, factionId) => {
@@ -1877,7 +1877,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       {
         id: 'B',
         label: '朝幕議和共治',
-        effectText: ['日本學術與工藝 +6', '民忠 +8'],
+        effectText: ['勢力文化點 +60', '民忠 +8'],
       },
     ],
     condition: (state, factionId) =>
@@ -1895,7 +1895,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
           notes: ['幕府全將領忠誠 +10', '鎌倉／京都城防 +12'],
         };
       }
-      // B：日本學術與工藝 +6、民忠 +8——皆指該勢力全部都市（補的口徑）。
+      // B：日本學術與工藝 +6 折算為勢力文化點 +60、民忠 +8（補的口徑）。
       let s = grantEventCp(state, factionId, 60);
       s = adjustAllCitiesLoyalty(s, factionId, 8);
       return { state: s, notes: ['勢力文化點 +60', '民忠 +8'] };
@@ -1978,7 +1978,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       {
         id: 'A',
         label: '整編印度重裝戰象',
-        effectText: ['免費獲 1 支「印度重裝戰象」部隊', '戰術 +5'],
+        effectText: ['免費獲 1 支「印度重裝戰象」部隊', '勢力文化點 +25'],
       },
       {
         id: 'B',

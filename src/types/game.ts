@@ -173,6 +173,11 @@ export interface CityConstructionJob {
   goldCost: number;
   foodCost: number;
   upgradeFrom?: ImprovementType;
+  /**
+   * 開工時選定的地塊（L17）：完工優先用此格，不再重選；若該格完工時已不符
+   * 條件（被佔用／已改建／歸屬他城），再重呼叫 pickBestConstructionTile。
+   */
+  tileKey?: string;
 }
 
 export interface CityResearchJob {
@@ -356,6 +361,12 @@ export interface MilitaryProductionJob {
   expectedOutput: number;
   autoRepeat?: boolean;
   targetStock?: number;
+  /**
+   * 是否為自動重複產生的後續件（H3）：僅重複件完工不發 CP。
+   * 不可沿用 `autoRepeat` 判斷——下單時即可勾選自動重複，首件也會帶
+   * `autoRepeat: true`，沿用會讓該玩家永遠拿不到軍工 CP。
+   */
+  isRepeatJob?: boolean;
 }
 
 export interface MilitaryAutoQuota {
@@ -622,6 +633,12 @@ export interface PendingEnding {
 /** 勢力消滅後對被俘武將（含君主）的處置選項。 */
 export type CaptiveDisposalAction = 'recruit' | 'exile' | 'execute';
 
+/**
+ * 俘虜處置結果：玩家／AI 的處置為 CaptiveDisposalAction；'deceased' 不是處置，
+ * 而是待處置期間病故／壽終——L12：死人記為「已放逐」會誤導，改記「已故」。
+ */
+export type CaptiveDisposalResolution = CaptiveDisposalAction | 'deceased';
+
 /** 勢力消滅事件中紀錄的俘虜武將資訊。 */
 export interface PendingCaptureGeneral {
   generalId: string;
@@ -633,7 +650,7 @@ export interface PendingCaptureGeneral {
   combat: number;
   intellect: number;
   politics: number;
-  resolved?: CaptiveDisposalAction;
+  resolved?: CaptiveDisposalResolution;
 }
 
 /** 城池攻陷／勢力消滅通知與俘虜處置視窗資料。 */

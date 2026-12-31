@@ -3,6 +3,7 @@ import { Package, Store, X } from 'lucide-react';
 import { SPECIALTIES } from '../data/trade';
 import {
   ensureCityWarehouse,
+  estimateSegmentedFoodTrade,
   getCityGrainPriceInfo,
   getCityMarketCatalog,
   MILITARY_STOCK_LABELS,
@@ -240,8 +241,14 @@ export const CityMarketModal: React.FC<CityMarketModalProps> = ({
                 const key = `${entry.kind}_${entry.specialtyId ?? ''}`;
                 const qty = qtyMap[key] ?? defaultQtyFor(entry);
                 const owned = ownedForEntry(entry);
-                const buyTotal = Math.ceil(entry.buyPrice * qty);
-                const sellTotal = Math.floor(entry.sellPrice * qty);
+                // H2：糧食買賣按 1,000 石分段計價，下單前顯示分段後均價與總價；
+                // 其他品項價格固定，維持整筆計價。
+                const foodBuy =
+                  entry.kind === 'food' ? estimateSegmentedFoodTrade(state, cityId, 'buy', qty) : null;
+                const foodSell =
+                  entry.kind === 'food' ? estimateSegmentedFoodTrade(state, cityId, 'sell', qty) : null;
+                const buyTotal = foodBuy ? foodBuy.total : Math.ceil(entry.buyPrice * qty);
+                const sellTotal = foodSell ? foodSell.total : Math.floor(entry.sellPrice * qty);
                 return (
                   <tr key={key}>
                     <td>
@@ -286,6 +293,11 @@ export const CityMarketModal: React.FC<CityMarketModalProps> = ({
                         )}
                         <div style={{ fontSize: 10.5, color: '#c8b693', whiteSpace: 'nowrap' }}>
                           買 {buyTotal.toLocaleString()} / 賣 {sellTotal.toLocaleString()} 金
+                          {foodBuy && foodBuy.segments.length > 1 && (
+                            <div>
+                              大宗分段計價：均價 買 {foodBuy.avgUnitPrice}／賣 {foodSell?.avgUnitPrice} 金/石
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>

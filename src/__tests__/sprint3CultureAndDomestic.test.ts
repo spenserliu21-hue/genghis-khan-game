@@ -15,6 +15,7 @@ import {
   getFactionCulturePoints,
   isBuildingUnlockedForFaction,
   isUnitUnlockedForFaction,
+  tryAiUnlockCultureNode,
   unlockCultureNode,
 } from '../engine/cultureTree';
 import {
@@ -42,8 +43,8 @@ import {
   startCityResearch,
   tickCityDomesticJobs,
 } from '../engine/gameEngine';
-import { AI_CORPS_MIN_FOOD, formArmyCorps, getAiFoodMinThreshold, tryFormAiArmyCorps } from '../engine/armyCorps';
-import { ensureCityMarketStock, getCityGrainPriceInfo, tradeCityMarket } from '../engine/militaryLogistics';
+import { formArmyCorps, getAiFoodMinThreshold, tryFormAiArmyCorps } from '../engine/armyCorps';
+import { ensureCityMarketStock, ensureCityWarehouse, getCityGrainPriceInfo, tradeCityMarket } from '../engine/militaryLogistics';
 import { BUILD_ACTIONS } from '../data/cultures';
 import {
   answerBanquetQuiz,
@@ -725,7 +726,6 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
       'karakorum'
     );
     expect(Object.values(allowedAi.units).filter((u) => Boolean(u.armyCorps)).length).toBe(1);
-    expect(AI_CORPS_MIN_FOOD).toBe(2000);
   });
 
   it('審查修復：興文振武、宴飲遞減機率、聲望加成、isRuler 清理、0 糧減員與市集供需浮動', () => {
@@ -846,5 +846,261 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
     expect(bought.ok).toBe(true);
     const pAfterBuy = getCityGrainPriceInfo(bought.state, 'karakorum').buyPrice;
     expect(pAfterBuy).toBeGreaterThan(pBefore);
+  });
+
+  it('L4：興文振武工期訊息只計真正加速的工程（剩 1 回合不算）', () => {
+    const base = createInitialGameState('mongol');
+    const gen = findIdleGeneralInCity(base, 'karakorum')!;
+    const s: GameState = {
+      ...base,
+      factions: { ...base.factions, mongol: { ...base.factions.mongol, culturePoints: 300, prestige: 50 } },
+      cities: {
+        ...base.cities,
+        karakorum: {
+          ...base.cities.karakorum,
+          constructionJob: { target: 'farm', generalId: gen.id, totalTurns: 3, remainingTurns: 1, goldCost: 0, foodCost: 0 },
+        },
+        kerulen: {
+          ...base.cities.kerulen,
+          constructionJob: { target: 'farm', generalId: gen.id, totalTurns: 4, remainingTurns: 3, goldCost: 0, foodCost: 0 },
+        },
+      },
+    };
+    const dec = executeCultureDecree(s, 'mongol');
+    expect(dec.ok).toBe(true);
+    // 剩 1 回合的工程未變快（仍 1），剩 3 回合的減為 2；訊息只計 1 項。
+    expect(dec.state.cities.karakorum.constructionJob!.remainingTurns).toBe(1);
+    expect(dec.state.cities.kerulen.constructionJob!.remainingTurns).toBe(2);
+    expect(dec.message).toContain('加速 1 項工程');
+    expect(dec.message).not.toContain('加速 2 項工程');
+  });
+
+  it('L6：AI 無可解節點且 CP > 300 時頒行興文振武（CP ≤ 300 時不頒行）', () => {
+    const base = createInitialGameState('mongol');
+    const allUnlocked = [...CULTURE_NODE_ORDER];
+    const rich: GameState = {
+      ...base,
+      factions: {
+        ...base.factions,
+        mongol: { ...base.factions.mongol, culturePoints: 500, prestige: 50, unlockedCultureNodes: allUnlocked },
+      },
+    };
+    const after = tryAiUnlockCultureNode(rich, 'mongol');
+    expect(after.factions.mongol.culturePoints).toBe(350);
+    expect(after.factions.mongol.prestige).toBe(54);
+    expect(after.factions.mongol.lastCultureDecreeSeason).toBe(`${rich.year}_${rich.season}`);
+
+    const poor: GameState = {
+      ...base,
+      factions: {
+        ...base.factions,
+        mongol: { ...base.factions.mongol, culturePoints: 250, prestige: 50, unlockedCultureNodes: allUnlocked },
+      },
+    };
+    const still = tryAiUnlockCultureNode(poor, 'mongol');
+    expect(still.factions.mongol.culturePoints).toBe(250);
+    expect(still.factions.mongol.lastCultureDecreeSeason).toBeUndefined();
+  });
+
+  it('M2：0 糧軍團減員記帳＝實扣（小部曲可扣 0）', () => {
+    const s = createInitialGameState('mongol');
+    const leader = findIdleGeneralInCity(s, 'karakorum')!;
+    const zeroFood: GameState = {
+      ...s,
+      factions: { ...s.factions, mongol: { ...s.factions.mongol, food: 0, gold: 5000 } },
+      cities: {
+        ...s.cities,
+        karakorum: {
+          ...s.cities.karakorum,
+          warehouse: {
+            soldiers: 10000,
+            horses: 5000,
+            elephants: 0,
+            bows: 2000,
+            siegeEngines: 0,
+            warships: 0,
+            specialties: {},
+          },
+        },
+      },
+      units: {
+        ...s.units,
+        test_starve_corps: {
+          id: 'test_starve_corps',
+          name: '斷糧軍團',
+          type: 'mongol_light_cav',
+          factionId: 'mongol',
+          homeCityId: 'karakorum',
+          generalId: leader.id,
+          col: s.cities.karakorum.col + 1,
+          row: s.cities.karakorum.row,
+          ap: 6,
+          maxAp: 6,
+          strength: 298,
+          armyCorps: {
+            commanderId: leader.id,
+            transportShips: 0,
+            synergies: [],
+            cpMax: 8,
+            cpRegen: 3,
+            bottleneckUnitType: 'siege_trebuchet',
+            divisions: [
+              {
+                slot: 'commander',
+                generalId: leader.id,
+                unitType: 'mongol_light_cav',
+                soldiers: 8,
+                maxSoldiers: 5000,
+                wounded: 0,
+                morale: 80,
+                equipped: { horses: 8, elephants: 0, bows: 0, siegeEngines: 0, warships: 0 },
+              },
+              {
+                slot: 'vanguard',
+                generalId: leader.id,
+                unitType: 'mongol_light_cav',
+                soldiers: 10,
+                maxSoldiers: 4500,
+                wounded: 0,
+                morale: 80,
+                equipped: { horses: 10, elephants: 0, bows: 0, siegeEngines: 0, warships: 0 },
+              },
+              {
+                slot: 'rear',
+                generalId: leader.id,
+                unitType: 'mongol_light_cav',
+                soldiers: 280,
+                maxSoldiers: 4000,
+                wounded: 0,
+                morale: 80,
+                equipped: { horses: 280, elephants: 0, bows: 0, siegeEngines: 0, warships: 0 },
+              },
+            ],
+          },
+        },
+      },
+    };
+    const after = endTurn(zeroFood);
+    const corps = after.units.test_starve_corps;
+    expect(corps).toBeDefined();
+    // 8 人部曲扣 0、10 人扣 1、280 人扣 17，合計實扣 18（舊制按部隊先算記 18
+    // 卻實扣 19；此處部隊層級先算值 round(298×6%)=18 恰與實扣同，但小部曲
+    // 扣 0 是新行為：舊制 8 人部曲會被 max(1, …) 扣 1）。
+    expect(corps!.armyCorps!.divisions.map((d) => d.soldiers)).toEqual([8, 9, 263]);
+    expect(corps!.strength).toBe(280);
+
+    // 記帳與實扣一致：日誌數字＝全軍實扣總和、倉庫數字＝倉庫實扣。
+    const logLine = after.logs.find((l) => l.text.includes('斷糧逃兵'))?.text ?? '';
+    const m = logLine.match(/野戰兵減員 ([\d,]+)、倉庫常備兵逃散 ([\d,]+)/);
+    expect(m).not.toBeNull();
+    const loggedField = Number(m![1].replace(/,/g, ''));
+    const loggedWh = Number(m![2].replace(/,/g, ''));
+    const actualField = Object.values(zeroFood.units)
+      .filter((u) => u.factionId === 'mongol' && u.type !== 'worker' && after.units[u.id])
+      .reduce((sum, u) => sum + Math.max(0, u.strength - after.units[u.id].strength), 0);
+    expect(loggedField).toBe(actualField);
+    // 倉庫數字亦為全境實扣（蒙古有 2 城，不只哈拉和林）。
+    const actualWh = Object.values(zeroFood.cities)
+      .filter((c) => c.factionId === 'mongol')
+      .reduce(
+        (sum, c) =>
+          sum +
+          Math.max(
+            0,
+            ensureCityWarehouse(c).soldiers - (after.cities[c.id].warehouse?.soldiers ?? 0)
+          ),
+        0
+      );
+    expect(loggedWh).toBe(actualWh);
+  });
+
+  it('M3：AI 低糧買糧補到門檻 +1000（原 +500）', () => {
+    // 金為玩家、蒙古為 AI；蒙古 2 城門檻 max(800, 2×500)=1000，糧 500 時應買 1500 石。
+    const s = createInitialGameState('jin');
+    const lowFood: GameState = {
+      ...s,
+      factions: {
+        ...s.factions,
+        mongol: { ...s.factions.mongol, food: 500, gold: 50000 },
+      },
+    };
+    const after = endTurn(lowFood);
+    const buyLogs = after.logs.filter(
+      (l) =>
+        l.text.includes('市集購入 軍糧') &&
+        (l.text.includes('哈拉和林') || l.text.includes('克魯倫'))
+    );
+    expect(buyLogs).toHaveLength(1);
+    const m = buyLogs[0].text.match(/市集購入 軍糧 ×([\d,]+) 石/);
+    expect(m).not.toBeNull();
+    expect(Number(m![1].replace(/,/g, ''))).toBe(1500);
+  });
+
+  it('L8：未指定格時拆除最近的設施（原拆最遠的）', () => {
+    const state = withGold(createInitialGameState('mongol'), 'mongol', 5000);
+    const city = state.cities.karakorum;
+    const radius = 3;
+    // 在腹地內各放一座牧場：一座緊鄰（距離 1）、一座較遠（距離 2）。
+    const nearKey = Object.keys(state.tiles).find(
+      (k) =>
+        !state.tiles[k].cityId &&
+        state.tiles[k].improvement === 'none' &&
+        hexDistance(city, { col: state.tiles[k].col, row: state.tiles[k].row }) === 1
+    )!;
+    const farKey = Object.keys(state.tiles).find(
+      (k) =>
+        k !== nearKey &&
+        !state.tiles[k].cityId &&
+        state.tiles[k].improvement === 'none' &&
+        hexDistance(city, { col: state.tiles[k].col, row: state.tiles[k].row }) === 2
+    )!;
+    const withPastures: GameState = {
+      ...state,
+      tiles: {
+        ...state.tiles,
+        [nearKey]: { ...state.tiles[nearKey], improvement: 'pasture' },
+        [farKey]: { ...state.tiles[farKey], improvement: 'pasture' },
+      },
+    };
+    expect(radius).toBeGreaterThanOrEqual(2);
+    const dem = demolishCityImprovement(withPastures, 'karakorum', 'pasture');
+    expect(dem.ok).toBe(true);
+    expect(dem.state.tiles[nearKey].improvement).toBe('none');
+    expect(dem.state.tiles[farKey].improvement).toBe('pasture');
+  });
+
+  it('L7：無城勢力的野戰部隊 0 糧時仍受斷糧懲罰', () => {
+    const s = createInitialGameState('mongol');
+    const leader = findIdleGeneralInCity(s, 'karakorum')!;
+    // 蒙古失盡城池（兩城皆被金國奪走）、糧 0，只剩一支野外騎軍 2000 人。
+    const cityless: GameState = {
+      ...s,
+      factions: { ...s.factions, mongol: { ...s.factions.mongol, food: 0, gold: 5000 } },
+      cities: {
+        ...s.cities,
+        karakorum: { ...s.cities.karakorum, factionId: 'jin' },
+        kerulen: { ...s.cities.kerulen, factionId: 'jin' },
+      },
+      units: {
+        ...s.units,
+        test_cityless_unit: {
+          id: 'test_cityless_unit',
+          name: '流亡騎軍',
+          type: 'mongol_light_cav',
+          factionId: 'mongol',
+          homeCityId: 'karakorum',
+          generalId: leader.id,
+          col: s.cities.karakorum.col + 1,
+          row: s.cities.karakorum.row,
+          ap: 6,
+          maxAp: 6,
+          strength: 2000,
+        },
+      },
+    };
+    const after = endTurn(cityless);
+    // 2000 × 6% = 120，剩 1880；舊制因無城直接 continue，完全不扣。
+    expect(after.units.test_cityless_unit.strength).toBe(1880);
+    expect(after.logs.some((l) => l.text.includes('斷糧逃兵'))).toBe(true);
   });
 });

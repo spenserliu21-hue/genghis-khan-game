@@ -4,12 +4,14 @@ import {
   CITY_MAX_POP_BY_SCALE,
   createInitialGameState,
   dismissPendingCityCapture,
+  endTurn,
   getCityUpgradeRequirement,
   getExpectedCityScaleForPopulation,
   resolveAllCityCaptureCaptives,
   resolveCityCaptureCaptive,
 } from '../engine/gameEngine';
 import { migrateGameState } from '../utils/storage';
+import { getNeighbors, hexDistance, hexKey } from '../utils/hex';
 import type { GameState } from '../types/game';
 
 function makeLastCityState(factionId: string, keepCityId: string): GameState {
@@ -58,6 +60,58 @@ describe('城陷武將撤退、勢力消滅與君主俘虜處置', () => {
     const dismissed = dismissPendingCityCapture(cap.state);
     expect(dismissed.ok).toBe(true);
     expect(dismissed.state.pendingCityCaptures).toHaveLength(0);
+  });
+
+  it('L13：撤退城周邊無空格才疊城格——本城鄰格全堵時改落撤退城鄰格', () => {
+    const s = createInitialGameState('mongol', 'style_a', { lifespanMode: 'immortal' });
+    const jinGen = Object.values(s.generals).find(
+      (g) => g.factionId === 'jin' && g.status === 'active'
+    )!;
+    const mongolGen = Object.values(s.generals).find(
+      (g) => g.factionId === 'mongol' && g.status === 'active'
+    )!;
+    const zhongdu = s.cities.zhongdu;
+    // 中都六個鄰格各放一支堵路部隊，使本城周邊無安全格。
+    const neighbors = getNeighbors(zhongdu.col, zhongdu.row, s.mapCols, s.mapRows);
+    expect(neighbors.length).toBe(6);
+    const units: GameState['units'] = { ...s.units };
+    neighbors.forEach((nb, i) => {
+      units[`test_blocker_${i}`] = {
+        id: `test_blocker_${i}`,
+        name: '堵路部隊',
+        type: 'mongol_light_cav',
+        factionId: 'mongol',
+        homeCityId: 'karakorum',
+        generalId: mongolGen.id,
+        col: nb.col,
+        row: nb.row,
+        ap: 6,
+        maxAp: 6,
+        strength: 100,
+      };
+    });
+    units.test_retreat_unit = {
+      id: 'test_retreat_unit',
+      name: '守城騎軍',
+      type: 'chinese_heavy_inf',
+      factionId: 'jin',
+      homeCityId: 'zhongdu',
+      generalId: jinGen.id,
+      col: zhongdu.col,
+      row: zhongdu.row,
+      ap: 6,
+      maxAp: 6,
+      strength: 500,
+    };
+    const cap = captureCity({ ...s, units }, 'zhongdu', 'mongol');
+    expect(cap.ok).toBe(true);
+    expect(cap.factionEliminated).toBe(false);
+    const retreatCity = cap.state.cities[cap.retreatCityId!]!;
+    const moved = cap.state.units.test_retreat_unit!;
+    // 未疊到撤退城格，而是落在撤退城的某一鄰格（且該格非城格）。
+    expect(moved.col === retreatCity.col && moved.row === retreatCity.row).toBe(false);
+    expect(hexDistance(retreatCity, { col: moved.col, row: moved.row })).toBe(1);
+    expect(cap.state.tiles[hexKey(moved.col, moved.row)]?.cityId).toBeFalsy();
   });
 
   it('最後一城陷落（勢力消滅）：君主必定被俘，其餘武將機率被俘／在野，殘留部隊商隊清除', () => {
@@ -161,6 +215,47 @@ describe('城陷武將撤退、勢力消滅與君主俘虜處置', () => {
     expect(notice.requiresPlayerDisposal).toBe(false);
     expect(notice.captives.every((c) => c.resolved === 'exile')).toBe(true);
     expect(dismissPendingCityCapture(cap.state).ok).toBe(true);
+  });
+
+  it('L12：待處置俘虜於年度壽命死亡時記為「已故」而非「已放逐」，且不可再處置', () => {
+    // 歷史壽命模式（不用 makeLastCityState 的 immortal），鎌倉只剩一城。
+    const base = createInitialGameState('mongol', 'style_a');
+    const cities = { ...base.cities };
+    for (const c of Object.values(cities)) {
+      if (c.factionId === 'kamakura' && c.id !== 'kamakura') {
+        cities[c.id] = { ...c, factionId: 'mongol' };
+      }
+    }
+    const s: GameState = { ...base, cities };
+    const cap = captureCity(s, 'kamakura', 'mongol', { seed: 2026 });
+    expect(cap.ok).toBe(true);
+    expect(cap.factionEliminated).toBe(true);
+    const notice = cap.state.pendingCityCaptures?.[0]!;
+    expect(notice.requiresPlayerDisposal).toBe(true);
+    const victim = notice.captives.find((c) => !c.isRuler)!;
+    expect(victim).toBeDefined();
+    // 讓該俘虜於 1207 年壽終：把時間設到 1206 年 12 月下半月再 endTurn
+    // （換年由 month/halfMonth 推進觸發，非 turn 數）。
+    const dying: GameState = {
+      ...cap.state,
+      year: 1206,
+      month: 12,
+      halfMonth: 'late',
+      generals: {
+        ...cap.state.generals,
+        [victim.generalId]: { ...cap.state.generals[victim.generalId], deathYear: 1207 },
+      },
+    };
+    const after = endTurn(dying);
+    expect(after.generals[victim.generalId].status).toBe('deceased');
+    const afterNotice = after.pendingCityCaptures?.[0]!;
+    const afterVictim = afterNotice.captives.find((c) => c.generalId === victim.generalId)!;
+    expect(afterVictim.resolved).toBe('deceased');
+    // 已故者不可再處置；其他未處置俘虜不受影響。
+    expect(resolveCityCaptureCaptive(after, victim.generalId, 'recruit').ok).toBe(false);
+    expect(
+      afterNotice.captives.filter((c) => c.generalId !== victim.generalId && !c.resolved).length
+    ).toBeGreaterThan(0);
   });
 
   it('migrateGameState 補齊 pendingCityCaptures 預設空陣列', () => {

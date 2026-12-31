@@ -2,7 +2,6 @@ import type {
   CommodityCategory,
   CultureAxis,
   CultureId,
-  CultureLevels,
   GrainMarketEvent,
   ImprovementType,
   MarketState,
@@ -70,7 +69,6 @@ export interface SpecialtyDef {
   baseValue: number;
   peakSeason?: Season;
   color: string;
-  cultureBoosts: CultureAxis[];
   description: string;
 }
 
@@ -84,7 +82,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 150,
     peakSeason: 'spring',
     color: '#8ee089',
-    cultureBoosts: ['pasture', 'tactics'],
     description: '蒙古草原馳名天下的駿馬，深受中原與西域各國爭購。',
   },
   furs_dairy: {
@@ -96,7 +93,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 120,
     peakSeason: 'winter',
     color: '#b8d9a3',
-    cultureBoosts: ['pasture', 'craft'],
     description: '北境珍貴裘皮，寒冬行商與軍隊禦寒極為搶手。',
   },
   iron_weapons: {
@@ -108,7 +104,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 165,
     peakSeason: 'autumn',
     color: '#a6c4e6',
-    cultureBoosts: ['weapons', 'craft'],
     description: '燕雲重鎮冶煉的精良鐵甲與刀劍，提升軍械工藝。',
   },
   fen_liquor_iron: {
@@ -120,7 +115,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 135,
     peakSeason: 'winter',
     color: '#8eb2d9',
-    cultureBoosts: ['weapons', 'agriculture'],
     description: '晉地佳釀與優質生鐵，兼具軍需與商路價值。',
   },
   central_brocade: {
@@ -132,7 +126,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 175,
     peakSeason: 'autumn',
     color: '#f28b9c',
-    cultureBoosts: ['craft', 'commerce'],
     description: '汴梁織造坊精工紡織的華麗錦緞，沿絲路遠銷西方。',
   },
   shu_tea: {
@@ -144,7 +137,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 170,
     peakSeason: 'spring',
     color: '#b9db72',
-    cultureBoosts: ['agriculture', 'craft'],
     description: '天府之國盛產的名茶與蜀錦，是茶馬古道核心貨品。',
   },
   grain_herbs: {
@@ -156,7 +148,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 130,
     peakSeason: 'autumn',
     color: '#9fd46c',
-    cultureBoosts: ['agriculture', 'scholarship'],
     description: '江漢平原精米與珍稀藥材，兼顧民生與醫藥知識。',
   },
   silk_porcelain: {
@@ -168,7 +159,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 220,
     peakSeason: 'summer',
     color: '#f79ab0',
-    cultureBoosts: ['craft', 'commerce', 'agriculture'],
     description: '江南極品湖絲與錦繡綢緞，沿絲路與海路遠銷全歐亞。',
   },
   salt_cashmere: {
@@ -180,7 +170,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 140,
     peakSeason: 'winter',
     color: '#a3d9b5',
-    cultureBoosts: ['pasture', 'commerce'],
     description: '賀蘭山麓優質池鹽與細軟羊絨，河西商隊必備貨源。',
   },
   jade_scrolls: {
@@ -192,7 +181,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 160,
     peakSeason: 'spring',
     color: '#cba8f7',
-    cultureBoosts: ['scholarship', 'commerce'],
     description: '絲路咽喉流轉的和田美玉與多語佛道典籍。',
   },
   samarkand_paper: {
@@ -204,7 +192,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 190,
     peakSeason: 'autumn',
     color: '#d8b7ff',
-    cultureBoosts: ['scholarship', 'craft', 'commerce'],
     description: '中亞名聞遐邇的精細紙張與天文手稿，帶動學術工藝傳播。',
   },
   carpets_books: {
@@ -216,7 +203,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 170,
     peakSeason: 'winter',
     color: '#e887a7',
-    cultureBoosts: ['craft', 'scholarship'],
     description: '布哈拉手工波斯掛毯與星象哲學抄本。',
   },
   damascus_steel: {
@@ -228,7 +214,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 210,
     peakSeason: 'summer',
     color: '#88c5f7',
-    cultureBoosts: ['weapons', 'craft', 'tactics'],
     description: '閃耀水波花紋的傳奇鋼刃，各國武將夢寐以求的神兵材料。',
   },
   spices_cotton: {
@@ -240,7 +225,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 185,
     peakSeason: 'summer',
     color: '#f7ca65',
-    cultureBoosts: ['commerce', 'agriculture'],
     description: '紅海轉運的珍稀東方香料與尼羅河長絨棉。',
   },
   wine_wool: {
@@ -252,7 +236,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 165,
     peakSeason: 'autumn',
     color: '#c7d96f',
-    cultureBoosts: ['agriculture', 'craft'],
     description: '西歐法蘭西醇厚葡萄酒，歐洲宮廷宴席珍品。',
   },
   venetian_glass: {
@@ -264,7 +247,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 205,
     peakSeason: 'summer',
     color: '#7ee6e2',
-    cultureBoosts: ['craft', 'commerce', 'scholarship'],
     description: '晶瑩剔透的穆拉諾玻璃器皿與遠洋航貿帳簿。',
   },
   marble_relics: {
@@ -276,7 +258,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 175,
     peakSeason: 'spring',
     color: '#d4c3f5',
-    cultureBoosts: ['architecture', 'scholarship'],
     description: '亞平寧精雕石材與古典建築測繪圖卷。',
   },
   imperial_purple: {
@@ -288,7 +269,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 200,
     peakSeason: 'spring',
     color: '#dfa3f5',
-    cultureBoosts: ['architecture', 'commerce', 'weapons'],
     description: '東羅馬帝都傳承千年的皇家紫綢、金飾與攻城工程術。',
   },
   amber_honey: {
@@ -300,7 +280,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 145,
     peakSeason: 'summer',
     color: '#f7b955',
-    cultureBoosts: ['commerce', 'pasture'],
     description: '北方森林與波羅的海沿岸匯聚的琥珀原石與蜂蠟。',
   },
   frontier_goods: {
@@ -311,7 +290,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     culture: 'mongol',
     baseValue: 95,
     color: '#c9b489',
-    cultureBoosts: ['commerce'],
     description: '新興開拓都市所產的皮革、木材與基礎手工業品。',
   },
   // --- 8 Additional Regional Eurasian Specialties ---
@@ -324,7 +302,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 185,
     peakSeason: 'winter',
     color: '#9ee8c7',
-    cultureBoosts: ['pasture', 'commerce'],
     description: '極北針葉林獵獲的頂級黑貂裘皮，歐亞宮廷冬季禦寒珍寶。',
   },
   indian_spices_gems: {
@@ -336,7 +313,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 230,
     peakSeason: 'summer',
     color: '#ffbc5e',
-    cultureBoosts: ['commerce', 'scholarship', 'craft'],
     description: '印度半島盛產的黑胡椒與香料，海陸商隊搶購的黃金貨品。',
   },
   arabian_frankincense: {
@@ -348,7 +324,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 195,
     peakSeason: 'spring',
     color: '#f7cf79',
-    cultureBoosts: ['commerce', 'scholarship'],
     description: '阿拉伯沙漠綠洲產出的神聖乳香樹脂，供宗教祭儀與薰香使用。',
   },
   persian_turquoise: {
@@ -360,7 +335,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 190,
     peakSeason: 'autumn',
     color: '#63d9d2',
-    cultureBoosts: ['craft', 'architecture', 'commerce'],
     description: '呼羅珊高原開採的青金石與綠松石寶石，用於彩釉壁畫與宮廷珠寶。',
   },
   japanese_lacquer: {
@@ -372,7 +346,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 205,
     peakSeason: 'autumn',
     color: '#f29cb8',
-    cultureBoosts: ['craft', 'commerce'],
     description: '海東群島匠人製作的華美金蒔繪漆器，工藝精巧絕倫。',
   },
   korean_ginseng: {
@@ -384,7 +357,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 180,
     peakSeason: 'autumn',
     color: '#9ee07c',
-    cultureBoosts: ['agriculture', 'scholarship'],
     description: '半島深山採集的百年野山蔘，名聞東亞的滋補藥材。',
   },
   iberian_olive_silver: {
@@ -396,7 +368,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 175,
     peakSeason: 'summer',
     color: '#b7d4f2',
-    cultureBoosts: ['commerce', 'agriculture', 'architecture'],
     description: '西歐南端山脈開採的精純白銀與地中海冷壓橄欖油。',
   },
   southeast_ivory: {
@@ -408,7 +379,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 215,
     peakSeason: 'spring',
     color: '#f5d487',
-    cultureBoosts: ['craft', 'tactics', 'commerce'],
     description: '中南半島與熱帶雨林珍貴象牙，可用於宮廷雕件與解鎖馴養戰象。',
   },
   // --- 8 Split Standalone Regional Specialties (Total 36) ---
@@ -421,7 +391,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 220,
     peakSeason: 'autumn',
     color: '#ff96b2',
-    cultureBoosts: ['commerce', 'craft'],
     description: '印度半島開採的璀璨紅藍寶石與原石，各國皇室競相收藏。',
   },
   arabian_steed: {
@@ -433,7 +402,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 200,
     peakSeason: 'spring',
     color: '#9ee897',
-    cultureBoosts: ['pasture', 'tactics'],
     description: '耐渴且疾馳如風的阿拉伯純血名馬，可大幅強化徵馬與騎兵素質。',
   },
   southeast_agarwood: {
@@ -445,7 +413,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 210,
     peakSeason: 'summer',
     color: '#dfb874',
-    cultureBoosts: ['commerce', 'scholarship'],
     description: '熱帶密林孕育的水沉奇楠香木，既是頂級薰香亦是名貴藥材。',
   },
   jingdezhen_porcelain: {
@@ -457,7 +424,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 225,
     peakSeason: 'autumn',
     color: '#8ce0e8',
-    cultureBoosts: ['craft', 'commerce'],
     description: '江南窯場燒製的溫潤極品青瓷與白瓷，海上絲路最具代表性的珍品。',
   },
   european_wool: {
@@ -469,7 +435,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 160,
     peakSeason: 'winter',
     color: '#f0b8c9',
-    cultureBoosts: ['craft', 'commerce'],
     description: '佛蘭德斯與法蘭西工坊織造的厚實羊毛絨布，歐陸市集大宗貨物。',
   },
   korean_celadon: {
@@ -481,7 +446,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 190,
     peakSeason: 'autumn',
     color: '#7edcc4',
-    cultureBoosts: ['craft', 'scholarship'],
     description: '以翡色釉彩聞名天下的高麗青瓷，曲線優雅、釉色如玉。',
   },
   japanese_katana: {
@@ -493,7 +457,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 210,
     peakSeason: 'autumn',
     color: '#93c8f7',
-    cultureBoosts: ['weapons', 'craft', 'tactics'],
     description: '日本刀匠百煉折疊鍛造的弧形鋼刃，鋒利異常，助益軍械鍛造。',
   },
   steppe_dairy: {
@@ -505,7 +468,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 115,
     peakSeason: 'winter',
     color: '#d8e3a8',
-    cultureBoosts: ['pasture', 'agriculture'],
     description: '耐儲藏的草原乾酪與馬奶酒製品，遠征軍隊極佳的隨身乾糧。',
   },
   // --- 3 New Cultural Specialties (Total 39) ---
@@ -518,7 +480,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 180,
     peakSeason: 'spring',
     color: '#f0d8a8',
-    cultureBoosts: ['agriculture', 'craft', 'commerce'],
     description: '尼羅河三角洲肥沃淤泥孕育的潔白細亞麻布，炎夏行軍與宮廷華服首選。',
   },
   norwegian_cod: {
@@ -530,7 +491,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 150,
     peakSeason: 'winter',
     color: '#8fd4e8',
-    cultureBoosts: ['commerce', 'pasture'],
     description: '北歐峽灣風乾保存的鱈魚乾糧，遠洋航行與嚴冬貿易的大宗貨物。',
   },
   caucasian_wine: {
@@ -542,7 +502,6 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     baseValue: 170,
     peakSeason: 'autumn',
     color: '#d98aa6',
-    cultureBoosts: ['agriculture', 'commerce'],
     description: '外高加索古法陶甕陳釀的醇厚紅酒，絲路北道與黑海港口珍品。',
   },
 };
@@ -869,7 +828,6 @@ export type SpecialImprovementType = Extract<
 export interface SpecialBuildingUnlockDef {
   id: SpecialImprovementType;
   label: string;
-  requirements: Partial<CultureLevels>;
   effectSummary: string;
 }
 
@@ -877,25 +835,21 @@ export const SPECIAL_BUILDING_UNLOCKS: Record<SpecialImprovementType, SpecialBui
   caravanserai: {
     id: 'caravanserai',
     label: '絲路驛站',
-    requirements: { commerce: 60 },
     effectSummary: '兼具道路功能（移動 0.5）與商隊加速補給，鄰近都市每季金 +75、商路收益 +15%。',
   },
   irrigation_canal: {
     id: 'irrigation_canal',
     label: '大運河水利',
-    requirements: { agriculture: 65 },
-    effectSummary: '鄰近都市每季糧 +95（受季節影響）且大幅提升人口成長與農業文化。',
+    effectSummary: '鄰近都市每季糧 +95（受季節影響）且大幅提升人口成長。',
   },
   horse_breeding: {
     id: 'horse_breeding',
     label: '皇家牧馬場',
-    requirements: { pasture: 65 },
-    effectSummary: '鄰近都市每季糧 +60、金 +45，培育良駒並累積牧畜與戰術文化。',
+    effectSummary: '鄰近都市每季糧 +60、金 +45，培育良駒、擴大戰馬產能。',
   },
   citadel: {
     id: 'citadel',
     label: '石造要塞',
-    requirements: { architecture: 65 },
-    effectSummary: '鞏固邊境治安，鄰近都市每季金 +25、民忠穩定提升並增長建築文化。',
+    effectSummary: '鞏固邊境治安，鄰近都市每季金 +25、民忠穩定提升。',
   },
 };

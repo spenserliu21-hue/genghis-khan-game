@@ -48,6 +48,8 @@ import {
   recruitWanderingGeneral,
   reliefCity,
   rewardGeneralGold,
+  startCityConstruction,
+  tickCityDomesticJobs,
   transferGeneral,
   unequipTreasure,
 } from '../gameEngine';
@@ -175,11 +177,20 @@ describe('Unit Movement & Work Corps Construction', () => {
     expect(roadRes.ok).toBe(true);
     expect(roadRes.state.tiles[hexKey(farTile.col, farTile.row)].hasRoad).toBe(true);
 
-    const pastureRes = buildImprovement(roadRes.state, worker.id, 'pasture');
-    expect(pastureRes.ok).toBe(true);
-    expect(pastureRes.state.tiles[hexKey(farTile.col, farTile.row)].improvement).toBe('pasture');
+    // M5：牧場改以夾具直接放上地塊（即時建造已封堵，設施走督建）。
+    const pastureState = {
+      ...roadRes.state,
+      tiles: {
+        ...roadRes.state.tiles,
+        [hexKey(farTile.col, farTile.row)]: {
+          ...roadRes.state.tiles[hexKey(farTile.col, farTile.row)],
+          improvement: 'pasture' as const,
+        },
+      },
+    };
+    expect(pastureState.tiles[hexKey(farTile.col, farTile.row)].improvement).toBe('pasture');
 
-    const cityRes = buildImprovement(pastureRes.state, worker.id, 'new_city', '烏蘭巴托');
+    const cityRes = buildImprovement(pastureState, worker.id, 'new_city', '烏蘭巴托');
     expect(cityRes.ok).toBe(true);
     expect(Object.keys(cityRes.state.cities)).toHaveLength(CITY_SEEDS.length + 1);
     expect(cityRes.state.units[worker.id]).toBeUndefined();
@@ -223,17 +234,27 @@ describe('Unit Movement & Work Corps Construction', () => {
     // Cannot demolish when no road exists
     expect(canPerformBuildAction(state, worker.id, 'demolish_road').allowed).toBe(false);
 
-    // Build road & pasture, then demolish road -> road gone, pasture preserved
+    // Build road & set pasture directly (M5: facilities no longer instant-built),
+    // then demolish road -> road gone, pasture preserved
     const builtRoad = buildImprovement(state, worker.id, 'road');
     expect(builtRoad.ok).toBe(true);
-    const builtPasture = buildImprovement(builtRoad.state, worker.id, 'pasture');
-    expect(builtPasture.ok).toBe(true);
+    const builtPasture = {
+      ...builtRoad.state,
+      tiles: {
+        ...builtRoad.state.tiles,
+        [hexKey(testTile.col, testTile.row)]: {
+          ...builtRoad.state.tiles[hexKey(testTile.col, testTile.row)],
+          improvement: 'pasture' as const,
+        },
+      },
+    };
+    expect(builtPasture.tiles[hexKey(testTile.col, testTile.row)].improvement).toBe('pasture');
 
-    const goldBefore = builtPasture.state.factions.mongol.gold;
-    const foodBefore = builtPasture.state.factions.mongol.food;
-    const apBefore = builtPasture.state.units[worker.id].ap;
+    const goldBefore = builtPasture.factions.mongol.gold;
+    const foodBefore = builtPasture.factions.mongol.food;
+    const apBefore = builtPasture.units[worker.id].ap;
 
-    const demolished = buildImprovement(builtPasture.state, worker.id, 'demolish_road');
+    const demolished = buildImprovement(builtPasture, worker.id, 'demolish_road');
     expect(demolished.ok).toBe(true);
     const updatedTile = demolished.state.tiles[hexKey(testTile.col, testTile.row)];
     expect(updatedTile.hasRoad).toBe(false);
@@ -449,7 +470,9 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     expect(canPerformBuildAction(state, worker.id, 'irrigation_canal').allowed).toBe(false);
     expect(canPerformBuildAction(state, worker.id, 'horse_breeding').allowed).toBe(false);
 
-    // Unlock horse_breeding via faction culture tree (legacy axis bypass removed per H1)
+    // Unlock horse_breeding via faction culture tree (legacy axis bypass removed per H1).
+    // M5: facilities are built via supervised construction (startCityConstruction +
+    // tickCityDomesticJobs), not instant buildImprovement.
     const stateWithHorseNode = {
       ...state,
       factions: {
@@ -463,33 +486,46 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
         },
       },
     };
-    expect(canPerformBuildAction(stateWithHorseNode, worker.id, 'horse_breeding').allowed).toBe(true);
+    expect(canPerformBuildAction(stateWithHorseNode, worker.id, 'horse_breeding').allowed).toBe(
+      false
+    );
 
-    const builtHorse = buildImprovement(stateWithHorseNode, worker.id, 'horse_breeding');
-    expect(builtHorse.ok).toBe(true);
-    expect(
-      builtHorse.state.tiles[hexKey(steppeTile.col, steppeTile.row)].improvement
-    ).toBe('horse_breeding');
+    const supervisor = findIdleGeneralsAtCity(stateWithHorseNode, 'karakorum')[0]!;
+    const started = startCityConstruction(
+      stateWithHorseNode,
+      'karakorum',
+      'horse_breeding',
+      supervisor.id
+    );
+    expect(started.ok).toBe(true);
+    const jobTileKey = started.state.cities.karakorum.constructionJob!.tileKey;
+    expect(jobTileKey).toBeDefined();
+    let builtHorse = started.state;
+    for (let i = 0; i < 30 && builtHorse.cities.karakorum.constructionJob; i++) {
+      builtHorse = tickCityDomesticJobs(builtHorse);
+    }
+    expect(builtHorse.cities.karakorum.constructionJob).toBeNull();
+    expect(builtHorse.tiles[jobTileKey!].improvement).toBe('horse_breeding');
 
     // Simulate unlocking European knight via faction culture tree
     const boostedState = {
-      ...builtHorse.state,
+      ...builtHorse,
       factions: {
-        ...builtHorse.state.factions,
+        ...builtHorse.factions,
         mongol: {
-          ...builtHorse.state.factions.mongol,
+          ...builtHorse.factions.mongol,
           unlockedCultureNodes: [
-            ...(builtHorse.state.factions.mongol.unlockedCultureNodes ?? []),
+            ...(builtHorse.factions.mongol.unlockedCultureNodes ?? []),
             'european_knight_node' as const,
           ],
         },
       },
       cities: {
-        ...builtHorse.state.cities,
+        ...builtHorse.cities,
         karakorum: {
-          ...builtHorse.state.cities.karakorum,
+          ...builtHorse.cities.karakorum,
           cultureLevels: {
-            ...builtHorse.state.cities.karakorum.cultureLevels,
+            ...builtHorse.cities.karakorum.cultureLevels,
             agriculture: 70,
             architecture: 65,
             weapons: 68,

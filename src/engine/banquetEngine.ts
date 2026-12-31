@@ -369,6 +369,11 @@ export interface BanquetSession {
   /** Sprint 3：本場宴會由妃子啟迪獲得的勢力文化點（每場宴會最多觸發 1 次） */
   culturePointsEarned?: number;
   cultureInspirationTriggered?: boolean;
+  /**
+   * M1：本場宴會談話啟迪是否已擲過骰（成功與否皆記）。談話啟迪每場只擲
+   * 1 次，否則多次談話會把名義機率洗成實質近 100%。
+   */
+  cultureInspirationTalkRolled?: boolean;
   lastCultureInspiration?: CultureInspirationEvent | null;
   /** 建立會話時勢力已解鎖的文化節點數（供啟迪機率遞減計算） */
   unlockedCultureCount?: number;
@@ -705,6 +710,7 @@ export function createBanquetSession(
     totalCost,
     culturePointsEarned: 0,
     cultureInspirationTriggered: false,
+    cultureInspirationTalkRolled: false,
     lastCultureInspiration: null,
     unlockedCultureCount: getFactionUnlockedNodes(state, faction.id).size,
   };
@@ -869,9 +875,9 @@ export function performBanquetAction(
     ].slice(0, 30),
   };
 
-  // Sprint 3：妃子談吐文化啟迪事件（每場宴會最多 1 次，異文化機率與點數更高）
+  // Sprint 3：妃子談吐文化啟迪事件（每場宴會談話只擲 1 次，M1；異文化機率與點數更高）
   if (
-    !nextSession.cultureInspirationTriggered &&
+    !nextSession.cultureInspirationTalkRolled &&
     (action === 'talk_consort' || action === 'listen_consort')
   ) {
     const consortCulture = target.culture ?? session.cityCulture;
@@ -883,7 +889,8 @@ export function performBanquetAction(
       after
     );
     const [inspRoll, rngAfterInsp] = nextRandom(nextSession);
-    nextSession = { ...nextSession, rngState: rngAfterInsp };
+    // M1：不論中獎與否皆記已擲，本場後續談話不再重擲。
+    nextSession = { ...nextSession, rngState: rngAfterInsp, cultureInspirationTalkRolled: true };
     if (inspRoll < chance) {
       const [amtRoll, rngAfterAmt] = nextRandom(nextSession);
       const amount = isCross

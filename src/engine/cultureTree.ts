@@ -1,6 +1,7 @@
 /**
  * 勢力級文化點與 27 節點解鎖樹引擎（純函式，僅依賴 types 與 data/cultureTree）。
  */
+import { TURNS_PER_SEASON } from '../utils/calendar';
 import {
   AI_CULTURE_PRIORITY_BY_CULTURE,
   BUILDING_TO_CULTURE_NODE,
@@ -336,8 +337,8 @@ export function executeCultureDecree(
   const nextPrestige = Math.min(100, Math.max(0, (faction.prestige ?? 50) + 4));
   const nextModifiers = [
     ...(faction.modifiers ?? []).filter((m) => m.source !== 'culture_decree'),
-    { kind: 'attack' as const, value: 0.06, untilTurn: state.turn + 6, source: 'culture_decree' },
-    { kind: 'defense' as const, value: 0.06, untilTurn: state.turn + 6, source: 'culture_decree' },
+    { kind: 'attack' as const, value: 0.06, untilTurn: state.turn + TURNS_PER_SEASON, source: 'culture_decree' },
+    { kind: 'defense' as const, value: 0.06, untilTurn: state.turn + TURNS_PER_SEASON, source: 'culture_decree' },
   ];
 
   const nextCities = { ...state.cities };
@@ -348,7 +349,8 @@ export function executeCultureDecree(
     const nextJob = c.constructionJob
       ? { ...c.constructionJob, remainingTurns: Math.max(1, c.constructionJob.remainingTurns - 1) }
       : c.constructionJob;
-    if (c.constructionJob) spedJobs++;
+    // L4：剩 1 回合的工程實際上沒有變快（Math.max(1, 1-1)=1），不計入加速數。
+    if (c.constructionJob && c.constructionJob.remainingTurns > 1) spedJobs++;
     nextCities[c.id] = { ...c, loyalty: nextLoyalty, constructionJob: nextJob };
   }
 
@@ -403,8 +405,10 @@ export function tryAiUnlockCultureNode(state: GameState, factionId: string): Gam
     return unlockCultureNode(state, factionId, affordable[0]).state;
   }
 
-  // 全數解鎖後，若本季尚未施政且 CP >= 150，自動頒行「興文振武」消耗多餘 CP
-  if (getFactionUnlockedNodes(state, factionId).size >= CULTURE_NODE_ORDER.length && canExecuteCultureDecree(state, factionId).ok) {
+  // L6：CP 溢出時也頒行（原僅全樹解鎖後才頒行）。執行到此處時已無可解節點，
+  // CP > 300 且本季尚未施政時頒行消耗多餘 CP；canExecuteCultureDecree
+  // 仍把關每季 1 次與 CP ≥ 150。
+  if (cp > 300 && canExecuteCultureDecree(state, factionId).ok) {
     return executeCultureDecree(state, factionId).state;
   }
   return state;

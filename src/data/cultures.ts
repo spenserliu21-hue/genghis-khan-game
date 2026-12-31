@@ -550,7 +550,6 @@ export interface UnitSpec {
   siege: number;
   canCrossOcean?: boolean;
   cultureTag: string;
-  unlockReq?: Partial<CultureLevels>;
   description: string;
 }
 
@@ -598,7 +597,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 25,
     cultureTag: '蒙古基礎',
-    unlockReq: { pasture: 40 },
     description: '剋弓手與攻城隊，草原移動消耗極低，適合閃電突襲與追擊。',
   },
   mongol_horse_archer: {
@@ -614,7 +612,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 2,
     siege: 30,
     cultureTag: '蒙古特色',
-    unlockReq: { pasture: 65, tactics: 65 },
     description: '風箏齊射：移動後仍可射擊，極高機動力與遠程齊射戰力。',
   },
   kheshig_guard: {
@@ -630,7 +627,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 45,
     cultureTag: '蒙古精英',
-    unlockReq: { pasture: 75, weapons: 70, tactics: 75 },
     description: '黃金家族親衛，君主或一門統率時士氣不降、衝鋒附混亂。',
   },
   chinese_heavy_inf: {
@@ -646,7 +642,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 40,
     cultureTag: '中華基礎',
-    unlockReq: { agriculture: 50, weapons: 45 },
     description: '剋騎兵（反衝鋒 +20%），陣線堅固、守城耐久度高。',
   },
   chinese_crossbow: {
@@ -662,7 +657,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 2,
     siege: 35,
     cultureTag: '中華特色',
-    unlockReq: { weapons: 60, craft: 65 },
     description: '破甲連射：精密機括連弩部隊，對重裝單位忽略 25% 防禦。',
   },
   fire_bomb_squad: {
@@ -678,7 +672,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 2,
     siege: 110,
     cultureTag: '中華精英',
-    unlockReq: { craft: 75, weapons: 70, scholarship: 65 },
     description: '爆炸震懾：造成範圍士氣打擊與城防重創。',
   },
   kamakura_samurai: {
@@ -694,7 +687,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 40,
     cultureTag: '日本特色',
-    unlockReq: { weapons: 60, tactics: 60 },
     description: '拔刀居合：步騎皆精、單挑加成、士氣極高不易潰散。',
   },
   indian_war_elephant: {
@@ -710,7 +702,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 120,
     cultureTag: '印度特色',
-    unlockReq: { pasture: 60, architecture: 55, tactics: 55 },
     description: '驚馬踐踏：剋一切馬騎兵（+30%），可撞毀城門造成混亂。',
   },
   desert_camel: {
@@ -726,7 +717,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 25,
     cultureTag: '伊斯蘭基礎',
-    unlockReq: { commerce: 50, pasture: 40 },
     description: '驚馬特效：剋馬騎兵（+25%），荒漠行軍免除移動懲罰。',
   },
   islamic_mamluk: {
@@ -742,7 +732,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 40,
     cultureTag: '伊斯蘭特色',
-    unlockReq: { commerce: 65, pasture: 55, weapons: 55 },
     description: '衝鋒與短弓兼備，裝備大馬士革彎刀的全地形均衡菁英。',
   },
   assassin_corps: {
@@ -758,7 +747,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 15,
     cultureTag: '伊斯蘭秘傳',
-    unlockReq: { scholarship: 70, commerce: 70 },
     description: '隱匿行軍，執行暗殺與內應等謀略成功率大幅提升。',
   },
   european_pikeman: {
@@ -774,7 +762,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 30,
     cultureTag: '歐洲基礎',
-    unlockReq: { architecture: 45, tactics: 45 },
     description: '拒馬方陣：騎兵正面衝鋒反傷 +35%，防禦穩固。',
   },
   genoese_crossbow: {
@@ -790,7 +777,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 2,
     siege: 30,
     cultureTag: '歐洲特色',
-    unlockReq: { commerce: 60, craft: 55 },
     description: '配備大盾掩體，遠程對射與反擊減傷 30%。',
   },
   european_knight: {
@@ -806,7 +792,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 1,
     siege: 50,
     cultureTag: '歐洲特色',
-    unlockReq: { architecture: 60, weapons: 65, tactics: 60 },
     description: '全身板甲衝鋒的西方重裝騎兵，正面突破力冠絕全歐亞。',
   },
   siege_trebuchet: {
@@ -822,7 +807,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     range: 3,
     siege: 150,
     cultureTag: '融合攻城',
-    unlockReq: { architecture: 65, weapons: 65, craft: 60 },
     description: '超遠程攻城（射程 3 格），城防破壞力最強的重型器械。',
   },
   warship: {
@@ -839,7 +823,6 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     siege: 75,
     canCrossOcean: true,
     cultureTag: '海戰艦隊',
-    unlockReq: { commerce: 65, architecture: 60 },
     description: '唯一可通行海洋的部隊，支援渡海遠征日本、高麗與地中海。',
   },
 };

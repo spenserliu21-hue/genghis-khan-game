@@ -360,4 +360,42 @@ describe('城市指令「宴會」與 149 題後宮題庫', () => {
     const consortAfter = progressed.factions.mongol.harem!.find((c) => c.id === consortId)!;
     expect(consortAfter.childrenCount).toBe(1);
   }, 20000);
+
+  it('M1：宴會談話啟迪每場只擲 1 次（多次談話不重擲）', () => {
+    const state = richMongolState();
+    const ruler = getRulerGeneral(state, 'mongol')!;
+    const res = createBanquetSession(
+      state,
+      ruler.cityId,
+      { generalIds: [], consortIds: [], newConsortCultures: ['japanese'] },
+      2
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    let s = res.session;
+    const consort = s.guests.find((g) => g.kind === 'consort')!;
+
+    // 第一次談話：種子 2 的首擲必失敗——已擲旗標立起，但未觸發、無 CP。
+    const first = performBanquetAction(s, 'listen_consort', consort.id);
+    expect(first.ok).toBe(true);
+    s = first.session;
+    expect(s.cultureInspirationTalkRolled).toBe(true);
+    expect(s.cultureInspirationTriggered).toBe(false);
+    expect(s.culturePointsEarned).toBe(0);
+
+    // 其餘 19 次談話（考題一律答錯，排除考題啟迪）：談話不再重擲，全程無啟迪。
+    while (s.stamina > 0) {
+      if (s.pendingQuiz) {
+        const wrongIdx = s.pendingQuiz.options.findIndex((o) => !o.isCorrect);
+        s = answerBanquetQuiz(s, wrongIdx >= 0 ? wrongIdx : 0).session;
+        continue;
+      }
+      const act = performBanquetAction(s, 'listen_consort', consort.id);
+      expect(act.ok).toBe(true);
+      s = act.session;
+    }
+    expect(s.cultureInspirationTalkRolled).toBe(true);
+    expect(s.cultureInspirationTriggered).toBe(false);
+    expect(s.culturePointsEarned).toBe(0);
+  });
 });

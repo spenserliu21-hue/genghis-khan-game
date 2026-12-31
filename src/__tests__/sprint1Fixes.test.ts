@@ -30,6 +30,8 @@ import { isLoyaltyExempt } from '../types/game';
 import { getSeasonBucket, TURNS_PER_SEASON } from '../utils/calendar';
 
 describe('Sprint 1 回歸測試（H1/H5/H6/H7/H8/M8/R6）', () => {
+  // L13：此測試含 createInitialGameState（建整個世界）與 endTurn，
+  // 並行搶 CPU 時曾測得 4.07s、逼近預設 5000ms 逾時；給明確上限防脆弱。
   it('H1：外交／策略冷卻與持續回合皆已對齊半月制（1 季＝6 回合）', () => {
     expect(DIPLOMACY_TRUCE_TURNS).toBe(8 * TURNS_PER_SEASON);
     expect(DIPLOMACY_TRADE_TURNS).toBe(12 * TURNS_PER_SEASON);
@@ -74,7 +76,7 @@ describe('Sprint 1 回歸測試（H1/H5/H6/H7/H8/M8/R6）', () => {
     const nextSeason = { ...rich, turn: 7 };
     expect(canPerformDiplomacy(nextSeason, 'gift', 'jin', exec.id).allowed).toBe(true);
     expect(canPerformStrategy(nextSeason, 'spy', 'jin', exec.id).allowed).toBe(true);
-  });
+  }, 15000);
 
   it('H1：附庸納貢／內政旗標重置／文化自然成長遵循按季節奏（非季首回合不重複觸發）', () => {
     const base = createInitialGameState('mongol', 'style_a');
@@ -96,7 +98,7 @@ describe('Sprint 1 回歸測試（H1/H5/H6/H7/H8/M8/R6）', () => {
     // 1 月下旬 → 2 月上旬（同為春季，非換季）
     expect(afterLate.cities.karakorum.investedThisTurn).toBe(true);
     expect(afterLate.cities.karakorum.searchedThisTurn).toBe(true);
-  });
+  }, 15000);
 
   it('H5/H6：懷孕妃子轉移時清除懷孕狀態；婉拒與 AI 未收納妃子記入 dismissedConsortIds 防重抽', () => {
     const base = createInitialGameState('mongol', 'style_a');

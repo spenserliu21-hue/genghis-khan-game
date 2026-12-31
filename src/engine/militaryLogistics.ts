@@ -621,7 +621,7 @@ export function executeMilitaryOrder(
   cityId: string,
   kind: MilitaryOrderKind,
   generalId: string,
-  options?: { autoRepeat?: boolean; targetStock?: number }
+  options?: { autoRepeat?: boolean; targetStock?: number; isRepeatJob?: boolean }
 ): ActionResult {
   const preview = previewMilitaryOrder(state, cityId, kind, generalId);
   if (!preview.allowed) {
@@ -650,6 +650,7 @@ export function executeMilitaryOrder(
       expectedOutput: preview.expectedOutput,
       autoRepeat: Boolean(options?.autoRepeat),
       targetStock: options?.targetStock,
+      isRepeatJob: Boolean(options?.isRepeatJob),
     };
     const nextCity: City = {
       ...city,
@@ -802,7 +803,8 @@ export function advanceMilitaryProductionTurn(state: GameState): GameState {
         whChanged = true;
         delete jobs[kind];
         jobsChanged = true;
-        const isRepeat = Boolean(job.autoRepeat);
+        // H3：僅「重複產生件」不發 CP；下單時勾選自動重複的首件仍發 CP。
+        const isRepeat = Boolean(job.isRepeatJob);
         const cpReward = isRepeat ? 0 : kind === 'bows' ? 6 : kind === 'warships' ? 8 : 10;
         const prevF = working.factions[city.factionId];
         if (prevF && cpReward > 0) {
@@ -843,6 +845,7 @@ export function advanceMilitaryProductionTurn(state: GameState): GameState {
         const res = executeMilitaryOrder(working, city.id, rep.kind, rep.generalId, {
           autoRepeat: true,
           targetStock: rep.targetStock,
+          isRepeatJob: true,
         });
         if (res.ok) {
           working = res.state;
@@ -941,7 +944,15 @@ export interface CityGrainPriceInfo {
   factors: GrainPriceFactor[];
 }
 
-export function getCityGrainPriceInfo(state: GameState, cityId: string): CityGrainPriceInfo {
+/**
+ * L15：糧價基底乘數（季節 × 天災／豐收 × 勢力事件 × 戰亂），不含供需浮動。
+ * 供需浮動只取決於當季累計淨量，與戰亂掃描無關；分段計價每段重算整張
+ * 價目表會對全軍做一次 O(部隊數) 掃描，故基底只算一次、每段只重算供需。
+ */
+function getCityGrainBaseMultiplier(
+  state: GameState,
+  cityId: string
+): { base: number; factors: GrainPriceFactor[] } {
   const city = state.cities[cityId];
   const seasonMult = SEASON_FOOD_PRICE[state.season];
   const factors: GrainPriceFactor[] = [
@@ -1009,27 +1020,16 @@ export function getCityGrainPriceInfo(state: GameState, cityId: string): CityGra
     }
   }
 
-  // 4. 單城當季供需浮動（買越多價越高、賣越多價越低）
-  const netBought =
-    city && city.marketStock?.seasonKey === currentSeasonKey(state)
-      ? (city.marketStock.foodNetBought ?? 0)
-      : 0;
-  const supplyDemandMult = clamp(
-    Math.round((1 + (netBought / 1000) * 0.08) * 100) / 100,
-    0.72,
-    1.45
-  );
-  if (Math.abs(supplyDemandMult - 1) >= 0.02) {
-    factors.push({
-      label: supplyDemandMult > 1 ? '本城搶購抬價' : '本城拋售壓價',
-      multiplier: supplyDemandMult,
-    });
-  }
+  return { base: seasonMult * grainEventMult * eventModMult * warMult, factors };
+}
 
-  const totalMultiplier =
-    Math.round(
-      Math.max(0.45, Math.min(2.6, seasonMult * grainEventMult * eventModMult * warMult * supplyDemandMult)) * 100
-    ) / 100;
+/** 供需浮動乘數（單城當季累計淨量每 1,000 石 ±8%，夾 0.72–1.45）。 */
+function supplyDemandMultiplier(netBought: number): number {
+  return clamp(Math.round((1 + (netBought / 1000) * 0.08) * 100) / 100, 0.72, 1.45);
+}
+
+/** 由總乘數算買／賣單價（與 getCityGrainPriceInfo 同一口徑）。 */
+function grainPricesFromMultiplier(totalMultiplier: number): { buyPrice: number; sellPrice: number } {
   const buyPrice = Math.max(0.1, Math.round(BASE_FOOD_BUY_PRICE * totalMultiplier * 100) / 100);
   const sellPrice = Math.max(
     0.06,
@@ -1038,8 +1038,105 @@ export function getCityGrainPriceInfo(state: GameState, cityId: string): CityGra
       Math.round(BASE_FOOD_SELL_PRICE * totalMultiplier * 100) / 100
     )
   );
+  return { buyPrice, sellPrice };
+}
+
+export function getCityGrainPriceInfo(
+  state: GameState,
+  cityId: string,
+  /**
+   * 當季累計淨買量覆寫（H2 分段計價用）：分段估算時以每段起點的累計淨量
+   * 計價，而非市集存檔的目前淨量；未傳時讀市集現況。
+   */
+  netBoughtOverride?: number
+): CityGrainPriceInfo {
+  const city = state.cities[cityId];
+  const { base, factors } = getCityGrainBaseMultiplier(state, cityId);
+
+  // 4. 單城當季供需浮動（買越多價越高、賣越多價越低）
+  const netBought =
+    netBoughtOverride ??
+    (city && city.marketStock?.seasonKey === currentSeasonKey(state)
+      ? (city.marketStock.foodNetBought ?? 0)
+      : 0);
+  const supplyDemandMult = supplyDemandMultiplier(netBought);
+  if (Math.abs(supplyDemandMult - 1) >= 0.02) {
+    factors.push({
+      label: supplyDemandMult > 1 ? '本城搶購抬價' : '本城拋售壓價',
+      multiplier: supplyDemandMult,
+    });
+  }
+
+  const totalMultiplier =
+    Math.round(Math.max(0.45, Math.min(2.6, base * supplyDemandMult)) * 100) / 100;
+  const { buyPrice, sellPrice } = grainPricesFromMultiplier(totalMultiplier);
 
   return { buyPrice, sellPrice, totalMultiplier, factors };
+}
+
+export interface SegmentedFoodTradeSegment {
+  qty: number;
+  unitPrice: number;
+  total: number;
+}
+
+export interface SegmentedFoodTradeEstimate {
+  action: 'buy' | 'sell';
+  qty: number;
+  total: number;
+  avgUnitPrice: number;
+  segments: SegmentedFoodTradeSegment[];
+}
+
+/**
+ * 分段計價估算（H2：秋買冬賣套利，使用者決定 2027-01-01）：
+ * 單筆糧食買賣按 1,000 石分段，每段結算後供需浮動立即反映在下一段；
+ * 分段以當季累計淨量對齊（非每筆交易重設），跨季重設不變；
+ * 買賣皆適用；僅糧食有供需浮動，其他品項價格固定、不分段。
+ * 段內單價取該段起點累計淨量的市價，每段四捨五入取整。
+ */
+export function estimateSegmentedFoodTrade(
+  state: GameState,
+  cityId: string,
+  action: 'buy' | 'sell',
+  qty: number
+): SegmentedFoodTradeEstimate {
+  const city = state.cities[cityId];
+  const startNet =
+    city && city.marketStock?.seasonKey === currentSeasonKey(state)
+      ? (city.marketStock.foodNetBought ?? 0)
+      : 0;
+  const segments: SegmentedFoodTradeSegment[] = [];
+  let remaining = Math.max(0, Math.floor(qty));
+  let runningNet = startNet;
+  // L15：基底乘數（季節／事件／戰亂）整筆只算一次——每段只差供需浮動，
+  // 不必每段重掃全軍算戰亂行情。
+  const { base } = getCityGrainBaseMultiplier(state, cityId);
+  while (remaining > 0) {
+    // 下一個 1,000 石整數邊界：買入向上、賣出向下，與當季累計淨量對齊。
+    const nextBoundary =
+      action === 'buy'
+        ? (Math.floor(runningNet / 1000) + 1) * 1000
+        : Math.floor((runningNet - 1) / 1000) * 1000;
+    const chunk = Math.min(remaining, Math.abs(nextBoundary - runningNet));
+    if (chunk <= 0) break;
+    const totalMultiplier =
+      Math.round(Math.max(0.45, Math.min(2.6, base * supplyDemandMultiplier(runningNet))) * 100) / 100;
+    const { buyPrice, sellPrice } = grainPricesFromMultiplier(totalMultiplier);
+    const unitPrice = action === 'buy' ? buyPrice : sellPrice;
+    segments.push({ qty: chunk, unitPrice, total: Math.round(unitPrice * chunk) });
+    runningNet += action === 'buy' ? chunk : -chunk;
+    remaining -= chunk;
+  }
+  const total = segments.reduce((s, seg) => s + seg.total, 0);
+  const cleanQty = Math.max(0, Math.floor(qty));
+  return {
+    action,
+    qty: cleanQty,
+    total,
+    avgUnitPrice: cleanQty > 0 ? Math.round((total / cleanQty) * 100) / 100 : 0,
+    segments,
+  };
 }
 
 function currentSeasonKey(state: GameState): string {
@@ -1275,7 +1372,11 @@ export function tradeCityMarket(
     if (!entry.available || entry.stock < qty) {
       return { state, ok: false, error: `${entry.label}市場存貨不足（餘 ${entry.stock} ${entry.unit}）。` };
     }
-    const cost = Math.ceil(entry.buyPrice * qty);
+    // H2：糧食按 1,000 石分段計價（每段結算後浮動立即反映在下一段）；
+    // 其他品項價格固定，維持整筆計價。
+    const foodEstimate =
+      params.kind === 'food' ? estimateSegmentedFoodTrade(state, cityId, 'buy', qty) : null;
+    const cost = foodEstimate ? foodEstimate.total : Math.ceil(entry.buyPrice * qty);
     if (nextGold < cost) return { state, ok: false, error: `國庫資金不足（需金 ${cost}）。` };
     nextGold -= cost;
     if (params.kind === 'food') {
@@ -1297,13 +1398,20 @@ export function tradeCityMarket(
         cities: { ...state.cities, [cityId]: { ...city, warehouse: wh, marketStock: stock } },
         logs: appendLog(
           state.logs,
-          makeLog(state.year, state.season, `「${city.name}」市集購入 ${entry.label} ×${qty} ${entry.unit}（金 -${cost}）。`, 'trade')
+          makeLog(
+            state.year,
+            state.season,
+            `「${city.name}」市集購入 ${entry.label} ×${qty} ${entry.unit}（金 -${cost}${foodEstimate && foodEstimate.segments.length > 1 ? `，分段均價 ${foodEstimate.avgUnitPrice} 金/石` : ''}）。`,
+            'trade'
+          )
         ),
       },
     };
   }
 
-  // sell
+  // sell（H2：糧食賣出亦分段計價；先估價再扣量，估價不足 1 金直接拒絕）
+  const foodSellEstimate =
+    params.kind === 'food' ? estimateSegmentedFoodTrade(state, cityId, 'sell', qty) : null;
   if (params.kind === 'food') {
     if (nextFood < qty) return { state, ok: false, error: '國庫軍糧不足。' };
     nextFood -= qty;
@@ -1320,7 +1428,7 @@ export function tradeCityMarket(
     wh[params.kind] -= qty;
     stock[params.kind] += qty;
   }
-  const revenue = Math.floor(entry.sellPrice * qty);
+  const revenue = foodSellEstimate ? foodSellEstimate.total : Math.floor(entry.sellPrice * qty);
   if (revenue <= 0) {
     return { state, ok: false, error: '賣出數量過少，不足以換得 1 金。' };
   }
@@ -1333,7 +1441,12 @@ export function tradeCityMarket(
       cities: { ...state.cities, [cityId]: { ...city, warehouse: wh, marketStock: stock } },
       logs: appendLog(
         state.logs,
-        makeLog(state.year, state.season, `「${city.name}」市集售出 ${entry.label} ×${qty} ${entry.unit}（金 +${revenue}）。`, 'trade')
+        makeLog(
+          state.year,
+          state.season,
+          `「${city.name}」市集售出 ${entry.label} ×${qty} ${entry.unit}（金 +${revenue}${foodSellEstimate && foodSellEstimate.segments.length > 1 ? `，分段均價 ${foodSellEstimate.avgUnitPrice} 金/石` : ''}）。`,
+          'trade'
+        )
       ),
     },
   };

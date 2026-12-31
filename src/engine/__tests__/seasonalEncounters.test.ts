@@ -20,6 +20,9 @@ import {
   calculateCityPreview,
   createInitialGameState,
   endTurn,
+  findIdleGeneralsAtCity,
+  startCityConstruction,
+  tickCityDomesticJobs,
 } from '../gameEngine';
 import {
   applyEncounterChoice,
@@ -713,7 +716,7 @@ describe('SE-08 邊境疫病', () => {
     expect(enc('SE-08').condition(summer, 'jin', 'karakorum')).toBe(false);
   });
 
-  it('效果：人口 -5%（下限 1000）、foodIncome 修正 -0.15、untilTurn turn+2、糧食收入下降', () => {
+  it('效果：人口 -5%（下限 1000）、foodIncome 修正 -0.15、untilTurn turn+2 季（12 回合）、糧食收入下降', () => {
     const s = withSeason(patchCity(mongolState(), 'karakorum', { population: 40000 }), 'summer');
     const previewBefore = calculateCityPreview(s, 'karakorum');
     const res = enc('SE-08').apply(s, 'mongol', 'karakorum', null, rngVal(0.5));
@@ -877,15 +880,6 @@ describe('SE-09 海盜侵擾商港', () => {
 
 describe('SE-10 古墓寶物出土', () => {
   /** 蒙古工作隊（現有部隊）在哈拉和林旁的平原格上。 */
-  function workerSetup(state: GameState): { state: GameState; worker: Unit } {
-    const worker = Object.values(state.units).find((u) => u.factionId === 'mongol')!;
-    const s = setTile(state, 167, 36, { terrain: 'plains', improvement: 'none', ownerFactionId: null });
-    return {
-      state: { ...s, units: { ...s.units, [worker.id]: { ...worker, col: 167, row: 36 } } },
-      worker: { ...worker, col: 167, row: 36 },
-    };
-  }
-
   it('命中種子時授予一件尚無主寶物（入首都城庫，抽中哪件由第二擲決定）', () => {
     const s = mongolState();
     const seed = hitSeed();
@@ -929,21 +923,33 @@ describe('SE-10 古墓寶物出土', () => {
     expect(res.note).toContain('金 +300');
   });
 
-  it('buildImprovement：命中種子建農田時出土寶物；未命中時無；拆除街道不觸發', () => {
-    const { state, worker } = workerSetup(mongolState());
-    const built = buildImprovement(state, worker.id, 'farm', undefined, hitSeed());
-    expect(built.ok).toBe(true);
-    expect(built.state.tiles[hexKey(167, 36)].improvement).toBe('farm');
-    const granted = Object.values(built.state.treasures).find(
+  it('督建完工：命中種子建農田時出土寶物；未命中時無；拆除街道不觸發', () => {
+    // M5：農田改走督建路徑（startCityConstruction＋tickCityDomesticJobs），
+    // 完工時仍觸發 SE-10 古墓寶物；種子覆寫直通完工擲骰。
+    const buildFarmViaSupervision = (seed: number) => {
+      const s = mongolState();
+      const supervisor = findIdleGeneralsAtCity(s, 'karakorum')![0];
+      const started = startCityConstruction(s, 'karakorum', 'farm', supervisor.id);
+      expect(started.ok).toBe(true);
+      const jobTileKey = started.state.cities.karakorum.constructionJob!.tileKey!;
+      let built = started.state;
+      for (let i = 0; i < 30 && built.cities.karakorum.constructionJob; i++) {
+        built = tickCityDomesticJobs(built, seed);
+      }
+      expect(built.cities.karakorum.constructionJob).toBeNull();
+      return { built, jobTileKey };
+    };
+
+    const { built, jobTileKey } = buildFarmViaSupervision(hitSeed());
+    expect(built.tiles[jobTileKey].improvement).toBe('farm');
+    const granted = Object.values(built.treasures).find(
       (t) => t.ownerGeneralId === null && t.cityId === 'karakorum'
     );
     expect(granted).toBeDefined();
-    expect(built.state.logs.some((l) => l.text.includes('古墓寶物出土'))).toBe(true);
+    expect(built.logs.some((l) => l.text.includes('古墓寶物出土'))).toBe(true);
 
-    const { state: state2, worker: worker2 } = workerSetup(mongolState());
-    const built2 = buildImprovement(state2, worker2.id, 'farm', undefined, missSeed());
-    expect(built2.ok).toBe(true);
-    expect(built2.state.logs.some((l) => l.text.includes('古墓寶物出土'))).toBe(false);
+    const { built: built2 } = buildFarmViaSupervision(missSeed());
+    expect(built2.logs.some((l) => l.text.includes('古墓寶物出土'))).toBe(false);
 
     const roadState = setTile(mongolState(), 167, 36, {
       terrain: 'plains',

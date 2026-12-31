@@ -1116,18 +1116,29 @@ export function applyBattleResultToState(
       let updatedArmyCorps = worldUnit.armyCorps;
       if (worldUnit.armyCorps && worldUnit.armyCorps.divisions.length > 0) {
         const prevTotal = worldUnit.armyCorps.divisions.reduce((s, d) => s + Math.max(0, d.soldiers), 0);
-        const scaledDivs = worldUnit.armyCorps.divisions.map((div) => {
-          const share = prevTotal > 0 ? Math.max(0, div.soldiers) / prevTotal : 1 / worldUnit.armyCorps!.divisions.length;
-          return {
-            ...div,
-            soldiers: Math.round(strength * share),
-          };
-        });
+        // L20：戰術戰場不追蹤傷兵，故由戰損推導新增傷兵——依大會戰陸戰死傷比
+        // （亡 60%／傷 40%，grandBattle.ts 計），損失×40% 為新增傷兵總數，
+        // 按兵力占比分攤到各部曲並累加到既有傷兵上（大會戰回寫是直接帶入戰場
+        // 傷兵數；戰術戰場無傷兵欄位，故以累加推導）；士氣直接取戰場殘值。
+        const lost = Math.max(0, worldUnit.strength - strength);
+        const newWoundedTotal = Math.round(lost * 0.4);
+        const shares = worldUnit.armyCorps.divisions.map((div) =>
+          prevTotal > 0 ? Math.max(0, div.soldiers) / prevTotal : 1 / worldUnit.armyCorps!.divisions.length
+        );
+        const addedWounded = shares.map((share) => Math.round(newWoundedTotal * share));
+        const scaledDivs = worldUnit.armyCorps.divisions.map((div, i) => ({
+          ...div,
+          soldiers: Math.round(strength * shares[i]),
+          wounded: Math.max(0, (div.wounded ?? 0) + addedWounded[i]),
+          morale: Math.max(0, Math.min(100, Math.round(tu.morale))),
+        }));
         const diff = strength - scaledDivs.reduce((s, d) => s + d.soldiers, 0);
+        const wDiff = newWoundedTotal - addedWounded.reduce((s, x) => s + x, 0);
         const cmdIdx = Math.max(0, scaledDivs.findIndex((d) => d.slot === 'commander'));
         scaledDivs[cmdIdx] = {
           ...scaledDivs[cmdIdx],
           soldiers: Math.max(1, scaledDivs[cmdIdx].soldiers + diff),
+          wounded: Math.max(0, scaledDivs[cmdIdx].wounded + wDiff),
         };
         updatedArmyCorps = {
           ...worldUnit.armyCorps,

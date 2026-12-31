@@ -38,6 +38,7 @@ import {
   type HistoricalEventDef,
 } from '../historicalEvents';
 import { createTacticalBattle, siegeAttack } from '../tacticalBattle';
+import { hasCultureNode } from '../cultureTree';
 import { toTacticalUnitInput } from '../tacticalBattleSession';
 import { migrateGameState } from '../../utils/storage';
 import type { Caravan, City, FactionRelation, GameState, General, Unit } from '../../types/game';
@@ -209,6 +210,19 @@ describe('事件表完整性', () => {
         expect(b.effectText.length).toBeGreaterThan(0);
       }
       expect(e.narrative.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('M6/L1：效果文字不再出現已廢除的舊八軸文化寫法', () => {
+    // 舊八軸（農耕／牧畜／武器／戰術／商業／建築／學術／工藝）已於 M1 清理，
+    // 文化獎勵一律以「勢力文化點 +N」呈現；此測試防文案回潮。
+    const stale = /文化 [+-]|學術 [+-]|戰術 [+-]|商業 [+-]|武器 [+-]|牧畜|農耕|建築文化|工藝 [+-]/;
+    for (const e of HISTORICAL_EVENTS) {
+      for (const b of e.branches) {
+        for (const text of b.effectText) {
+          expect(text).not.toMatch(stale);
+        }
+      }
     }
   });
 });
@@ -568,7 +582,7 @@ describe('觸發條件', () => {
 });
 
 describe('分支效果', () => {
-  it('EV-01 A：蒙古全武將忠誠 +8、金 +300；B：既有部隊 AP +1、戰術文化 +4', () => {
+  it('EV-01 A：蒙古全武將忠誠 +8、金 +300；B：既有部隊 AP +1、勢力文化點 +20', () => {
     const s = mongolState();
     const genghisBefore = s.generals['genghis'].loyalty;
     const goldBefore = s.factions['mongol'].gold;
@@ -592,7 +606,7 @@ describe('分支效果', () => {
     expect(resB.state.factions['mongol'].culturePoints).toBe(cpBefore + 20);
   });
 
-  it('EV-02 A：商隊利潤 +15%（永久）、全城民忠 +10、商業 +5；B：攻擊 +8%（永久）、民忠回復減半記 8 季', () => {
+  it('EV-02 A：商隊利潤 +15%（永久）、全城民忠 +10、勢力文化點 +25；B：攻擊 +8%（永久）、民忠回復減半記 8 季', () => {
     const s = withYear(mongolState(), 1208);
     const resA = ev('EV-02').apply(s, 'mongol', 'A', rngVal(0.5));
     expect(getActiveFactionModifierValue(resA.state, 'mongol', 'caravanProfit')).toBeCloseTo(0.15);
@@ -705,7 +719,7 @@ describe('分支效果', () => {
     );
   });
 
-  it('EV-06 A：全城民忠 +15（+10 與屠戮懲罰折算 +5）、學術 +8；B：得全真養生秘卷（TR-16 既有寶物轉移）與金 +200', () => {
+  it('EV-06 A：全城民忠 +15（+10 與屠戮懲罰折算 +5）、勢力文化點 +40；B：得全真養生秘卷（TR-16 既有寶物轉移）與金 +200', () => {
     let s = setCityOwner(withYear(mongolState(), 1221), 'zhongdu', 'mongol');
     const loyaltyBefore = s.cities['karakorum'].loyalty;
     const resA = ev('EV-06').apply(s, 'mongol', 'A', rngVal(0.5));
@@ -727,7 +741,7 @@ describe('分支效果', () => {
     expect(inRulerHands || inCapitalStore).toBe(true);
   });
 
-  it('EV-07 A：羅斯攻擊 -12.5%（4 季）、蒙古戰術 +8；B：蒙古全部戰鬥部隊兵力 ×0.85', () => {
+  it('EV-07 A：羅斯攻擊 -12.5%（4 季）、勢力文化點 +40；B：蒙古全部戰鬥部隊兵力 ×0.85', () => {
     const s = withYear(mongolState(), 1223);
     const resA = ev('EV-07').apply(s, 'mongol', 'A', rngVal(0.5));
     expect(getActiveFactionModifierValue(resA.state, 'east_europe', 'attack')).toBeCloseTo(-0.125);
@@ -839,7 +853,7 @@ describe('分支效果', () => {
     expect(inRulerHands || inCapitalStore).toBe(true);
   });
 
-  it('EV-11 A：學術 +15、得星盤（TR-12）、學者投效；B：金 +1500、巴格達規模 -2、學術 -15', () => {
+  it('EV-11 A：勢力文化點 +75、得星盤（TR-12）、學者投效；B：金 +1500、巴格達規模 -2', () => {
     const s = withYear(mongolState(), 1256);
     const resA = ev('EV-11').apply(s, 'mongol', 'A', rngVal(0.5));
     expect(resA.state.factions['mongol'].culturePoints).toBe(
@@ -936,7 +950,7 @@ describe('分支效果（續）', () => {
     expect(getActiveFactionModifierValue(resB.state, 'khwarazm', 'defense')).toBeCloseTo(0.1);
   });
 
-  it('EV-16 A：免費戰船停泊威尼斯、新增寶物騎士聖徽 TR-29；B：威尼斯商業 +8、金 +400', () => {
+  it('EV-16 A：免費戰船停泊威尼斯、新增寶物騎士聖徽 TR-29；B：勢力文化點 +40、金 +400', () => {
     const s = setWar(withYear(mongolState(), 1215), 'europe', 'khwarazm');
     expect(s.treasures['TR-29']).toBeUndefined();
     const resA = ev('EV-16').apply(s, 'europe', 'A', rngVal(0.5));
@@ -967,7 +981,7 @@ describe('分支效果（續）', () => {
     );
   });
 
-  it('EV-18 A：商隊利潤 -100%（4 季）、全城人口 -3%；B：人口 -12%、學術 +10', () => {
+  it('EV-18 A：商隊利潤 -100%（4 季）、全城人口 -3%；B：人口 -12%、勢力文化點 +50', () => {
     const s = withYear(mongolState(), 1266);
     const karakorumPop = s.cities['karakorum'].population;
     const resA = ev('EV-18').apply(s, 'mongol', 'A', rngVal(0.5));
@@ -1019,7 +1033,7 @@ describe('分支效果（續）', () => {
     expect(resB.state.treasures['TR-25']).toBeDefined();
   });
 
-  it('EV-21 A：免費戰象駐德里、戰術 +5；B：金 +500、商隊利潤 +20%（永久）', () => {
+  it('EV-21 A：免費戰象駐德里、勢力文化點 +25；B：金 +500、商隊利潤 +20%（永久）', () => {
     const s = withYear(mongolState(), 1210);
     const resA = ev('EV-21').apply(s, 'delhi', 'A', rngVal(0.5));
     const elephant = Object.values(resA.state.units).find(
@@ -1124,10 +1138,11 @@ describe('免費部隊招募', () => {
     expect(res.state.logs[0]?.text).toContain('無人可帶隊');
   });
 
-  it('印度戰象文化解鎖不足時仍能成軍（EV-21 A 走後援路徑）', () => {
+  it('印度戰象文化樹未解鎖時仍能成軍（EV-21 A 走後援路徑）', () => {
     const s = withYear(mongolState(), 1210);
-    // 印度牧場文化 48 < 戰象解鎖 60，recruitUnit 會拒絕；事件後援路徑仍成軍。
-    expect(s.cities['delhi'].cultureLevels.pasture).toBeLessThan(60);
+    // L14：舊軸「印度牧場文化 48 < 戰象解鎖 60」已廢；現制是德里尚未解鎖
+    // 戰象兵種節點（indian_war_elephant_node），recruitUnit 會拒絕；事件後援路徑仍成軍。
+    expect(hasCultureNode(s, 'delhi', 'indian_war_elephant_node')).toBe(false);
     const res = recruitFreeUnit(s, 'delhi', 'delhi', 'indian_war_elephant');
     expect(res.ok).toBe(true);
     const unit = Object.values(res.state.units).find(
@@ -1382,7 +1397,7 @@ describe('endTurn 整合', () => {
     const buildMongolCaravan = (withEvent: boolean) => {
       let s = mongolState();
       if (withEvent) {
-        // 直接掛修正（不走 EV-02 A，以免其商業 +5 改變利潤基數）。
+        // 直接掛修正（不走 EV-02 A，以免其商隊利潤 +15% 改變利潤基數）。
         s = {
           ...s,
           factions: {

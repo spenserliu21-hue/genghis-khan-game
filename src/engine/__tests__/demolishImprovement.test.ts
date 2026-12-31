@@ -45,66 +45,77 @@ function workerOnEmptyPlains(state: ReturnType<typeof createInitialGameState>) {
   return { state: placed, workerId: worker.id, tile };
 }
 
+/**
+ * M5：即時建造已封堵，測試夾具直接在地塊上放一座農田（不再經
+ * buildImprovement 建造）；拆除測試的重點是拆除本身。
+ */
+function placeFarm(
+  state: ReturnType<typeof createInitialGameState>,
+  tile: { col: number; row: number }
+) {
+  const key = hexKey(tile.col, tile.row);
+  return {
+    ...state,
+    tiles: {
+      ...state.tiles,
+      [key]: { ...state.tiles[key], improvement: 'farm' as const, ownerFactionId: 'mongol' },
+    },
+  };
+}
+
 describe('一格一種：改建須先拆除', () => {
-  it('不同種直接改建被拒絕且不扣錢', () => {
-    const { state, workerId } = workerOnEmptyPlains(richMongolState());
-    const farmed = buildImprovement(state, workerId, 'farm');
-    expect(farmed.ok).toBe(true);
-    const goldBefore = farmed.state.factions.mongol.gold;
-    const foodBefore = farmed.state.factions.mongol.food;
-    const check = canPerformBuildAction(farmed.state, workerId, 'village');
+  it('M5：即時建造設施被引擎封堵（改建須走督建），且不扣錢', () => {
+    const { state, workerId, tile } = workerOnEmptyPlains(richMongolState());
+    const farmed = placeFarm(state, tile);
+    const goldBefore = farmed.factions.mongol.gold;
+    const foodBefore = farmed.factions.mongol.food;
+    const check = canPerformBuildAction(farmed, workerId, 'village');
     expect(check.allowed).toBe(false);
-    expect(check.reason).toContain('已有農田');
-    expect(check.reason).toContain('須先拆除');
-    expect(check.reason).toContain('村落');
-    const rebuilt = buildImprovement(farmed.state, workerId, 'village');
+    expect(check.reason).toContain('督建');
+    const rebuilt = buildImprovement(farmed, workerId, 'village');
     expect(rebuilt.ok).toBe(false);
-    expect(rebuilt.error).toContain('須先拆除');
+    expect(rebuilt.error).toContain('督建');
     expect(rebuilt.state.factions.mongol.gold).toBe(goldBefore);
     expect(rebuilt.state.factions.mongol.food).toBe(foodBefore);
-    expect(rebuilt.state.tiles[hexKey(farmed.state.units[workerId].col, farmed.state.units[workerId].row)].improvement).toBe('farm');
+    expect(rebuilt.state.tiles[hexKey(tile.col, tile.row)].improvement).toBe('farm');
   });
 
-  it('同種改建仍拒絕', () => {
-    const { state, workerId } = workerOnEmptyPlains(richMongolState());
-    const farmed = buildImprovement(state, workerId, 'farm');
-    expect(farmed.ok).toBe(true);
-    expect(canPerformBuildAction(farmed.state, workerId, 'farm').allowed).toBe(false);
-    expect(buildImprovement(farmed.state, workerId, 'farm').ok).toBe(false);
+  it('同種設施即時建造同樣被封堵', () => {
+    const { state, workerId, tile } = workerOnEmptyPlains(richMongolState());
+    const farmed = placeFarm(state, tile);
+    expect(canPerformBuildAction(farmed, workerId, 'farm').allowed).toBe(false);
+    expect(buildImprovement(farmed, workerId, 'farm').ok).toBe(false);
   });
 
   it('道路仍可與設施共存', () => {
-    const { state, workerId } = workerOnEmptyPlains(richMongolState());
-    const farmed = buildImprovement(state, workerId, 'farm');
-    expect(farmed.ok).toBe(true);
-    const roaded = buildImprovement(farmed.state, workerId, 'road');
+    const { state, workerId, tile } = workerOnEmptyPlains(richMongolState());
+    const farmed = placeFarm(state, tile);
+    const roaded = buildImprovement(farmed, workerId, 'road');
     expect(roaded.ok).toBe(true);
-    const tile = roaded.state.tiles[hexKey(roaded.state.units[workerId].col, roaded.state.units[workerId].row)];
-    expect(tile.improvement).toBe('farm');
-    expect(tile.hasRoad).toBe(true);
+    const tileAfter = roaded.state.tiles[hexKey(roaded.state.units[workerId].col, roaded.state.units[workerId].row)];
+    expect(tileAfter.improvement).toBe('farm');
+    expect(tileAfter.hasRoad).toBe(true);
   });
 
-  it('拆除後可改建其他種', () => {
+  it('拆除後地塊清空（改建走督建路徑）', () => {
     const { state, workerId, tile } = workerOnEmptyPlains(richMongolState());
-    const farmed = buildImprovement(state, workerId, 'farm');
-    expect(farmed.ok).toBe(true);
-    const demolished = demolishImprovement(farmed.state, workerId);
+    const farmed = placeFarm(state, tile);
+    const demolished = demolishImprovement(farmed, workerId);
     expect(demolished.ok).toBe(true);
     expect(demolished.state.tiles[hexKey(tile.col, tile.row)].improvement).toBe('none');
-    const rebuilt = buildImprovement(demolished.state, workerId, 'village');
-    expect(rebuilt.ok).toBe(true);
-    expect(rebuilt.state.tiles[hexKey(tile.col, tile.row)].improvement).toBe('village');
+    // 地塊已空，但即時建造仍須走督建（M5 封堵不因地塊清空而放行）。
+    expect(canPerformBuildAction(demolished.state, workerId, 'village').allowed).toBe(false);
   });
 });
 
 describe('拆除設施 demolishImprovement', () => {
   it('拆除扣行動力 1 且不扣金糧', () => {
-    const { state, workerId } = workerOnEmptyPlains(richMongolState());
-    const farmed = buildImprovement(state, workerId, 'farm');
-    const goldBefore = farmed.state.factions.mongol.gold;
-    const foodBefore = farmed.state.factions.mongol.food;
-    const apBefore = farmed.state.units[workerId].ap;
-    const demolished = demolishImprovement(farmed.state, workerId);
+    const { state, workerId, tile } = workerOnEmptyPlains(richMongolState());
+    const farmed = placeFarm(state, tile);
+    const goldBefore = farmed.factions.mongol.gold;
+    const foodBefore = farmed.factions.mongol.food;
+    const apBefore = farmed.units[workerId].ap;
+    const demolished = demolishImprovement(farmed, workerId);
     expect(demolished.ok).toBe(true);
     expect(demolished.state.units[workerId].ap).toBe(apBefore - 1);
     expect(demolished.state.factions.mongol.gold).toBe(goldBefore);
@@ -139,13 +150,13 @@ describe('拆除設施 demolishImprovement', () => {
   });
 
   it('行動力不足不能拆除', () => {
-    const { state, workerId } = workerOnEmptyPlains(richMongolState());
-    const farmed = buildImprovement(state, workerId, 'farm');
+    const { state, workerId, tile } = workerOnEmptyPlains(richMongolState());
+    const farmed = placeFarm(state, tile);
     const exhausted = {
-      ...farmed.state,
+      ...farmed,
       units: {
-        ...farmed.state.units,
-        [workerId]: { ...farmed.state.units[workerId], ap: 0 },
+        ...farmed.units,
+        [workerId]: { ...farmed.units[workerId], ap: 0 },
       },
     };
     expect(canDemolishImprovement(exhausted, workerId).allowed).toBe(false);
