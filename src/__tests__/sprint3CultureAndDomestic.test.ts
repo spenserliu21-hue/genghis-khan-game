@@ -6,7 +6,10 @@ import {
   domainCountToLevel,
 } from '../data/cultureTree';
 import {
+  canExecuteCultureDecree,
   canUnlockCultureNode,
+  executeCultureDecree,
+  getCultureNodeCost,
   getDomainLevel,
   getFactionCultureBonuses,
   getFactionCulturePoints,
@@ -18,6 +21,7 @@ import {
   AUTO_ROAD_FOOD_PER_HEX,
   AUTO_ROAD_GOLD_PER_HEX,
   CITY_SCALE_DOWNGRADE_POP,
+  DEMOLISH_CITY_IMPROVEMENT_GOLD_COST,
   PIONEER_ROAD_FOOD_PER_HEX,
   PIONEER_ROAD_GOLD_PER_HEX,
   calcCityConstructionTurns,
@@ -38,15 +42,22 @@ import {
   startCityResearch,
   tickCityDomesticJobs,
 } from '../engine/gameEngine';
-import { AI_CORPS_MIN_FOOD, tryFormAiArmyCorps } from '../engine/armyCorps';
-import { ensureCityMarketStock } from '../engine/militaryLogistics';
+import { AI_CORPS_MIN_FOOD, formArmyCorps, getAiFoodMinThreshold, tryFormAiArmyCorps } from '../engine/armyCorps';
+import { ensureCityMarketStock, getCityGrainPriceInfo, tradeCityMarket } from '../engine/militaryLogistics';
 import { BUILD_ACTIONS } from '../data/cultures';
 import {
   answerBanquetQuiz,
   commitBanquetToGameState,
   createBanquetSession,
+  getBanquetInspirationChance,
   performBanquetAction,
 } from '../engine/banquetEngine';
+import {
+  applyCheatAction,
+  getDiplomacyChanceBreakdown,
+  getSearchChanceBreakdown,
+  getSearchableWanderingGenerals,
+} from '../engine/gameEngine';
 import { applyEncounterChoice } from '../engine/seasonalEncounters';
 import { applyBattleResultToState, createBattleSession } from '../engine/tacticalBattleSession';
 import { migrateGameState } from '../utils/storage';
@@ -78,10 +89,12 @@ function findIdleGeneralInCity(state: GameState, cityId: string, minInt = 0, min
 }
 
 describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、道路特產、城防戰損、宴會啟迪', () => {
-  it('文化樹包含 27 節點、定價 60/120/200 合計 3360 CP，且 13 文化皆有甲案起手', () => {
-    expect(CULTURE_NODE_ORDER).toHaveLength(27);
-    const total = CULTURE_NODE_ORDER.reduce((sum, id) => sum + CULTURE_NODES[id].cost, 0);
-    expect(total).toBe(3360);
+  it('文化樹包含 28 節點（商貿 6 項 Lv.5 可達）、定價 80/150/260＋遞增成本，且 13 文化起手皆跨領域', () => {
+    expect(CULTURE_NODE_ORDER).toHaveLength(28);
+    expect(CULTURE_NODE_ORDER.filter((id) => CULTURE_NODES[id].domain === 'trade_scholar')).toHaveLength(6);
+    expect(CULTURE_NODES.mongol_light_cav_node.cost).toBe(80);
+    expect(CULTURE_NODES.irrigation_canal_node.cost).toBe(150);
+    expect(CULTURE_NODES.crop_rotation.cost).toBe(260);
 
     const state = createInitialGameState('mongol');
     expect(getFactionCulturePoints(state, 'mongol')).toBe(40);
@@ -90,7 +103,27 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
 
     for (const [culture, starters] of Object.entries(STARTER_CULTURE_NODES_BY_CULTURE)) {
       expect(starters.length, culture).toBe(2);
+      const domains = new Set(starters.map((id) => CULTURE_NODES[id].domain));
+      expect(domains.size, `${culture} starters must span 2 domains`).toBe(2);
     }
+
+    // H3-A：常備兵上限嚴守 18%，常備軍制改減維持費 -25% 與徵兵成本 -15%
+    const standingBonuses = getFactionCultureBonuses(
+      {
+        ...state,
+        factions: {
+          ...state.factions,
+          mongol: {
+            ...state.factions.mongol,
+            unlockedCultureNodes: [...(state.factions.mongol.unlockedCultureNodes ?? []), 'standing_army'],
+          },
+        },
+      },
+      'mongol'
+    );
+    expect(standingBonuses.standingArmyRatio).toBe(0.18);
+    expect(standingBonuses.warehouseUpkeepMult).toBe(0.75);
+    expect(standingBonuses.conscriptCostMult).toBe(0.85);
   });
 
   it('終極節點需領域達 Lv.3（解鎖 2 項）；解鎖後套用領域被動增益', () => {
@@ -108,13 +141,17 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
     expect(blocked.ok).toBe(false);
     expect(blocked.reason).toContain('Lv.3');
 
+    // 文化樹遞增定價：農牧已有 1 項，解鎖第 2 項 desert_camel_node 應為 80 * 1.15 = 92
+    expect(getCultureNodeCost(state, 'mongol', 'desert_camel_node')).toBe(92);
+
     // 先解鎖第 2 項農牧節點 → 升至 Lv.3
     const r1 = unlockCultureNode(state, 'mongol', 'desert_camel_node');
     expect(r1.ok).toBe(true);
     state = r1.state;
     expect(getDomainLevel(state, 'mongol', 'agri_pasture')).toBe(3);
 
-    // 再解鎖終極輪耕水利法
+    // 再解鎖終極輪耕水利法（農牧已有 2 項，260 * 1.30 = 338）
+    expect(getCultureNodeCost(state, 'mongol', 'crop_rotation')).toBe(338);
     const r2 = unlockCultureNode(state, 'mongol', 'crop_rotation');
     expect(r2.ok).toBe(true);
     state = r2.state;
@@ -130,7 +167,7 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
       ...state,
       factions: {
         ...state.factions,
-        mongol: { ...state.factions.mongol, culturePoints: 300 },
+        mongol: { ...state.factions.mongol, culturePoints: 400 },
       },
     };
     const sam = unlockCultureNode(state, 'mongol', 'kamakura_samurai_node');
@@ -188,11 +225,13 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
     };
     expect(calcCityConstructionTurns(lowState, gen.id, 'pasture')).toBe(4);
 
-    // 啟動牧場工程並取消退 50%
+    // 啟動牧場工程並取消退 50% 金與糧（H11）
     const goldBefore = state.factions.mongol.gold;
+    const foodBefore = state.factions.mongol.food;
     const started = startCityConstruction(state, cityId, 'pasture', gen.id);
     expect(started.ok).toBe(true);
     expect(started.state.cities[cityId].constructionJob?.remainingTurns).toBe(1);
+    const foodSpent = foodBefore - started.state.factions.mongol.food;
     const cancelled = cancelCityConstruction(started.state, cityId);
     expect(cancelled.ok).toBe(true);
     expect(cancelled.state.cities[cityId].constructionJob).toBeNull();
@@ -200,6 +239,11 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
       started.state.factions.mongol.gold
     );
     expect(cancelled.state.factions.mongol.gold).toBeLessThan(goldBefore);
+    if (foodSpent > 0) {
+      expect(cancelled.state.factions.mongol.food).toBe(
+        started.state.factions.mongol.food + Math.round(foodSpent * 0.5)
+      );
+    }
 
     // 重新啟動並在下回合自動落成於腹地
     const beforePastures = calculateCityPreview(state, cityId).nearbyPastures;
@@ -208,9 +252,16 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
     expect(afterTick.cities[cityId].constructionJob).toBeNull();
     expect(calculateCityPreview(afterTick, cityId).nearbyPastures).toBe(beforePastures + 1);
 
-    // 拆除剛建好的設施
+    // 拆除剛建好的設施（L18：需金 40，資金不足時拒絕並保留設施）
+    const poorForDem = withGold(afterTick, 'mongol', DEMOLISH_CITY_IMPROVEMENT_GOLD_COST - 1);
+    const demFail = demolishCityImprovement(poorForDem, cityId, 'pasture');
+    expect(demFail.ok).toBe(false);
+    expect(calculateCityPreview(demFail.state, cityId).nearbyPastures).toBe(beforePastures + 1);
+
+    const goldBeforeDem = afterTick.factions.mongol.gold;
     const dem = demolishCityImprovement(afterTick, cityId, 'pasture');
     expect(dem.ok).toBe(true);
+    expect(dem.state.factions.mongol.gold).toBe(goldBeforeDem - DEMOLISH_CITY_IMPROVEMENT_GOLD_COST);
     expect(calculateCityPreview(dem.state, cityId).nearbyPastures).toBe(beforePastures);
   });
 
@@ -633,13 +684,15 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
     expect(rec.state.tiles[outerKey!].hasRoad).toBe(true);
     expect(rec.state.tiles[innerKey!].improvement).toBe('market');
 
-    // AI 低糧煞車：food < 2000 暫停擴編新軍團；food >= 2000 恢復組建
+    // AI 低糧煞車：動態門檻（蒙古 2 城 → 1000）
     let aiBase = createInitialGameState('mongol');
+    const dynMin = getAiFoodMinThreshold(aiBase, 'mongol');
+    expect(dynMin).toBe(1000);
     aiBase = {
       ...aiBase,
       factions: {
         ...aiBase.factions,
-        mongol: { ...aiBase.factions.mongol, gold: 5000, food: AI_CORPS_MIN_FOOD - 1 },
+        mongol: { ...aiBase.factions.mongol, gold: 5000, food: dynMin - 1 },
       },
       cities: {
         ...aiBase.cities,
@@ -665,12 +718,133 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
         ...aiBase,
         factions: {
           ...aiBase.factions,
-          mongol: { ...aiBase.factions.mongol, food: AI_CORPS_MIN_FOOD + 500 },
+          mongol: { ...aiBase.factions.mongol, food: dynMin + 200 },
         },
       },
       'mongol',
       'karakorum'
     );
     expect(Object.values(allowedAi.units).filter((u) => Boolean(u.armyCorps)).length).toBe(1);
+    expect(AI_CORPS_MIN_FOOD).toBe(2000);
+  });
+
+  it('審查修復：興文振武、宴飲遞減機率、聲望加成、isRuler 清理、0 糧減員與市集供需浮動', () => {
+    // 1. 版一「興文振武」（150 CP，每季限 1 次）
+    let s = createInitialGameState('mongol');
+    s = {
+      ...s,
+      factions: {
+        ...s.factions,
+        mongol: { ...s.factions.mongol, culturePoints: 300, prestige: 50 },
+      },
+    };
+    expect(canExecuteCultureDecree(s, 'mongol').ok).toBe(true);
+    const dec = executeCultureDecree(s, 'mongol');
+    expect(dec.ok).toBe(true);
+    expect(dec.state.factions.mongol.culturePoints).toBe(150);
+    expect(dec.state.factions.mongol.prestige).toBe(54);
+    expect(canExecuteCultureDecree(dec.state, 'mongol').ok).toBe(false);
+
+    // 2. 宴飲 CP 啟迪機率隨解鎖節點數遞減
+    const cEarly = getBanquetInspirationChance(2, 'talk', true, 40);
+    const cMid = getBanquetInspirationChance(10, 'talk', true, 40);
+    const cLate = getBanquetInspirationChance(22, 'talk', true, 40);
+    expect(cEarly).toBeGreaterThan(cMid);
+    expect(cMid).toBeGreaterThan(cLate);
+    expect(getBanquetInspirationChance(22, 'quiz', false, 100)).toBeLessThan(
+      getBanquetInspirationChance(2, 'quiz', false, 100)
+    );
+
+    // 3. 聲望影響外交與尋訪機率
+    const p50Dip = getDiplomacyChanceBreakdown(s, 'trade', 'jin').total;
+    const sHighP: GameState = {
+      ...s,
+      factions: { ...s.factions, mongol: { ...s.factions.mongol, prestige: 90 } },
+    };
+    expect(getDiplomacyChanceBreakdown(sHighP, 'trade', 'jin').total).toBeGreaterThan(p50Dip);
+    expect(getSearchChanceBreakdown(sHighP, 'karakorum').total).toBeGreaterThan(
+      getSearchChanceBreakdown(s, 'karakorum').total
+    );
+
+    // 4. M6 / M16：尋訪池排除 isRuler，密技登庸清 isRuler
+    const exiledRulerId = 'test_exiled_ruler';
+    const withExiled: GameState = {
+      ...s,
+      generals: {
+        ...s.generals,
+        [exiledRulerId]: {
+          ...Object.values(s.generals)[0],
+          id: exiledRulerId,
+          name: '流亡舊君',
+          factionId: null,
+          cityId: 'karakorum',
+          homeCityId: 'karakorum',
+          status: 'wandering',
+          role: 'wandering',
+          isRuler: true,
+          birthYear: 1180,
+          deathYear: 1240,
+        },
+      },
+    };
+    expect(getSearchableWanderingGenerals(withExiled, 'zhongdu').some((g) => g.id === exiledRulerId)).toBe(false);
+    const cheatRec = applyCheatAction(withExiled, { type: 'recruit_all_wandering' });
+    expect(cheatRec.ok).toBe(true);
+    expect(cheatRec.state.generals[exiledRulerId].isRuler).toBe(false);
+
+    // 5. H8：0 糧禁組軍團，endTurn 觸發野戰 -6% & 倉庫常備兵 -6%
+    const starveLeader = findIdleGeneralInCity(s, 'karakorum')!;
+    const zeroFood: GameState = {
+      ...s,
+      factions: { ...s.factions, mongol: { ...s.factions.mongol, food: 0, gold: 5000 } },
+      cities: {
+        ...s.cities,
+        karakorum: {
+          ...s.cities.karakorum,
+          warehouse: {
+            soldiers: 10000,
+            horses: 5000,
+            elephants: 0,
+            bows: 2000,
+            siegeEngines: 0,
+            warships: 0,
+            specialties: {},
+          },
+        },
+      },
+      units: {
+        ...s.units,
+        test_starve_unit: {
+          id: 'test_starve_unit',
+          name: '斷糧騎軍',
+          type: 'mongol_light_cav',
+          factionId: 'mongol',
+          homeCityId: 'karakorum',
+          generalId: starveLeader.id,
+          col: s.cities.karakorum.col + 1,
+          row: s.cities.karakorum.row,
+          ap: 6,
+          maxAp: 6,
+          strength: 2000,
+        },
+      },
+    };
+    const blockedForm = formArmyCorps(zeroFood, {
+      cityId: 'karakorum',
+      commander: { generalId: findIdleGeneralInCity(zeroFood, 'karakorum')!.id, unitType: 'mongol_light_cav', soldiers: 1000 },
+      divisions: [],
+    });
+    expect(blockedForm.ok).toBe(false);
+    const afterStarve = endTurn(zeroFood);
+    expect(afterStarve.units.test_starve_unit.strength).toBeLessThanOrEqual(1880);
+    expect(afterStarve.cities.karakorum.warehouse!.soldiers).toBeLessThanOrEqual(9400);
+
+    // 6. M14：市集買入推漲、賣出壓價
+    const rich = withGold(createInitialGameState('mongol'), 'mongol', 50000);
+    const pBefore = getCityGrainPriceInfo(rich, 'karakorum').buyPrice;
+    const bought = tradeCityMarket(rich, 'karakorum', { action: 'buy', kind: 'food', quantity: 1000 });
+    expect(bought.ok).toBe(true);
+    const pAfterBuy = getCityGrainPriceInfo(bought.state, 'karakorum').buyPrice;
+    expect(pAfterBuy).toBeGreaterThan(pBefore);
   });
 });

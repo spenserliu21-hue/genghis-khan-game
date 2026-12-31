@@ -50,8 +50,16 @@ export interface FactionCultureBonuses {
   woundedRecoveryBonusPct: number;
   /** 商隊上限加值（商會總行 +1） */
   extraCaravanCap: number;
-  /** 都市常備兵上限比例（常備軍制 0.22，預設 0.18） */
+  /** 都市常備兵上限比例（嚴守 18% 定案上限） */
   standingArmyRatio: number;
+  /** 倉庫常備兵維持費倍率（常備軍制 0.75） */
+  warehouseUpkeepMult: number;
+  /** 都市徵兵金糧成本倍率（常備軍制 0.85） */
+  conscriptCostMult: number;
+  /** 商隊行進速度倍率（驛傳站制 1.15） */
+  caravanSpeedMult: number;
+  /** 國內輜重輸送隊行進速度倍率（驛傳站制 1.2） */
+  convoySpeedMult: number;
   /** 興學研鑽 CP 倍率（歐亞太學 ×1.25） */
   researchYieldMult: number;
   /** 隨軍軍師看破率加值（歐亞太學 +8%） */
@@ -154,11 +162,28 @@ export function getFactionCultureBonuses(
     caravanProfitMult: 1 + (tradeLv - 1) * 0.06,
     woundedRecoveryBonusPct: (tradeLv - 1) * 2,
     extraCaravanCap: unlocked.has('merchant_guild') ? 1 : 0,
-    standingArmyRatio: unlocked.has('standing_army') ? 0.22 : 0.18,
+    standingArmyRatio: 0.18,
+    warehouseUpkeepMult: unlocked.has('standing_army') ? 0.75 : 1,
+    conscriptCostMult: unlocked.has('standing_army') ? 0.85 : 1,
+    caravanSpeedMult: unlocked.has('postal_relay') ? 1.15 : 1,
+    convoySpeedMult: unlocked.has('postal_relay') ? 1.2 : 1,
     researchYieldMult: unlocked.has('eurasian_academy') ? 1.25 : 1,
     strategistCounterBonus: unlocked.has('eurasian_academy') ? 8 : 0,
     canRecruitElephantsGlobal: unlocked.has('elephant_taming'),
   };
+}
+
+export const CULTURE_DECREE_COST = 150;
+
+export function getCultureNodeCost(
+  state: GameState,
+  factionId: string,
+  nodeId: CultureNodeId
+): number {
+  const def = CULTURE_NODES[nodeId];
+  if (!def) return 0;
+  const domainUnlocked = getDomainUnlockedCount(state, factionId, def.domain);
+  return Math.round(def.cost * (1 + 0.15 * domainUnlocked));
 }
 
 export function canUnlockCultureNode(
@@ -181,9 +206,10 @@ export function canUnlockCultureNode(
     }
   }
 
+  const cost = getCultureNodeCost(state, factionId, nodeId);
   const cp = getFactionCulturePoints(state, factionId);
-  if (cp < def.cost) {
-    return { ok: false, reason: `文化點不足（尚差 ${def.cost - cp} 點）` };
+  if (cp < cost) {
+    return { ok: false, reason: `文化點不足（需 ${cost} 點，尚差 ${cost - cp} 點）` };
   }
 
   return { ok: true };
@@ -207,16 +233,17 @@ export function unlockCultureNode(
   }
   const faction = state.factions[factionId];
   const def = CULTURE_NODES[nodeId];
+  const cost = getCultureNodeCost(state, factionId, nodeId);
   const unlocked = Array.from(getFactionUnlockedNodes(state, factionId));
   unlocked.push(nodeId);
-  const nextCp = Math.max(0, (faction.culturePoints ?? 0) - def.cost);
+  const nextCp = Math.max(0, (faction.culturePoints ?? 0) - cost);
 
   const prevLv = getDomainLevel(state, factionId, def.domain);
   const nextLv = domainCountToLevel(
     unlocked.filter((id) => CULTURE_NODES[id].domain === def.domain).length
   );
   const lvSuffix = nextLv > prevLv ? `，領域晉升為 Lv.${nextLv}！` : '。';
-  const message = `「${faction.name}」解鎖文化典章【${def.name}】（耗費 ${def.cost} 文化點）${lvSuffix}`;
+  const message = `「${faction.name}」解鎖文化典章【${def.name}】（耗費 ${cost} 文化點）${lvSuffix}`;
 
   const nextState: GameState = {
     ...state,
@@ -279,11 +306,87 @@ export function isBuildingUnlockedForFaction(
   return hasCultureNode(state, factionId, nodeId);
 }
 
+export function canExecuteCultureDecree(
+  state: GameState,
+  factionId: string
+): { ok: boolean; reason?: string } {
+  const faction = state.factions[factionId];
+  if (!faction) return { ok: false, reason: '找不到勢力' };
+  const seasonKey = `${state.year}_${state.season}`;
+  if (faction.lastCultureDecreeSeason === seasonKey) {
+    return { ok: false, reason: '本季已頒行過「興文振武」，請待下季。' };
+  }
+  const cp = getFactionCulturePoints(state, factionId);
+  if (cp < CULTURE_DECREE_COST) {
+    return { ok: false, reason: `文化點不足（需 ${CULTURE_DECREE_COST} 點，尚差 ${CULTURE_DECREE_COST - cp} 點）` };
+  }
+  return { ok: true };
+}
+
+export function executeCultureDecree(
+  state: GameState,
+  factionId: string
+): { ok: boolean; state: GameState; message: string; error?: string } {
+  const check = canExecuteCultureDecree(state, factionId);
+  if (!check.ok) {
+    return { ok: false, state, message: check.reason ?? '無法施政', error: check.reason };
+  }
+  const faction = state.factions[factionId]!;
+  const seasonKey = `${state.year}_${state.season}`;
+  const nextPrestige = Math.min(100, Math.max(0, (faction.prestige ?? 50) + 4));
+  const nextModifiers = [
+    ...(faction.modifiers ?? []).filter((m) => m.source !== 'culture_decree'),
+    { kind: 'attack' as const, value: 0.06, untilTurn: state.turn + 6, source: 'culture_decree' },
+    { kind: 'defense' as const, value: 0.06, untilTurn: state.turn + 6, source: 'culture_decree' },
+  ];
+
+  const nextCities = { ...state.cities };
+  let spedJobs = 0;
+  for (const c of Object.values(state.cities)) {
+    if (c.factionId !== factionId) continue;
+    const nextLoyalty = Math.min(100, c.loyalty + 5);
+    const nextJob = c.constructionJob
+      ? { ...c.constructionJob, remainingTurns: Math.max(1, c.constructionJob.remainingTurns - 1) }
+      : c.constructionJob;
+    if (c.constructionJob) spedJobs++;
+    nextCities[c.id] = { ...c, loyalty: nextLoyalty, constructionJob: nextJob };
+  }
+
+  const nextGenerals = { ...state.generals };
+  for (const g of Object.values(state.generals)) {
+    if (g.factionId !== factionId || g.status !== 'active') continue;
+    nextGenerals[g.id] = { ...g, loyalty: Math.min(100, (g.loyalty ?? 80) + 4) };
+  }
+
+  const message = `「${faction.name}」頒行【興文振武】（耗 ${CULTURE_DECREE_COST} CP）：聲望 +4、全城民忠 +5、將領忠誠 +4、全軍攻防 +6%（1 季）${spedJobs > 0 ? `，並加速 ${spedJobs} 項工程` : ''}！`;
+
+  return {
+    ok: true,
+    message,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [factionId]: {
+          ...faction,
+          culturePoints: Math.max(0, (faction.culturePoints ?? 0) - CULTURE_DECREE_COST),
+          prestige: nextPrestige,
+          lastCultureDecreeSeason: seasonKey,
+          modifiers: nextModifiers,
+        },
+      },
+      cities: nextCities,
+      generals: nextGenerals,
+      logs: [makeCultureLog(state, message, 'milestone'), ...state.logs].slice(0, 120),
+    },
+  };
+}
+
 export function tryAiUnlockCultureNode(state: GameState, factionId: string): GameState {
   const faction = state.factions[factionId];
   if (!faction) return state;
   const cp = faction.culturePoints ?? 0;
-  if (cp < 60) return state;
+  if (cp < 80) return state;
 
   const preferred = AI_CULTURE_PRIORITY_BY_CULTURE[faction.culture] ?? [];
   for (const id of preferred) {
@@ -294,22 +397,29 @@ export function tryAiUnlockCultureNode(state: GameState, factionId: string): Gam
 
   // 次優：解鎖最便宜的可負擔節點，優先補齊 Lv.3
   const affordable = CULTURE_NODE_ORDER.filter((id) => canUnlockCultureNode(state, factionId, id).ok).sort(
-    (a, b) => CULTURE_NODES[a].cost - CULTURE_NODES[b].cost
+    (a, b) => getCultureNodeCost(state, factionId, a) - getCultureNodeCost(state, factionId, b)
   );
   if (affordable.length > 0) {
     return unlockCultureNode(state, factionId, affordable[0]).state;
   }
+
+  // 全數解鎖後，若本季尚未施政且 CP >= 150，自動頒行「興文振武」消耗多餘 CP
+  if (getFactionUnlockedNodes(state, factionId).size >= CULTURE_NODE_ORDER.length && canExecuteCultureDecree(state, factionId).ok) {
+    return executeCultureDecree(state, factionId).state;
+  }
   return state;
 }
 
-/** 舊存檔遷移：依勢力文化圈與既有都市最高 8 軸文化值推導已解鎖節點 */
+/** 舊存檔遷移：依勢力文化圈與既有都市最高 8 軸文化值推導已解鎖節點（不自動贈送終極節點，保留自選樂趣） */
 export function buildMigratedCultureNodes(
   factionCulture: GameState['factions'][string]['culture'],
   factionCities: Array<{ cultureLevels: Partial<Record<keyof GameState['cities'][string]['cultureLevels'], number>> }>
 ): CultureNodeId[] {
   const set = new Set<CultureNodeId>(STARTER_CULTURE_NODES_BY_CULTURE[factionCulture] ?? []);
   for (const nodeId of CULTURE_NODE_ORDER) {
-    const req = CULTURE_NODES[nodeId].legacyReq;
+    const def = CULTURE_NODES[nodeId];
+    if (def.tier === 'ultimate') continue;
+    const req = def.legacyReq;
     if (!req) continue;
     const metByAnyCity = factionCities.some((c) =>
       Object.entries(req).every(([axis, need]) => {

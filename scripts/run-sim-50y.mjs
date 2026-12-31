@@ -1,15 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
-const root = 'd:\\GenghisKhan';
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const root = path.resolve(__dirname, '..');
 const relOut = process.argv[2] ?? path.join('docs', 'BALANCE_SIM_50Y_BASELINE.md');
 const outFile = path.isAbsolute(relOut) ? relOut : path.join(root, relOut);
 const reportTitle =
-  process.argv[3] ??
-  (relOut.includes('POST_SPRINT1')
-    ? '13 勢力全 AI 50 年平衡模擬報表（Sprint 1 修復後）'
-    : '13 勢力全 AI 50 年平衡模擬基準報表（Sprint 1 改動前）');
+  process.argv[3] ?? '13 勢力全 AI 50 年平衡模擬報表';
 
 const server = await createServer({
   root,

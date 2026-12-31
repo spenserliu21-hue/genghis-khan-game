@@ -393,6 +393,10 @@ export function generateRoyalChild(
 /* 後宮宴飲（SPEC §2.4.1 第 1 項）                                       */
 /* ------------------------------------------------------------------ */
 
+/**
+ * @deprecated 舊版單回合後宮宴飲系統；現行遊戲統一使用 `banquetEngine.ts`（每回合限 1 次，含多輪互動與文化啟迪）。
+ * 僅保留供既有測試相容，請勿於新功能呼叫。
+ */
 export function canHoldBanquet(
   state: GameState,
   factionId: string,
@@ -415,6 +419,9 @@ export function canHoldBanquet(
   return { allowed: true };
 }
 
+/**
+ * @deprecated 舊版單回合後宮宴飲系統；現行遊戲統一使用 `banquetEngine.ts`。
+ */
 export function holdBanquet(
   state: GameState,
   factionId: string,
@@ -571,7 +578,7 @@ export function createConsortProfile(
 }
 
 /**
- * 回合結束檢查懷孕滿 3 回合的妃子：順利生產王室子嗣、解除懷孕休養狀態並記錄編年史。
+ * 回合結束檢查懷孕滿 18 回合的妃子：順利生產王室子嗣、解除懷孕休養狀態並記錄編年史。
  */
 export function processConsortDeliveries(state: GameState): GameState {
   let working = state;

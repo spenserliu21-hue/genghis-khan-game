@@ -155,8 +155,9 @@ export type CultureNodeId =
   | 'warship_node'
   | 'master_mason'
   | 'fire_bomb_squad_node'
-  // 商貿學術 (5 nodes: 1 basic, 2 featured, 2 ultimate)
+  // 商貿學術 (6 nodes: 2 basic, 2 featured, 2 ultimate)
   | 'merchant_guild'
+  | 'postal_relay'
   | 'caravanserai_node'
   | 'assassin_corps_node'
   | 'eurasian_academy'
@@ -376,6 +377,8 @@ export interface CityMarketStock {
   siegeEngines: number;
   warships: number;
   specialties: Partial<Record<SpecialtyId, number>>;
+  /** 當季淨買入糧食量（買入為正、賣出為負），用於單城即時供需價格浮動。 */
+  foodNetBought?: number;
 }
 
 export interface SupplyCargo {
@@ -884,8 +887,10 @@ export interface Faction {
   peaceSeasons?: number;
   /** 勢力共享文化點（CP）：由興學研鑽、商隊、妃子宴會啟迪、軍工與征戰獲得。 */
   culturePoints?: number;
-  /** 勢力已解鎖的文化節點清單（全勢力共享，27 節點開放自由解鎖）。 */
+  /** 勢力已解鎖的文化節點清單（全勢力共享，28 節點開放自由解鎖）。 */
   unlockedCultureNodes?: CultureNodeId[];
+  /** 上次發動「興文振武」的季節鍵（YYYY_season，每季限 1 次）。 */
+  lastCultureDecreeSeason?: string;
 }
 
 /** 勢力計時修正（Phase 3C-3 歷史事件；Phase 3C-4 增 foodIncome）：value 為小數（+0.15 表 +15%）；

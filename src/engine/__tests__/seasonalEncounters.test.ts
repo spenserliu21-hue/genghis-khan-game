@@ -14,6 +14,7 @@
  * 走完整 endTurn（20 秒逾時，與既有慢測試同口徑）。
  */
 import { describe, expect, it } from 'vitest';
+import { TURNS_PER_SEASON } from '../../utils/calendar';
 import {
   buildImprovement,
   calculateCityPreview,
@@ -724,13 +725,13 @@ describe('SE-08 邊境疫病', () => {
       (m) => m.kind === 'foodIncome' && m.source === 'SE-08'
     );
     expect(mod).toBeDefined();
-    expect(mod!.untilTurn).toBe(s.turn + 2);
+    expect(mod!.untilTurn).toBe(s.turn + 2 * TURNS_PER_SEASON);
     const previewAfter = calculateCityPreview(res.state, 'karakorum');
     expect(previewAfter.foodIncome).toBeLessThan(previewBefore.foodIncome);
     // 兩次取整可能差 1（先取整再 ×0.85 vs 直接 ×0.85 後取整）。
     expect(Math.abs(previewAfter.foodIncome - Math.round(previewBefore.foodIncome * 0.85))).toBeLessThanOrEqual(1);
-    // 修正到期：turn + 2 時歸零。
-    expect(getActiveFactionModifierValue({ ...res.state, turn: s.turn + 2 }, 'mongol', 'foodIncome')).toBe(0);
+    // 修正到期：turn + 2 * TURNS_PER_SEASON（12 回合）時歸零。
+    expect(getActiveFactionModifierValue({ ...res.state, turn: s.turn + 2 * TURNS_PER_SEASON }, 'mongol', 'foodIncome')).toBe(0);
   });
 
   it(

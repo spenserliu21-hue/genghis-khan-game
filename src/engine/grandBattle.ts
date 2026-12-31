@@ -19,7 +19,7 @@ import type {
   UnitAptitudes,
   UnitType,
 } from '../types/game';
-import { DEMOTED_LOYALTY, isLoyaltyExempt } from '../types/game';
+import { DEMOTED_LOYALTY } from '../types/game';
 import { getNeighbors, hexDistance, hexKey, offsetToCube } from '../utils/hex';
 import {
   captureCity,
@@ -1622,10 +1622,14 @@ export function createGrandBattle(
           preview.ambushFactionId !== rawUnit.factionId
             ? 10
             : 0;
+        const prestigeMorale = (fid: string): number => {
+          const p = state.factions[fid]?.prestige ?? 50;
+          return p >= 80 ? 5 : p <= 20 ? -5 : 0;
+        };
         const moraleBonus =
-          rawUnit.factionId === preview.attackerFactionId
+          (rawUnit.factionId === preview.attackerFactionId
             ? atkBonuses.startMoraleBonus
-            : defBonuses.startMoraleBonus;
+            : defBonuses.startMoraleBonus) + prestigeMorale(rawUnit.factionId);
         const unitWithAmbush = {
           ...rawUnit,
           morale: Math.min(rawUnit.maxMorale, Math.max(10, rawUnit.morale + moraleBonus - ambushHit)),
@@ -2393,17 +2397,20 @@ export function executeFatedDuel(
   if (atk.ap < 2) {
     return { ok: false, battle, error: '行動力不足（單挑需 2 AP）。' };
   }
-  const atkScore =
-    atk.combat +
-    atk.leadership * 0.25 +
-    (atk.acquiredTraits?.includes('peerless') ? 6 : 0);
-  const defScore =
-    def.combat +
-    def.leadership * 0.25 +
-    (def.acquiredTraits?.includes('peerless') ? 6 : 0);
+  const getDuelTraitBonus = (u: GrandUnit): number => {
+    let b = 0;
+    const t = u.acquiredTraits ?? [];
+    if (t.includes('peerless')) b += 6;
+    if (t.includes('valiant')) b += 4;
+    if (u.maxSoldiers > 0 && u.soldiers / u.maxSoldiers < 0.35 && t.includes('immovable')) b += 6;
+    if (u.unitType === 'kamakura_samurai') b += 4;
+    return b;
+  };
+  const atkScore = atk.combat + atk.leadership * 0.5 + getDuelTraitBonus(atk);
+  const defScore = def.combat + def.leadership * 0.5 + getDuelTraitBonus(def);
   const r = mulberry32Next(battle.rngState);
-  const atkRoll = atkScore + r.value * 14;
-  const defRoll = defScore + (1 - r.value) * 14;
+  const atkRoll = atkScore + r.value * 20;
+  const defRoll = defScore + (1 - r.value) * 20;
   const nextAp = Math.max(0, Math.round((atk.ap - 2) * 100) / 100);
 
   if (Math.abs(atkRoll - defRoll) <= 0.5) {
@@ -2425,7 +2432,7 @@ export function executeFatedDuel(
   const atkWon = atkRoll > defRoll;
   const winner = atkWon ? atk : def;
   const loser = atkWon ? def : atk;
-  const shockLoss = Math.max(20, Math.round(loser.soldiers * 0.15));
+  const shockLoss = Math.max(20, Math.round(loser.soldiers * 0.3));
   const lethal = loser.soldiers - shockLoss <= 0;
   const captureChance = lethal ? 0.7 : 0.15;
   const capR = mulberry32Next(r.nextState);
@@ -2461,13 +2468,13 @@ export function executeFatedDuel(
     log: pushLog(
       battle,
       captured
-        ? `【宿命單挑】「${winner.generalName}」生擒「${loser.generalName}」！勝方士氣 +15，敗方軍心大亂！`
-        : `【宿命單挑】「${winner.generalName}」技壓「${loser.generalName}」！勝方士氣 +15，敗方折損 ${appliedLoss}、士氣 -30！`
+        ? `【宿命單挑】「${winner.generalName}」生擒「${loser.generalName}」！勝方士氣 +25，敗方軍心大亂！`
+        : `【宿命單挑】「${winner.generalName}」技壓「${loser.generalName}」！勝方士氣 +25，敗方折損 ${appliedLoss}、士氣 -25！`
     ),
   };
   next.units[winner.id] = {
     ...next.units[winner.id],
-    morale: clamp(next.units[winner.id].morale + 15, 0, next.units[winner.id].maxMorale),
+    morale: clamp(next.units[winner.id].morale + 25, 0, next.units[winner.id].maxMorale),
   };
   next.units[loser.id] = {
     ...next.units[loser.id],
@@ -2477,7 +2484,7 @@ export function executeFatedDuel(
     wounded: next.units[loser.id].wounded + wnd,
     ...(captured ? { isCommander: false } : {}),
   };
-  next = applyMoraleAndChainRout(next, loser.id, 30);
+  next = applyMoraleAndChainRout(next, loser.id, 25);
   next = {
     ...next,
     contributions: recordContribution(next, winner, { rawExp: 4, attackCount: 1, nemesisBonus: true }),
@@ -2500,7 +2507,7 @@ export function attackGrandUnit(
 ): { ok: boolean; battle: GrandBattleState; breakdown?: GrandDamageResult; error?: string } {
   const atk = battle.units[attackerId];
   const def = battle.units[defenderId];
-  if (!atk || !def || battle.phase !== 'ongoing' || def.soldiers <= 0 || def.escaped) {
+  if (!atk || !def || battle.phase !== 'ongoing' || atk.soldiers <= 0 || atk.escaped || def.soldiers <= 0 || def.escaped) {
     return { ok: false, battle, error: '無效的攻擊目標。' };
   }
   if (atk.factionId === def.factionId) {
@@ -2635,7 +2642,7 @@ export function attackGrandStructure(
   }
   const atk = battle.units[attackerId];
   const cell = getCell(battle, col, row);
-  if (!atk || !cell || !isStructureTerrain(cell.terrain) || cell.breached || cell.structureHp <= 0) {
+  if (!atk || atk.soldiers <= 0 || atk.escaped || !cell || !isStructureTerrain(cell.terrain) || cell.breached || cell.structureHp <= 0) {
     return { ok: false, battle, error: '無效的城防目標。' };
   }
   if (atk.factionId !== battle.activeFactionId || atk.acted || atk.routed || atk.confusedTurns > 0) {
@@ -2717,6 +2724,29 @@ export function executeGrandTactic(
     return { ok: false, battle, error: `軍令點不足（需要 ${def.cost} CP，目前 ${strat.cp}）。` };
   }
 
+  // L16：先驗證目標合法性，通過後才扣 CP 與擲看破檢定
+  const targetUnit = target.unitId ? battle.units[target.unitId] : undefined;
+  const isAliveUnit = (u: GrandUnit | undefined): u is GrandUnit =>
+    Boolean(u && u.soldiers > 0 && !u.escaped);
+  if (
+    tacticId === 'rally' ||
+    tacticId === 'forced_march' ||
+    tacticId === 'coordinated_strike' ||
+    tacticId === 'boarding_assault'
+  ) {
+    if (!isAliveUnit(targetUnit) || targetUnit.factionId !== factionId) {
+      return { ok: false, battle, error: tacticId === 'boarding_assault' ? '請選擇存活的我方艦隊。' : '請選擇存活的我方部隊。' };
+    }
+  } else if (tacticId === 'confuse' || tacticId === 'ambush_lure') {
+    if (!isAliveUnit(targetUnit) || targetUnit.factionId === factionId) {
+      return { ok: false, battle, error: '請選擇存活的敵方部隊。' };
+    }
+  } else if (tacticId === 'fire_attack') {
+    if (target.col === undefined || target.row === undefined || !inBounds(target.col, target.row)) {
+      return { ok: false, battle, error: '請選擇有效的目標地格。' };
+    }
+  }
+
   const enemyFactionId =
     factionId === battle.attackerFactionId ? battle.defenderFactionId : battle.attackerFactionId;
   const enemyStrat = battle.strategist[enemyFactionId];
@@ -2774,7 +2804,7 @@ export function executeGrandTactic(
       if (!u || u.factionId !== factionId) return { ok: false, battle, error: '請選擇我方部隊。' };
       next = {
         ...next,
-        units: { ...next.units, [u.id]: { ...u, ap: u.ap + 2 } },
+        units: { ...next.units, [u.id]: { ...u, ap: Math.min(u.maxAp, u.ap + 2) } },
         log: pushLog(next, `軍師施展【急行軍】！「${u.generalName}」行動力 +2。`),
       };
       break;
@@ -2794,7 +2824,7 @@ export function executeGrandTactic(
       if (!u || u.factionId !== factionId) return { ok: false, battle, error: '請選擇我方艦隊。' };
       next = {
         ...next,
-        units: { ...next.units, [u.id]: { ...u, synergyBuff: true, ap: u.ap + 1 } },
+        units: { ...next.units, [u.id]: { ...u, synergyBuff: true, ap: Math.min(u.maxAp, u.ap + 1) } },
         log: pushLog(next, `軍師施展【強行接舷】！「${u.generalName}」士氣大振，AP +1 且攻擊強化！`),
       };
       break;
@@ -3381,7 +3411,7 @@ export function applyGrandBattleResultToState(
         if (fallbackCity) {
           nextGenerals[g.id] = { ...g, cityId: fallbackCity.id };
         } else {
-          nextGenerals[g.id] = { ...g, factionId: null, status: 'wandering', role: 'wandering' };
+          nextGenerals[g.id] = { ...g, factionId: null, status: 'wandering', role: 'wandering', isRuler: false };
         }
       }
       continue;
@@ -3554,8 +3584,8 @@ export function applyGrandBattleResultToState(
           cityId: winnerCityId ?? g.cityId,
           homeCityId: winnerCityId ?? g.homeCityId,
           loyalty: DEMOTED_LOYALTY,
-          role: isLoyaltyExempt(g) ? 'general' : g.role,
-          isRuler: isLoyaltyExempt(g) ? false : g.isRuler,
+          role: 'general',
+          isRuler: false,
         };
         recruitedCaptiveIds.push(g.id);
         captiveOutcomes.push(`${g.name} 登庸入隊（忠誠 ${DEMOTED_LOYALTY}）`);
@@ -3596,6 +3626,10 @@ export function applyGrandBattleResultToState(
         captiveOutcomes.push(`${g.name} 已處決`);
       }
     }
+  } else if (battle.phase !== 'victory' && (battle.capturedGenerals ?? []).length > 0) {
+    // M11：對峙局中單挑生擒之敵將，收兵時釋還原軍並明確記載去向
+    const names = (battle.capturedGenerals ?? []).map((c) => c.generalName).join('、');
+    captiveOutcomes.push(`戰局對峙，單挑生擒之敵將（${names}）已於收兵時釋還原軍`);
   }
 
   next = {

@@ -337,8 +337,8 @@ export function previewMilitaryOrder(
     const ability = stats.leadership * 0.6 + stats.politics * 0.4;
     const rawOut = Math.round(singleMax * clamp(0.45 + ability / 140, 0.45, 1.05));
     const expectedOutput = Math.min(room, singleMax, Math.max(200, Math.round(rawOut / 50) * 50));
-    const goldCost = Math.max(60, Math.round(expectedOutput * 0.04));
-    const foodCost = Math.max(80, Math.round(expectedOutput * 0.06));
+    const goldCost = Math.max(40, Math.round(expectedOutput * 0.04 * cultureBonuses.conscriptCostMult));
+    const foodCost = Math.max(60, Math.round(expectedOutput * 0.06 * cultureBonuses.conscriptCostMult));
     const ratio = (wh.soldiers + expectedOutput) / maxCap;
     let loyaltyDelta = ratio > 0.85 ? -4 : ratio > 0.6 ? -2 : -1;
     if (faction.food >= foodCost * 4) {
@@ -801,17 +801,19 @@ export function advanceMilitaryProductionTurn(state: GameState): GameState {
         whChanged = true;
         delete jobs[kind];
         jobsChanged = true;
-        const cpReward = kind === 'bows' ? 6 : kind === 'warships' ? 8 : 10;
+        const isRepeat = Boolean(job.autoRepeat);
+        const cpReward = isRepeat ? 0 : kind === 'bows' ? 6 : kind === 'warships' ? 8 : 10;
         const prevF = working.factions[city.factionId];
-        if (prevF) {
+        if (prevF && cpReward > 0) {
           working = grantFactionCulturePoints(working, city.factionId, cpReward);
         }
+        const cpNote = cpReward > 0 ? `（勢力文化點 +${cpReward}）` : '';
         newLogs = appendLog(
           newLogs,
           makeLog(
             state.year,
             state.season,
-            `「${city.name}」【${MILITARY_ORDER_LABELS[kind]}】完工！「${gen.name}」督造產出 ${job.expectedOutput.toLocaleString()} ${MILITARY_ORDER_UNITS[kind]} 入庫（勢力文化點 +${cpReward}）。`,
+            `「${city.name}」【${MILITARY_ORDER_LABELS[kind]}】完工！「${gen.name}」督造產出 ${job.expectedOutput.toLocaleString()} ${MILITARY_ORDER_UNITS[kind]} 入庫${cpNote}。`,
             'milestone'
           )
         );
@@ -1006,9 +1008,26 @@ export function getCityGrainPriceInfo(state: GameState, cityId: string): CityGra
     }
   }
 
+  // 4. 單城當季供需浮動（買越多價越高、賣越多價越低）
+  const netBought =
+    city && city.marketStock?.seasonKey === currentSeasonKey(state)
+      ? (city.marketStock.foodNetBought ?? 0)
+      : 0;
+  const supplyDemandMult = clamp(
+    Math.round((1 + (netBought / 1000) * 0.08) * 100) / 100,
+    0.72,
+    1.45
+  );
+  if (Math.abs(supplyDemandMult - 1) >= 0.02) {
+    factors.push({
+      label: supplyDemandMult > 1 ? '本城搶購抬價' : '本城拋售壓價',
+      multiplier: supplyDemandMult,
+    });
+  }
+
   const totalMultiplier =
     Math.round(
-      Math.max(0.45, Math.min(2.6, seasonMult * grainEventMult * eventModMult * warMult)) * 100
+      Math.max(0.45, Math.min(2.6, seasonMult * grainEventMult * eventModMult * warMult * supplyDemandMult)) * 100
     ) / 100;
   const buyPrice = Math.max(0.1, Math.round(BASE_FOOD_BUY_PRICE * totalMultiplier * 100) / 100);
   const sellPrice = Math.max(
@@ -1261,6 +1280,7 @@ export function tradeCityMarket(
     if (params.kind === 'food') {
       nextFood += qty;
       stock.food -= qty;
+      stock.foodNetBought = (stock.foodNetBought ?? 0) + qty;
     } else if (params.kind === 'specialty' && params.specialtyId) {
       wh.specialties[params.specialtyId] = (wh.specialties[params.specialtyId] ?? 0) + qty;
       stock.specialties[params.specialtyId] = Math.max(0, (stock.specialties[params.specialtyId] ?? 0) - qty);
@@ -1287,6 +1307,7 @@ export function tradeCityMarket(
     if (nextFood < qty) return { state, ok: false, error: '國庫軍糧不足。' };
     nextFood -= qty;
     stock.food += qty;
+    stock.foodNetBought = (stock.foodNetBought ?? 0) - qty;
   } else if (params.kind === 'specialty' && params.specialtyId) {
     const owned = wh.specialties[params.specialtyId] ?? 0;
     if (owned < qty) return { state, ok: false, error: `倉庫「${entry.label}」數量不足。` };
@@ -1500,13 +1521,33 @@ export function dispatchSupplyConvoy(
   };
 }
 
+function findNearestOwnCity(
+  state: GameState,
+  factionId: string,
+  pos: { col: number; row: number }
+): City | undefined {
+  let best: City | undefined;
+  let bestDist = Infinity;
+  for (const c of Object.values(state.cities)) {
+    if (c.factionId !== factionId) continue;
+    const d = hexDistance(pos, c);
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
 function depositCargoToCity(
   state: GameState,
   cityId: string,
-  cargo: SupplyCargo
+  cargo: SupplyCargo,
+  expectedFactionId?: string
 ): GameState {
   const city = state.cities[cityId];
   if (!city) return state;
+  if (expectedFactionId && city.factionId !== expectedFactionId) return state;
   const faction = state.factions[city.factionId];
   const wh = ensureCityWarehouse(city);
   const nextSpecs = { ...wh.specialties };
@@ -1684,11 +1725,34 @@ export function advanceSupplyConvoys(state: GameState): GameState {
     const activeTarget = working.cities[activeTargetId];
     let cur = cv;
     if (!activeTarget || activeTarget.factionId !== cv.factionId) {
-      const safeCity = Object.values(working.cities).find((ct) => ct.factionId === cv.factionId);
+      const safeCity = findNearestOwnCity(working, cv.factionId, cv);
       if (!safeCity) {
         const nextConvoys = { ...(working.supplyConvoys ?? {}) };
         delete nextConvoys[cid];
-        working = { ...working, supplyConvoys: nextConvoys };
+        const fallbackAny = Object.values(working.cities)[0];
+        const g = working.generals[cv.generalId];
+        working = {
+          ...working,
+          supplyConvoys: nextConvoys,
+          generals:
+            g && g.status !== 'deceased'
+              ? {
+                  ...working.generals,
+                  [g.id]: {
+                    ...g,
+                    factionId: null,
+                    status: 'wandering',
+                    role: 'wandering',
+                    isRuler: false,
+                    cityId: fallbackAny?.id ?? g.cityId,
+                  },
+                }
+              : working.generals,
+          logs: appendLog(
+            working.logs,
+            makeLog(working.year, working.season, `「${cv.name}」所屬勢力已覆滅，在途物資散佚。`, 'info')
+          ),
+        };
         continue;
       }
       const reroute = findBestPath(
@@ -1718,7 +1782,7 @@ export function advanceSupplyConvoys(state: GameState): GameState {
         delete nextConvoys[cid];
         working = { ...working, supplyConvoys: nextConvoys };
         if (hasAnyCargo(cv.cargo)) {
-          working = depositCargoToCity(working, safeCity.id, cv.cargo);
+          working = depositCargoToCity(working, safeCity.id, cv.cargo, cv.factionId);
         }
         if (working.generals[cv.generalId]) {
           working = {
@@ -1742,7 +1806,8 @@ export function advanceSupplyConvoys(state: GameState): GameState {
 
     // 推進移動
     let idx = cur.pathIndex;
-    let budget = cur.speed;
+    const speedMult = getFactionCultureBonuses(working, cur.factionId).convoySpeedMult;
+    let budget = cur.speed * speedMult;
     while (budget > 0 && idx < cur.path.length - 1) {
       const nextStep = cur.path[idx + 1];
       const tile = working.tiles[hexKey(nextStep.col, nextStep.row)];
@@ -1769,12 +1834,12 @@ export function advanceSupplyConvoys(state: GameState): GameState {
       const destCity = working.cities[cur.targetCityId];
       if (!destCity || destCity.factionId !== cur.factionId) {
         // H8 防線：絕不把物資卸進敵方城市
-        const safeCity = Object.values(working.cities).find((ct) => ct.factionId === cur.factionId);
+        const safeCity = findNearestOwnCity(working, cur.factionId, cur);
         const nextConvoys = { ...(working.supplyConvoys ?? {}) };
         delete nextConvoys[cid];
         working = { ...working, supplyConvoys: nextConvoys };
         if (safeCity && hasAnyCargo(cur.cargo)) {
-          working = depositCargoToCity(working, safeCity.id, cur.cargo);
+          working = depositCargoToCity(working, safeCity.id, cur.cargo, cur.factionId);
         }
         if (safeCity && working.generals[cur.generalId]) {
           working = {
@@ -1784,10 +1849,34 @@ export function advanceSupplyConvoys(state: GameState): GameState {
               [cur.generalId]: { ...working.generals[cur.generalId], cityId: safeCity.id },
             },
           };
+        } else if (!safeCity) {
+          const fallbackAny = Object.values(working.cities)[0];
+          const g = working.generals[cur.generalId];
+          working = {
+            ...working,
+            generals:
+              g && g.status !== 'deceased'
+                ? {
+                    ...working.generals,
+                    [g.id]: {
+                      ...g,
+                      factionId: null,
+                      status: 'wandering',
+                      role: 'wandering',
+                      isRuler: false,
+                      cityId: fallbackAny?.id ?? g.cityId,
+                    },
+                  }
+                : working.generals,
+            logs: appendLog(
+              working.logs,
+              makeLog(working.year, working.season, `「${cur.name}」抵達時勢力已覆滅，物資散佚。`, 'info')
+            ),
+          };
         }
         continue;
       }
-      working = depositCargoToCity(working, cur.targetCityId, cur.cargo);
+      working = depositCargoToCity(working, cur.targetCityId, cur.cargo, cur.factionId);
       const tName = working.cities[cur.targetCityId]?.name ?? cur.targetCityId;
       working = {
         ...working,
@@ -1837,7 +1926,7 @@ export function advanceSupplyConvoys(state: GameState): GameState {
       working = { ...working, supplyConvoys: nextConvoys };
       const returnCity = working.cities[cur.originCityId];
       if (returnCity && returnCity.factionId === cur.factionId && hasAnyCargo(cur.cargo)) {
-        working = depositCargoToCity(working, cur.originCityId, cur.cargo);
+        working = depositCargoToCity(working, cur.originCityId, cur.cargo, cur.factionId);
         working = {
           ...working,
           logs: appendLog(

@@ -214,7 +214,7 @@ export function buildBattleFromWorldUnits(
   });
   const attackerFactionId = state.units[attackerIds[0]]?.factionId ?? state.playerFactionId;
   const defenderFactionId = state.units[defenderIds[0]]?.factionId ?? '';
-  return createTacticalBattle({
+  const battle = createTacticalBattle({
     kind,
     attackerFactionId,
     defenderFactionId,
@@ -224,6 +224,21 @@ export function buildBattleFromWorldUnits(
     ambushFactionId: ambushFactionId ?? null,
     gateHp,
   });
+  const prestigeMoraleDelta = (fid: string): number => {
+    const p = state.factions[fid]?.prestige ?? 50;
+    return p >= 80 ? 5 : p <= 20 ? -5 : 0;
+  };
+  const atkP = prestigeMoraleDelta(attackerFactionId);
+  const defP = prestigeMoraleDelta(defenderFactionId);
+  if (atkP !== 0 || defP !== 0) {
+    for (const u of Object.values(battle.units)) {
+      const d = u.factionId === attackerFactionId ? atkP : defP;
+      if (d !== 0) {
+        u.morale = Math.min(100, Math.max(10, u.morale + d));
+      }
+    }
+  }
+  return battle;
 }
 
 /**
@@ -1072,7 +1087,7 @@ export function applyBattleResultToState(
   let newFactions = { ...state.factions };
   let newCities = { ...state.cities };
   let newTiles = { ...state.tiles };
-  const newLogs = [...state.logs];
+  let newLogs = [...state.logs];
   // 單挑被俘的敗方部隊（Phase 3B-21）：戰後就地解散，不留無將之兵。
   // 俘虜池為清單：可能有多位單挑被俘者，逐位記錄。
   const duelCaptiveLoserIds: string[] = [];
@@ -1312,6 +1327,7 @@ export function applyBattleResultToState(
       if (rec.downgraded) {
         newCities = { ...rec.state.cities };
         newTiles = { ...rec.state.tiles };
+        newLogs = rec.state.logs;
         summary.notes.push(
           `「${city.name}」規模降至 Lv.${rec.newScale}${
             rec.demolishedCount > 0 ? `，外圈 ${rec.demolishedCount} 座設施荒廢拆除` : ''
@@ -1340,6 +1356,7 @@ export function applyBattleResultToState(
           if (rec.downgraded) {
             newCities = { ...rec.state.cities };
             newTiles = { ...rec.state.tiles };
+            newLogs = rec.state.logs;
             summary.notes.push(
               `「${c.name}」規模降至 Lv.${rec.newScale}${
                 rec.demolishedCount > 0 ? `，外圈 ${rec.demolishedCount} 座設施荒廢拆除` : ''

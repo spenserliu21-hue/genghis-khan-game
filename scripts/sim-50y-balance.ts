@@ -434,7 +434,7 @@ function fmtK(n: number): string {
 
 export function formatSimReportMarkdown(
   report: SimReport,
-  title = '13 勢力全 AI 50 年平衡模擬基準報表（Sprint 1 改動前）'
+  title = '13 勢力全 AI 50 年平衡模擬報表'
 ): string {
   const lines: string[] = [];
   lines.push(`# ${title}`);

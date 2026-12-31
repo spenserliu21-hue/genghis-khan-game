@@ -8,7 +8,10 @@ import {
   CULTURE_TIER_LABELS,
 } from '../data/cultureTree';
 import {
+  CULTURE_DECREE_COST,
+  canExecuteCultureDecree,
   canUnlockCultureNode,
+  getCultureNodeCost,
   getDomainLevel,
   getDomainNodes,
   getDomainUnlockedCount,
@@ -21,6 +24,7 @@ import type { CultureDomainId, CultureNodeId, CultureNodeTier, GameState } from 
 interface FactionCultureModalProps {
   state: GameState;
   onUnlockNode: (nodeId: CultureNodeId) => void;
+  onExecuteDecree?: () => void;
   onClose: () => void;
 }
 
@@ -35,6 +39,7 @@ const TIER_ORDER: CultureNodeTier[] = ['basic', 'featured', 'ultimate'];
 export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
   state,
   onUnlockNode,
+  onExecuteDecree,
   onClose,
 }) => {
   const factionId = state.playerFactionId;
@@ -93,7 +98,7 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
                 <span className="fc-faction-tag">{faction.name}</span>
               </div>
               <div className="fc-subtitle">
-                全勢力共享 · 27 項典章自由解鎖｜來源：學堂興學研鑽、異域商隊、妃子宴會啟迪、軍工與征戰
+                全勢力共享 · {CULTURE_NODE_ORDER.length} 項典章自由解鎖｜同領域每多解 1 項費用 +15%｜來源：學堂研鑽、商隊、宴會啟迪與軍工
               </div>
             </div>
           </div>
@@ -222,15 +227,16 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
                   </span>
                   <span className="fc-tier-note">
                     {tier === 'basic'
-                      ? '每項 60 文化點 · 開局即開放'
+                      ? '基礎 80 文化點起 · 同領域遞增 +15%'
                       : tier === 'featured'
-                        ? '每項 120 文化點 · 歐亞各邦皆可自由研習'
-                        : '每項 200 文化點 · 需本領域達 Lv.3（解鎖 2 項）'}
+                        ? '特色 150 文化點起 · 同領域遞增 +15%'
+                        : '終極 260 文化點起 · 需本領域達 Lv.3（解鎖 2 項）'}
                   </span>
                 </div>
                 <div className="fc-node-grid">
                   {tierNodes.map((node) => {
                     const isUnlocked = unlockedSet.has(node.id);
+                    const cost = getCultureNodeCost(state, factionId, node.id);
                     const check = canUnlockCultureNode(state, factionId, node.id);
                     const canBuy = !isUnlocked && check.ok;
                     return (
@@ -263,7 +269,7 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
                             <div className="fc-node-name">{node.name}</div>
                             <div className="fc-node-short">{node.shortDesc}</div>
                           </div>
-                          <div className="fc-node-cost">{node.cost} CP</div>
+                          <div className="fc-node-cost">{cost} CP</div>
                         </div>
                         <div className="fc-node-desc">{node.effectText}</div>
                         <div className="fc-node-footer">
@@ -278,7 +284,7 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
                               onClick={() => onUnlockNode(node.id)}
                             >
                               <Sparkles size={13} />
-                              解鎖（{node.cost} 文化點）
+                              解鎖（{cost} 文化點）
                             </button>
                           ) : (
                             <span className="fc-status-locked" title={check.reason}>
@@ -296,6 +302,41 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
         </div>
 
         {/* Footer */}
+        {(() => {
+          const decreeCheck = canExecuteCultureDecree(state, factionId);
+          return (
+            <div
+              className="fc-decree-bar"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '10px 18px',
+                borderTop: '1px solid rgba(228,190,99,0.28)',
+                background: 'linear-gradient(90deg, rgba(168,125,40,0.16) 0%, rgba(28,20,12,0.5) 100%)',
+              }}
+            >
+              <div style={{ fontSize: 12, color: '#ead8b2' }}>
+                <strong style={{ color: '#ffe078', marginRight: 8 }}>興文振武（每季 1 次）</strong>
+                <span>消耗 {CULTURE_DECREE_COST} CP：聲望 +4 · 全城民忠 +5 · 武將忠誠 +4 · 全軍攻防 +6%（1 季）· 工程工期 -1 回合</span>
+              </div>
+              {onExecuteDecree && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={!decreeCheck.ok}
+                  title={decreeCheck.ok ? '頒行「興文振武」' : decreeCheck.reason}
+                  onClick={onExecuteDecree}
+                  style={{ whiteSpace: 'nowrap' }}
+                >
+                  <Sparkles size={13} style={{ marginRight: 4, verticalAlign: '-2px' }} />
+                  {decreeCheck.ok ? `頒行（${CULTURE_DECREE_COST} CP）` : decreeCheck.reason}
+                </button>
+              )}
+            </div>
+          );
+        })()}
         <div className="fc-footer">
           <div className="fc-passive-strip">
             {activeBonusBadges.map((b) => (

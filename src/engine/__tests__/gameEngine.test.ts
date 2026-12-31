@@ -450,9 +450,25 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     };
 
     expect(canPerformBuildAction(state, worker.id, 'irrigation_canal').allowed).toBe(false);
-    expect(canPerformBuildAction(state, worker.id, 'horse_breeding').allowed).toBe(true);
+    expect(canPerformBuildAction(state, worker.id, 'horse_breeding').allowed).toBe(false);
 
-    const builtHorse = buildImprovement(state, worker.id, 'horse_breeding');
+    // Unlock horse_breeding via faction culture tree (legacy axis bypass removed per H1)
+    const stateWithHorseNode = {
+      ...state,
+      factions: {
+        ...state.factions,
+        mongol: {
+          ...state.factions.mongol,
+          unlockedCultureNodes: [
+            ...(state.factions.mongol.unlockedCultureNodes ?? []),
+            'horse_breeding_node' as const,
+          ],
+        },
+      },
+    };
+    expect(canPerformBuildAction(stateWithHorseNode, worker.id, 'horse_breeding').allowed).toBe(true);
+
+    const builtHorse = buildImprovement(stateWithHorseNode, worker.id, 'horse_breeding');
     expect(builtHorse.ok).toBe(true);
     expect(
       builtHorse.state.tiles[hexKey(steppeTile.col, steppeTile.row)].improvement

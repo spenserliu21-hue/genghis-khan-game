@@ -20,7 +20,8 @@ import {
   SPECIALTY_ORDER,
   type SpecialImprovementType,
 } from '../data/trade';
-import { getFactionCultureLevels, meetsCultureRequirement } from '../engine/gameEngine';
+import { getFactionCultureLevels } from '../engine/gameEngine';
+import { isBuildingUnlockedForFaction, isUnitUnlockedForFaction } from '../engine/cultureTree';
 import type { CommodityCategory, GameState } from '../types/game';
 import { CommodityIcon } from './CommodityIcon';
 
@@ -52,13 +53,6 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
   const playerCaravans = Object.values(state.caravans).filter(
     (c) => c.factionId === state.playerFactionId
   );
-
-  const formatReq = (req?: Partial<Record<keyof typeof factionCulture, number>>) => {
-    if (!req) return '無';
-    return CULTURE_AXIS_ORDER.filter((axis) => typeof req[axis] === 'number')
-      .map((axis) => `${CULTURE_AXIS_LABELS[axis]} ${req[axis]}`)
-      .join(' · ');
-  };
 
   const renderPriceBadge = (mult: number) => {
     if (mult >= 1.15) {
@@ -164,18 +158,18 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
               </div>
 
               <div className="panel-card">
-                <div className="panel-card-title">文化解鎖特色建築（工作隊建造）</div>
+                <div className="panel-card-title">勢力文化解鎖特色建築（都市督建）</div>
                 <div className="unlock-grid">
                   {SPECIAL_BUILDING_ORDER.map((key) => {
                     const def = SPECIAL_BUILDING_UNLOCKS[key];
-                    const check = meetsCultureRequirement(factionCulture, def.requirements);
+                    const unlocked = isBuildingUnlockedForFaction(state, state.playerFactionId, key);
                     return (
-                      <div key={key} className={`unlock-item ${check.met ? 'unlocked' : ''}`}>
+                      <div key={key} className={`unlock-item ${unlocked ? 'unlocked' : ''}`}>
                         <div className="unlock-item-head">
                           <strong>{def.label}</strong>
-                          <span className={`status-badge ${check.met ? 'ok' : 'locked'}`}>
-                            {check.met ? <Unlock size={11} /> : <Lock size={11} />}
-                            {check.met ? '已解鎖' : `需 ${formatReq(def.requirements)}`}
+                          <span className={`status-badge ${unlocked ? 'ok' : 'locked'}`}>
+                            {unlocked ? <Unlock size={11} /> : <Lock size={11} />}
+                            {unlocked ? '已解鎖' : '請至文化典章解鎖'}
                           </span>
                         </div>
                         <div style={{ fontSize: 11.5, color: '#bba98b' }}>{def.effectSummary}</div>
@@ -186,20 +180,20 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
               </div>
 
               <div className="panel-card">
-                <div className="panel-card-title">文化解鎖各國特色兵種（都市編組）</div>
+                <div className="panel-card-title">勢力文化解鎖特色兵種（都市編組）</div>
                 <div className="unlock-grid">
                   {CULTURAL_UNIT_ORDER.map((unitType) => {
                     const spec = UNIT_COSTS[unitType];
-                    const check = meetsCultureRequirement(factionCulture, spec.unlockReq);
+                    const unlocked = isUnitUnlockedForFaction(state, state.playerFactionId, unitType);
                     return (
-                      <div key={unitType} className={`unlock-item ${check.met ? 'unlocked' : ''}`}>
+                      <div key={unitType} className={`unlock-item ${unlocked ? 'unlocked' : ''}`}>
                         <div className="unlock-item-head">
                           <strong>
                             {spec.label}（{spec.cultureTag}）
                           </strong>
-                          <span className={`status-badge ${check.met ? 'ok' : 'locked'}`}>
-                            {check.met ? <Unlock size={11} /> : <Lock size={11} />}
-                            {check.met ? '已解鎖' : `需 ${formatReq(spec.unlockReq)}`}
+                          <span className={`status-badge ${unlocked ? 'ok' : 'locked'}`}>
+                            {unlocked ? <Unlock size={11} /> : <Lock size={11} />}
+                            {unlocked ? '已解鎖' : '請至文化典章解鎖'}
                           </span>
                         </div>
                         <div style={{ fontSize: 11.5, color: '#d7c3a0' }}>

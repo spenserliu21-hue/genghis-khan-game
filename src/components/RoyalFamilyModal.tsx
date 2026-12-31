@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Crown, Sparkles, X } from 'lucide-react';
 import { CULTURES } from '../data/cultures';
+import { TURNS_PER_SEASON } from '../utils/calendar';
 import { canStartCityBanquet, TENDENCY_META } from '../engine/banquetEngine';
 import { CONSORT_SOURCE_LABELS } from '../engine/consortAcquisition';
 import {
@@ -166,7 +167,9 @@ export const RoyalFamilyModal: React.FC<RoyalFamilyModalProps> = ({
                         {c.title ? `〔${c.title}〕` : ''}（{CULTURES[c.culture]?.shortName}
                         {sourceLabel ? `・${sourceLabel}` : ''}
                         {tendencyLabel ? `・${tendencyLabel}` : ''}・好感 {c.affection ?? 20}%
-                        {isPregnant ? `・懷孕休養（剩 ${remain} 季臨盆）` : ''}
+                        {isPregnant
+                          ? `・懷孕休養（剩 ${remain} 回合，約 ${Math.max(1, Math.ceil(remain / TURNS_PER_SEASON))} 季臨盆）`
+                          : ''}
                         {c.childrenCount > 0 ? `・育有 ${c.childrenCount} 子` : ''}）
                       </span>
                     </span>

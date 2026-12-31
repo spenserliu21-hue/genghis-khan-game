@@ -45,6 +45,7 @@ import type {
 } from '../types/game';
 import { clampGeneralLoyalty } from '../types/game';
 import { getNeighbors, hexDistance, hexKey } from '../utils/hex';
+import { TURNS_PER_SEASON } from '../utils/calendar';
 import { calculateCityPreview } from './gameEngine';
 import {
   getCapitalCity,
@@ -819,18 +820,17 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
         -0.05,
         SE08_POPULATION_MIN
       );
-      // 糧食消耗 +15%（2 季）：foodIncome 計時修正（untilTurn = turn + 2，
-      // 沿用 EV-20 田稅修正的 untilTurn 口徑）；學堂減半以此修正的存在
-      // 與否為準（見 endTurn 步驟 3），不另設欄位。
+      // 糧食消耗 +15%（2 季）：foodIncome 計時修正（untilTurn = turn + 2 * TURNS_PER_SEASON，
+      // 半月制 1 季 = 6 回合，共 12 回合）；學堂減半以此修正的存在與否為準（見 endTurn 步驟 3）。
       let s = addModifier(
         s0,
         factionId,
         'foodIncome',
         -0.15,
-        state.turn + 2,
+        state.turn + 2 * TURNS_PER_SEASON,
         'SE-08'
       );
-      s = addModifier(s, factionId, 'foodPrice', 0.25, state.turn + 6, 'SE-08');
+      s = addModifier(s, factionId, 'foodPrice', 0.25, state.turn + TURNS_PER_SEASON, 'SE-08');
       return {
         state: s,
         notes: [

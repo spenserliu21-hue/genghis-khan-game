@@ -113,14 +113,17 @@ import {
   advanceMilitaryProductionTurn,
   advanceSupplyConvoys,
   createInitialCityWarehouse,
+  ensureCityMarketStock,
   ensureCityWarehouse,
   executeMilitaryOrder,
+  getCityGrainPriceInfo,
   interceptSupplyConvoy,
+  tradeCityMarket,
 } from './militaryLogistics';
 import {
-  AI_CORPS_MIN_FOOD,
   calcDivisionEquipmentCost,
   formArmyCorps,
+  getAiFoodMinThreshold,
   getDivisionMaxSoldiers,
   meetsUnitUnlock,
   processArmyCorpsTurnMaintenance,
@@ -1622,6 +1625,16 @@ export function captureCity(
       researchJob: null,
     },
   };
+  if (city.constructionJob || city.researchJob) {
+    newLogs.unshift(
+      createLog(
+        state.year,
+        state.season,
+        `「${city.name}」易主，城內進行中的工程與研鑽毀於戰火。`,
+        'info'
+      )
+    );
+  }
   // 城格與腹地領土改屬；若原勢力已滅亡則徹底清除全圖所有殘餘舊勢力色塊
   const cityRadius = getCityWorkingRadius(city.scale);
   const newTiles = { ...state.tiles };
@@ -2019,15 +2032,10 @@ export function canPerformBuildAction(
   const faction = state.factions[unit.factionId];
   if (!faction) return { allowed: false, reason: '找不到所屬勢力' };
 
-  // Culture-unlocked special buildings check (faction-level tree)
+  // Culture-unlocked special buildings check (faction-level tree only; no legacy axis bypass)
   if (def.isSpecial && action in SPECIAL_BUILDING_UNLOCKS) {
     if (!isBuildingUnlockedForFaction(state, unit.factionId, action as SpecialImprovementType)) {
-      const unlockDef = SPECIAL_BUILDING_UNLOCKS[action as SpecialImprovementType];
-      const factionCulture = getFactionCultureLevels(state, unit.factionId);
-      const reqCheck = meetsCultureRequirement(factionCulture, unlockDef.requirements);
-      if (!reqCheck.met) {
-        return { allowed: false, reason: `勢力文化未解鎖此建築（請至「文化」典章解鎖）` };
-      }
+      return { allowed: false, reason: `勢力文化未解鎖此建築（請至「文化」典章解鎖）` };
     }
   }
 
@@ -3059,7 +3067,8 @@ export function cancelCityConstruction(state: GameState, cityId: string): Action
   if (!city || !city.constructionJob) return { state, ok: false, error: '目前無進行中工程。' };
   const faction = state.factions[city.factionId];
   if (!faction) return { state, ok: false, error: '找不到所屬勢力。' };
-  const refund = Math.round(city.constructionJob.goldCost * 0.5);
+  const refundGold = Math.round(city.constructionJob.goldCost * 0.5);
+  const refundFood = Math.round(city.constructionJob.foodCost * 0.5);
   const label = getCityConstructionLabel(city.constructionJob.target);
   return {
     ok: true,
@@ -3067,7 +3076,11 @@ export function cancelCityConstruction(state: GameState, cityId: string): Action
       ...state,
       factions: {
         ...state.factions,
-        [faction.id]: { ...faction, gold: faction.gold + refund },
+        [faction.id]: {
+          ...faction,
+          gold: faction.gold + refundGold,
+          food: faction.food + refundFood,
+        },
       },
       cities: {
         ...state.cities,
@@ -3078,7 +3091,7 @@ export function cancelCityConstruction(state: GameState, cityId: string): Action
         createLog(
           state.year,
           state.season,
-          `「${city.name}」已中止【${label}】（退還金 ${refund}）。`,
+          `「${city.name}」已中止【${label}】（退還金 ${refundGold}${refundFood > 0 ? `、糧 ${refundFood}` : ''}）。`,
           'info'
         )
       ),
@@ -3086,29 +3099,58 @@ export function cancelCityConstruction(state: GameState, cityId: string): Action
   };
 }
 
+export const DEMOLISH_CITY_IMPROVEMENT_GOLD_COST = 40;
+
 export function demolishCityImprovement(
   state: GameState,
   cityId: string,
-  improvementType: Exclude<ImprovementType, 'none'>
+  improvementType: Exclude<ImprovementType, 'none'>,
+  tileKey?: string
 ): ActionResult {
   const city = state.cities[cityId];
   if (!city) return { state, ok: false, error: '找不到都市。' };
+  const faction = state.factions[city.factionId];
+  if (!faction) return { state, ok: false, error: '找不到所屬勢力。' };
+  if (faction.gold < DEMOLISH_CITY_IMPROVEMENT_GOLD_COST) {
+    return {
+      state,
+      ok: false,
+      error: `資金不足（拆除設施需金 ${DEMOLISH_CITY_IMPROVEMENT_GOLD_COST}）。`,
+    };
+  }
   const radius = getCityWorkingRadius(city.scale);
   let targetKey: string | null = null;
-  let farthestDist = -1;
-  for (let r = Math.max(0, city.row - radius); r <= Math.min(state.mapRows - 1, city.row + radius); r++) {
-    for (let c = Math.max(0, city.col - radius); c <= Math.min(state.mapCols - 1, city.col + radius); c++) {
-      const k = hexKey(c, r);
-      const t = state.tiles[k];
-      if (!t || t.cityId || t.improvement !== improvementType) continue;
-      if (t.ownerFactionId && t.ownerFactionId !== city.factionId) continue;
-      const d = hexDistance(city, { col: c, row: r });
-      if (d > radius) continue;
-      const primary = getPrimaryOwnerCityForTile(state, c, r, city.factionId);
-      if (primary && primary.id !== city.id) continue;
-      if (d > farthestDist) {
-        farthestDist = d;
-        targetKey = k;
+  if (tileKey) {
+    const t = state.tiles[tileKey];
+    if (
+      t &&
+      !t.cityId &&
+      t.improvement === improvementType &&
+      (!t.ownerFactionId || t.ownerFactionId === city.factionId) &&
+      hexDistance(city, { col: t.col, row: t.row }) <= radius
+    ) {
+      const primary = getPrimaryOwnerCityForTile(state, t.col, t.row, city.factionId);
+      if (!primary || primary.id === city.id) {
+        targetKey = tileKey;
+      }
+    }
+  }
+  if (!targetKey) {
+    let farthestDist = -1;
+    for (let r = Math.max(0, city.row - radius); r <= Math.min(state.mapRows - 1, city.row + radius); r++) {
+      for (let c = Math.max(0, city.col - radius); c <= Math.min(state.mapCols - 1, city.col + radius); c++) {
+        const k = hexKey(c, r);
+        const t = state.tiles[k];
+        if (!t || t.cityId || t.improvement !== improvementType) continue;
+        if (t.ownerFactionId && t.ownerFactionId !== city.factionId) continue;
+        const d = hexDistance(city, { col: c, row: r });
+        if (d > radius) continue;
+        const primary = getPrimaryOwnerCityForTile(state, c, r, city.factionId);
+        if (primary && primary.id !== city.id) continue;
+        if (d > farthestDist) {
+          farthestDist = d;
+          targetKey = k;
+        }
       }
     }
   }
@@ -3120,6 +3162,13 @@ export function demolishCityImprovement(
     ok: true,
     state: {
       ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: {
+          ...faction,
+          gold: faction.gold - DEMOLISH_CITY_IMPROVEMENT_GOLD_COST,
+        },
+      },
       tiles: {
         ...state.tiles,
         [targetKey]: { ...tile, improvement: 'none' },
@@ -3129,7 +3178,7 @@ export function demolishCityImprovement(
         createLog(
           state.year,
           state.season,
-          `「${city.name}」已拆除 1 座「${IMPROVEMENT_LABELS[improvementType]}」，騰出腹地空地。`,
+          `「${city.name}」已拆除 1 座「${IMPROVEMENT_LABELS[improvementType]}」，騰出腹地空地（金 -${DEMOLISH_CITY_IMPROVEMENT_GOLD_COST}）。`,
           'build'
         )
       ),
@@ -3288,11 +3337,19 @@ export function tickCityDomesticJobs(state: GameState): GameState {
       const gen = working.generals[job.generalId];
       const faction = working.factions[city.factionId];
       if (!gen || gen.status !== 'active' || gen.factionId !== city.factionId || gen.cityId !== cityId) {
-        const refund = Math.round(job.goldCost * 0.5);
+        const refundGold = Math.round(job.goldCost * 0.5);
+        const refundFood = Math.round(job.foodCost * 0.5);
         working = {
           ...working,
           factions: faction
-            ? { ...working.factions, [faction.id]: { ...faction, gold: faction.gold + refund } }
+            ? {
+                ...working.factions,
+                [faction.id]: {
+                  ...faction,
+                  gold: faction.gold + refundGold,
+                  food: faction.food + refundFood,
+                },
+              }
             : working.factions,
           cities: { ...working.cities, [cityId]: { ...city, constructionJob: null } },
           logs: appendLog(
@@ -3300,7 +3357,7 @@ export function tickCityDomesticJobs(state: GameState): GameState {
             createLog(
               working.year,
               working.season,
-              `「${city.name}」【${getCityConstructionLabel(job.target)}】因督建武將不在城中而中止（退還金 ${refund}）。`,
+              `「${city.name}」【${getCityConstructionLabel(job.target)}】因督建武將不在城中而中止（退還金 ${refundGold}${refundFood > 0 ? `、糧 ${refundFood}` : ''}）。`,
               'info'
             )
           ),
@@ -3361,7 +3418,14 @@ export function tickCityDomesticJobs(state: GameState): GameState {
             working = {
               ...working,
               factions: fCur
-                ? { ...working.factions, [fCur.id]: { ...fCur, gold: fCur.gold + job.goldCost } }
+                ? {
+                    ...working.factions,
+                    [fCur.id]: {
+                      ...fCur,
+                      gold: fCur.gold + job.goldCost,
+                      food: fCur.food + job.foodCost,
+                    },
+                  }
                 : working.factions,
               cities: {
                 ...working.cities,
@@ -3372,7 +3436,7 @@ export function tickCityDomesticJobs(state: GameState): GameState {
                 createLog(
                   working.year,
                   working.season,
-                  `「${city.name}」腹地已無可用空地，「${IMPROVEMENT_LABELS[job.target]}」取消並全額退費。`,
+                  `「${city.name}」腹地已無可用空地，「${IMPROVEMENT_LABELS[job.target]}」取消並全額退費（金 ${job.goldCost}${job.foodCost > 0 ? `、糧 ${job.foodCost}` : ''}）。`,
                   'info'
                 )
               ),
@@ -4556,7 +4620,9 @@ function advanceCaravans(state: GameState): GameState {
       continue;
     }
 
-    let budget = state.season === 'winter' ? Math.max(3, caravan.speed - 1) : caravan.speed;
+    const cvSpeedMult = getFactionCultureBonuses(state, caravan.factionId).caravanSpeedMult;
+    const baseBudget = caravan.speed * cvSpeedMult;
+    let budget = state.season === 'winter' ? Math.max(3, baseBudget - 1) : baseBudget;
     let idx = caravan.pathIndex;
     let dir = caravan.direction;
     let path = caravan.path;
@@ -5437,18 +5503,50 @@ function runAiTurn(state: GameState): GameState {
     const atWar = Object.keys(working.factions).some(
       (oid) => oid !== faction.id && getRelation(working, faction.id, oid).status === 'war'
     );
+    const foodThreshold = getAiFoodMinThreshold(working, faction.id);
 
-    // 0a. AI 自動軍備補充：兵力、戰馬、弓弩、攻城器械按需求指派閒置武將補充
+    // 0. AI 低糧自動向自家最低價市集買糧救急（解 H9）
+    {
+      const curF = working.factions[faction.id];
+      if (curF && curF.food < foodThreshold && curF.gold >= 600) {
+        const buyCandidates = myCities
+          .map((c) => {
+            const st = ensureCityMarketStock(working, c.id);
+            const info = getCityGrainPriceInfo(working, c.id);
+            return { cityId: c.id, stock: st.food, price: info.buyPrice };
+          })
+          .filter((x) => x.stock >= 200)
+          .sort((a, b) => a.price - b.price);
+        if (buyCandidates.length > 0) {
+          const best = buyCandidates[0];
+          const maxAfford = Math.floor((curF.gold - 350) / best.price);
+          const want = foodThreshold + 500 - curF.food;
+          const qty = Math.min(best.stock, maxAfford, Math.max(0, want));
+          if (qty >= 100) {
+            const bought = tradeCityMarket(working, best.cityId, {
+              action: 'buy',
+              kind: 'food',
+              quantity: qty,
+            });
+            if (bought.ok) working = bought.state;
+          }
+        }
+      }
+    }
+
+    // 0a. AI 自動軍備補充：兵力、戰馬、弓弩、攻城器械按需求指派閒置武將補充（M13：四線皆守低糧煞車）
     for (const c of myCities) {
       const curCity = working.cities[c.id];
       if (!curCity) continue;
       const wh = ensureCityWarehouse(curCity);
       const threatened = hasApproachingThreat(working, curCity);
+      const foodOkForMilitary = () =>
+        threatened || working.factions[faction.id].food >= foodThreshold;
       if (
         !curCity.militaryDoneThisTurn?.conscript &&
         wh.soldiers < (threatened || atWar ? 8000 : 5000) &&
         working.factions[faction.id].gold >= 500 &&
-        (threatened || working.factions[faction.id].food >= AI_CORPS_MIN_FOOD)
+        foodOkForMilitary()
       ) {
         const idle = findIdleGeneralsAtCity(working, c.id)[0];
         if (idle) {
@@ -5463,7 +5561,8 @@ function runAiTurn(state: GameState): GameState {
       if (
         !c2.militaryDoneThisTurn?.horses &&
         wh2.horses < horseTarget &&
-        working.factions[faction.id].gold >= 800
+        working.factions[faction.id].gold >= 800 &&
+        foodOkForMilitary()
       ) {
         const idle = findIdleGeneralsAtCity(working, c.id)[0];
         if (idle) {
@@ -5477,7 +5576,8 @@ function runAiTurn(state: GameState): GameState {
       if (
         !c3.militaryJobs?.bows &&
         wh3.bows < 2000 &&
-        working.factions[faction.id].gold >= 1200
+        working.factions[faction.id].gold >= 1200 &&
+        foodOkForMilitary()
       ) {
         const idle = findIdleGeneralsAtCity(working, c.id)[0];
         if (idle) {
@@ -5492,7 +5592,8 @@ function runAiTurn(state: GameState): GameState {
         !c4.militaryJobs?.siegeEngines &&
         c4.scale >= 2 &&
         wh4.siegeEngines < 12 &&
-        working.factions[faction.id].gold >= 1500
+        working.factions[faction.id].gold >= 1500 &&
+        foodOkForMilitary()
       ) {
         const idle = findIdleGeneralsAtCity(working, c.id)[0];
         if (idle) {
@@ -6397,6 +6498,8 @@ export function getSearchableWanderingGenerals(state: GameState, cityId: string)
     .filter(
       (g) =>
         g.status === 'wandering' &&
+        !g.isRuler &&
+        g.role !== 'ruler' &&
         state.year - g.birthYear >= minAge &&
         g.cityId !== cityId
     )
@@ -6462,8 +6565,10 @@ export function getSearchChanceBreakdown(
       g.status === 'active'
   );
   const rulerBonus = rulerPresent ? 5 : 0;
+  const prestige = state.factions[state.playerFactionId]?.prestige ?? 50;
+  const prestigeBonus = prestige > 50 ? Math.min(10, Math.floor((prestige - 50) / 10) * 2) : 0;
   const total = clamp(
-    SEARCH_BASE_CHANCE + intellectBonus + academyBonus + rulerBonus,
+    SEARCH_BASE_CHANCE + intellectBonus + academyBonus + rulerBonus + prestigeBonus,
     0,
     SEARCH_MAX_CHANCE
   );
@@ -7255,12 +7360,22 @@ export function getDiplomacyChanceBreakdown(
       }
       break;
   }
+  const actingPrestige = state.factions[actingFactionId]?.prestige ?? 50;
+  const prestigeBonus = Math.max(-15, Math.min(15, Math.round(((actingPrestige - 50) / 10) * 3)));
   const total = clamp(
-    base + relationBonus + politicsBonus + situationalBonus + strengthBonus,
+    base + relationBonus + politicsBonus + situationalBonus + strengthBonus + prestigeBonus,
     0,
     cap
   );
-  return { base, relationBonus, politicsBonus, situationalBonus, strengthBonus, cap, total };
+  return {
+    base,
+    relationBonus,
+    politicsBonus,
+    situationalBonus: situationalBonus + prestigeBonus,
+    strengthBonus,
+    cap,
+    total,
+  };
 }
 
 export function calculateDiplomacyChance(
@@ -9106,7 +9221,8 @@ export function endTurn(state: GameState): GameState {
       (sum, c) => sum + ensureCityWarehouse(c).soldiers,
       0
     );
-    const warehouseUpkeep = Math.round(totalWarehouseSoldiers / 750);
+    const whUpkeepMult = getFactionCultureBonuses(working, faction.id).warehouseUpkeepMult;
+    const warehouseUpkeep = Math.round((totalWarehouseSoldiers / 750) * whUpkeepMult);
     const cityAdmin =
       fCities.reduce((sum, c) => sum + c.scale * 4, 0) +
       Math.max(0, fCities.length - 4) * 45;
@@ -9123,7 +9239,7 @@ export function endTurn(state: GameState): GameState {
     }
 
     const foodUpkeep =
-      Math.round(totalFieldSoldiers / 90) + Math.round(totalWarehouseSoldiers / 240);
+      Math.round(totalFieldSoldiers / 90) + Math.round((totalWarehouseSoldiers / 240) * whUpkeepMult);
     const curFood = newFactions[faction.id].food;
     const spoilage =
       shouldEvaluateSeasonal && curFood > 15000
@@ -9142,6 +9258,70 @@ export function endTurn(state: GameState): GameState {
       if (faction.id === working.playerFactionId) {
         playerGoldDelta -= curGold - nextGold;
         playerFoodDelta -= curFood - nextFood;
+      }
+    }
+
+    // H8：斷糧懲罰（0 糧時野外戰鬥部隊 -6%、都市倉庫常備兵 -6%）
+    if (nextFood <= 0 && fCities.length > 0) {
+      let fieldLost = 0;
+      let whLost = 0;
+      for (const u of combatUnits) {
+        if (u.strength <= 1) continue;
+        const loss = Math.max(1, Math.round(u.strength * 0.06));
+        const nextStr = Math.max(1, u.strength - loss);
+        const actualLoss = u.strength - nextStr;
+        if (actualLoss <= 0) continue;
+        fieldLost += actualLoss;
+        if (u.armyCorps) {
+          const nextDivs = u.armyCorps.divisions.map((div) => {
+            if (div.soldiers <= 1) return div;
+            const dLoss = Math.max(1, Math.round(div.soldiers * 0.06));
+            return { ...div, soldiers: Math.max(1, div.soldiers - dLoss) };
+          });
+          const divSum = nextDivs.reduce((s, d) => s + d.soldiers, 0);
+          working = {
+            ...working,
+            units: {
+              ...working.units,
+              [u.id]: {
+                ...u,
+                strength: divSum,
+                armyCorps: { ...u.armyCorps, divisions: nextDivs },
+              },
+            },
+          };
+        } else {
+          working = {
+            ...working,
+            units: { ...working.units, [u.id]: { ...u, strength: nextStr } },
+          };
+        }
+      }
+      for (const c of fCities) {
+        const curCity = newCities[c.id] ?? c;
+        const wh = ensureCityWarehouse(curCity);
+        if (wh.soldiers <= 0) continue;
+        const loss = Math.round(wh.soldiers * 0.06);
+        if (loss <= 0) continue;
+        whLost += loss;
+        newCities[c.id] = {
+          ...curCity,
+          warehouse: { ...wh, soldiers: Math.max(0, wh.soldiers - loss) },
+        };
+      }
+      if (fieldLost > 0 || whLost > 0) {
+        working = {
+          ...working,
+          logs: appendLog(
+            working.logs,
+            createLog(
+              working.year,
+              working.season,
+              `⚠ 斷糧逃兵！「${faction.name}」國庫糧盡，野戰兵減員 ${fieldLost.toLocaleString()}、倉庫常備兵逃散 ${whLost.toLocaleString()}！`,
+              'milestone'
+            )
+          ),
+        };
       }
     }
   }
@@ -9317,11 +9497,7 @@ export function endTurn(state: GameState): GameState {
     logs: appendLog(evaluatedState.logs, logEntry),
   };
 
-  // 3h. 子嗣導師培養（Phase 4，SPEC §2.4.1）：季末按季末狀態收費——
-  // 每位有導師的未成年王室子嗣扣金 60，四維各 +1，20% 機率習得導師特技；
-  // 導師不在朝或國庫不足時解除導師。置於季節推進後、生命週期之前，
-  // 與歲入／事件同一季結算。
-  // 3h. 子嗣導師培養（Phase 4，H1：每季扣金 60、四維各 +1，於季首結算）
+  // 3h. 子嗣導師培養（Phase 4，H1：於季首結算一次，每位有導師之未成年子嗣扣金 60、四維各 +1，20% 機率習得特技；條件不符時解除導師）
   if (shouldEvaluateSeasonal) {
     nextState = applyMentorTraining(nextState);
   }
@@ -10720,6 +10896,7 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
             factionId: faction.id,
             loyalty: 95,
             role: g.role === 'wandering' ? 'general' : g.role,
+            isRuler: false,
           };
           count++;
         }

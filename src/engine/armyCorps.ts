@@ -581,6 +581,9 @@ export function formArmyCorps(
 
   const city = state.cities[draft.cityId]!;
   const faction = state.factions[city.factionId]!;
+  if (!draft.freeGarrisonCost && faction.food <= 0) {
+    return { state, ok: false, error: '國庫斷糧，無法組建新軍團！' };
+  }
   const wh = ensureCityWarehouse(city);
   const totalShipsNeed = pv.equipmentCost.warships + pv.equipmentCost.transportShips;
 
@@ -897,6 +900,12 @@ export function processArmyCorpsTurnMaintenance(
 /** AI 自動組建正規軍團（1 主帥＋選配軍師＋1～2 部曲）。 */
 export const AI_CORPS_MIN_FOOD = 2000;
 
+/** 依勢力城市規模計算 AI 低糧煞車門檻（小國最低 800，每城 500）。 */
+export function getAiFoodMinThreshold(state: GameState, factionId: string): number {
+  const cityCount = Object.values(state.cities).filter((c) => c.factionId === factionId).length;
+  return Math.max(800, cityCount * 500);
+}
+
 export function tryFormAiArmyCorps(
   state: GameState,
   factionId: string,
@@ -906,7 +915,8 @@ export function tryFormAiArmyCorps(
   const faction = state.factions[factionId];
   if (!city || !faction || city.factionId !== factionId) return state;
   const wh = ensureCityWarehouse(city);
-  if (wh.soldiers < 3000 || faction.gold < 400 || faction.food < AI_CORPS_MIN_FOOD) return state;
+  const foodMin = getAiFoodMinThreshold(state, factionId);
+  if (wh.soldiers < 3000 || faction.gold < 400 || faction.food <= 0 || faction.food < foodMin) return state;
 
   const idles = Object.values(state.generals)
     .filter(

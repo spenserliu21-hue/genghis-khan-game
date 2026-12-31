@@ -28,6 +28,7 @@ import type {
 } from '../types/game';
 import { clampGeneralLoyalty, isLoyaltyExempt } from '../types/game';
 import { createConsortProfile, getRulerGeneral } from './royalFamily';
+import { getFactionUnlockedNodes } from './cultureTree';
 
 export const BANQUET_MAX_SEATS = 8;
 export const BANQUET_GENERAL_COST = 100;
@@ -369,6 +370,30 @@ export interface BanquetSession {
   culturePointsEarned?: number;
   cultureInspirationTriggered?: boolean;
   lastCultureInspiration?: CultureInspirationEvent | null;
+  /** 建立會話時勢力已解鎖的文化節點數（供啟迪機率遞減計算） */
+  unlockedCultureCount?: number;
+}
+
+/** 宴會文化啟迪機率（隨已解鎖文化節點數遞減：開局高、中後期漸降）。 */
+export function getBanquetInspirationChance(
+  unlockedCount: number,
+  kind: 'talk' | 'quiz',
+  isCrossCulture: boolean,
+  affection: number
+): number {
+  let base: number;
+  if (unlockedCount <= 6) {
+    base = kind === 'quiz' ? 0.8 : 0.35;
+  } else if (unlockedCount <= 13) {
+    base = kind === 'quiz' ? 0.5 : 0.2;
+  } else if (unlockedCount <= 20) {
+    base = kind === 'quiz' ? 0.25 : 0.1;
+  } else {
+    base = kind === 'quiz' ? 0.12 : 0.05;
+  }
+  if (isCrossCulture) base *= 1.15;
+  if (affection >= 60) base += 0.05;
+  return Math.min(0.9, Math.round(base * 1000) / 1000);
 }
 
 function nextRandom(session: BanquetSession): [number, number] {
@@ -681,6 +706,7 @@ export function createBanquetSession(
     culturePointsEarned: 0,
     cultureInspirationTriggered: false,
     lastCultureInspiration: null,
+    unlockedCultureCount: getFactionUnlockedNodes(state, faction.id).size,
   };
 
   return { ok: true, state: updatedState, session };
@@ -850,7 +876,12 @@ export function performBanquetAction(
   ) {
     const consortCulture = target.culture ?? session.cityCulture;
     const isCross = consortCulture !== session.cityCulture;
-    const chance = (isCross ? 0.38 : 0.24) + (after >= 60 ? 0.1 : 0);
+    const chance = getBanquetInspirationChance(
+      nextSession.unlockedCultureCount ?? 2,
+      'talk',
+      isCross,
+      after
+    );
     const [inspRoll, rngAfterInsp] = nextRandom(nextSession);
     nextSession = { ...nextSession, rngState: rngAfterInsp };
     if (inspRoll < chance) {
@@ -949,19 +980,32 @@ export function answerBanquetQuiz(
   let nextCpEarned = session.culturePointsEarned ?? 0;
   let extraInspLog: string | null = null;
 
+  let nextRng = session.rngState;
   if (chosen.isCorrect && idx >= 0) {
     nextGuests[idx] = { ...nextGuests[idx], affection: 100 };
     logLine = `答對「${quiz.consortName}」的考題（#${quiz.questionId}）！她的好感度瞬間全滿（100%）！`;
     if (!nextTriggered) {
       const consortCulture = nextGuests[idx].culture ?? session.cityCulture;
       const isCross = consortCulture !== session.cityCulture;
-      const amount = isCross ? 25 : 15;
-      const pool = CULTURE_INSPIRATION_STORIES[consortCulture] ?? CULTURE_INSPIRATION_STORIES.mongol;
-      const story = pool[0];
-      nextTriggered = true;
-      nextCpEarned += amount;
-      nextInspiration = { consortName: quiz.consortName, amount, story };
-      extraInspLog = `✨ 文化啟迪！答對考題贏得「${quiz.consortName}」傾囊相授：${story}（勢力文化點 +${amount}）`;
+      const inspChance = getBanquetInspirationChance(
+        session.unlockedCultureCount ?? 2,
+        'quiz',
+        isCross,
+        100
+      );
+      const [inspRoll, rngAfterInsp] = nextRandom({ ...session, rngState: nextRng });
+      nextRng = rngAfterInsp;
+      if (inspRoll < inspChance) {
+        const [storyRoll, rngAfterStory] = nextRandom({ ...session, rngState: nextRng });
+        nextRng = rngAfterStory;
+        const amount = isCross ? 25 : 15;
+        const pool = CULTURE_INSPIRATION_STORIES[consortCulture] ?? CULTURE_INSPIRATION_STORIES.mongol;
+        const story = pool[Math.floor(storyRoll * pool.length) % pool.length];
+        nextTriggered = true;
+        nextCpEarned += amount;
+        nextInspiration = { consortName: quiz.consortName, amount, story };
+        extraInspLog = `✨ 文化啟迪！答對考題贏得「${quiz.consortName}」傾囊相授：${story}（勢力文化點 +${amount}）`;
+      }
     }
   } else {
     logLine = `答錯了「${quiz.consortName}」的考題（#${quiz.questionId}），正解為「${correctOpt?.text ?? ''}」。`;
@@ -973,6 +1017,7 @@ export function answerBanquetQuiz(
     correctAnswer: correctOpt?.text ?? '',
     session: {
       ...session,
+      rngState: nextRng,
       guests: nextGuests,
       pendingQuiz: null,
       cultureInspirationTriggered: nextTriggered,

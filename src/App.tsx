@@ -111,7 +111,7 @@ import {
   getSeasonalEncounter,
   type EncounterBranchId,
 } from './engine/seasonalEncounters';
-import { unlockCultureNode } from './engine/cultureTree';
+import { executeCultureDecree, unlockCultureNode } from './engine/cultureTree';
 import type {
   BuildActionType,
   CaptiveDisposalAction,
@@ -1178,6 +1178,10 @@ export const App: React.FC = () => {
   ) => {
     setGameState((prev) => {
       if (!prev) return prev;
+      if (action !== 'road' && action !== 'demolish_road' && action !== 'new_city') {
+        notify('都市設施請由「都市」指令指派武將督建（依政治力計算工期）。', 'error');
+        return prev;
+      }
       const unit = prev.units[unitId];
       const res = buildImprovement(prev, unitId, action, customCityName);
       if (!res.ok && res.error) {
@@ -1213,6 +1217,20 @@ export const App: React.FC = () => {
         playSfx('build', soundEnabled);
         const city = prev.cities[cityId];
         if (city) pushMapEffect(city.col, city.row, '編組新軍', '#a8d5ff');
+      }
+      return res.state;
+    });
+  };
+
+  const handleExecuteCultureDecree = () => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const res = executeCultureDecree(prev, prev.playerFactionId);
+      if (!res.ok) {
+        notify(res.error ?? '無法頒行「興文振武」', 'error');
+      } else {
+        playSfx('milestone', soundEnabled);
+        notify(res.message, 'info');
       }
       return res.state;
     });
@@ -2198,6 +2216,7 @@ export const App: React.FC = () => {
         <FactionCultureModal
           state={gameState}
           onUnlockNode={handleUnlockCultureNode}
+          onExecuteDecree={handleExecuteCultureDecree}
           onClose={() => setShowFactionCultureModal(false)}
         />
       )}
