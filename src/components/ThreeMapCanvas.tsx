@@ -8,7 +8,7 @@ import {
   RotateCcw,
   Route,
 } from 'lucide-react';
-import { MAP_STYLE_ORDER, MAP_STYLES } from '../data/assets';
+import { MAP_STYLE_PICKER_ORDER, MAP_STYLES } from '../data/assets';
 import { CULTURES, IMPROVEMENT_LABELS, TERRAINS, UNIT_COSTS } from '../data/cultures';
 import { decodeBakedElevation } from '../data/eurasiaBakedData';
 import { SPECIALTIES } from '../data/trade';
@@ -3192,7 +3192,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       <div className="map-controls-bar">
         {onChangeMapStyle && (
           <div className="style-switcher-group" title="即時切換 3D 歐亞地圖風格">
-            {MAP_STYLE_ORDER.map((id) => (
+            {MAP_STYLE_PICKER_ORDER.map((id) => (
               <button
                 key={id}
                 type="button"

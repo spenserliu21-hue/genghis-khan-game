@@ -237,6 +237,11 @@ export interface MapStyleDef {
 
 export const MAP_STYLE_ORDER: MapStyleId[] = ['style_a', 'style_b', 'style_c', 'style_d', 'style_e', 'style_f', 'style_g', 'style_h'];
 
+// 2027-01-01 使用者決定：風格 E／F 從選單隱藏（E／F 地圖範圍與其他風格不同，有城市會落在海上）。
+// 選單（標題畫面與遊戲內切換器）只列以下 6 種；MAP_STYLES 定義、地圖圖檔、腳本與測試全部保留，
+// 舊存檔用 E／F 仍可正常載入與渲染，新局選不到 E／F。
+export const MAP_STYLE_PICKER_ORDER: MapStyleId[] = ['style_a', 'style_b', 'style_c', 'style_d', 'style_g', 'style_h'];
+
 export const MAP_STYLES: Record<MapStyleId, MapStyleDef> = {
   style_a: {
     id: 'style_a',

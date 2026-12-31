@@ -478,3 +478,8 @@ npm test
 npm run dev
 ```
 並告訴 Antigravity：「請閱讀 `AGENTS.md` 與 `docs/PROGRESS.md`，我們繼續下一階段開發。」
+
+### 地圖風格 E／F 從選單隱藏（2027-01-01，使用者決定）
+- 原因：風格 E／F 的地圖範圍與其他風格不同，有城市會落在海上。
+- 做法：新增 `MAP_STYLE_PICKER_ORDER`（A、B、C、D、G、H 共 6 種），標題畫面（`TitleScreen.tsx`）與遊戲內切換器（`ThreeMapCanvas.tsx`）改用它；`MAP_STYLE_ORDER`（8 種）與 `MAP_STYLES` 定義、地圖圖檔、分區貼圖、f/ 單棟圖、合成與去背腳本、相關測試全部保留，舊存檔用 E／F 仍可正常載入與渲染，新局選不到 E／F。
+- 測試：新增 `src/__tests__/mapStylePicker.test.ts` 4 項（選單 6 種不含 E／F、選單項目皆有定義、`MAP_STYLE_ORDER` 維持 8 種、`MAP_STYLES` 仍保留 E／F）；全套測試 951 項通過（65 檔），`tsc -b` 0 錯誤、`npm run build` 通過。

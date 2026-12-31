@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BookOpen, Clapperboard, Crown, Flag, FolderOpen, HeartPulse, Map, Play, Shield, UserPlus } from 'lucide-react';
-import { CITY_BANNERS, CULTURE_BANNER_FALLBACK, MAP_STYLE_ORDER, MAP_STYLES, RULER_PORTRAITS } from '../data/assets';
+import { CITY_BANNERS, CULTURE_BANNER_FALLBACK, MAP_STYLE_PICKER_ORDER, MAP_STYLES, RULER_PORTRAITS } from '../data/assets';
 import { CONSORT_DATABASE_LIMIT } from '../data/consortDatabase';
 import { CULTURES } from '../data/cultures';
 import { CITY_SEEDS, FACTION_SEEDS } from '../data/eurasiaMap';
@@ -172,7 +172,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <span>選擇 3D 歐亞大陸地圖風格（進入遊戲後仍可於右上角即時切換）</span>
         </div>
         <div className="map-style-grid">
-          {MAP_STYLE_ORDER.map((styleId) => {
+          {MAP_STYLE_PICKER_ORDER.map((styleId) => {
             const def = MAP_STYLES[styleId];
             const isSelected = selectedMapStyle === styleId;
             return (
