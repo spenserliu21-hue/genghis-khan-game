@@ -485,6 +485,9 @@ export function getUsedConsortDatabaseIds(state: GameState): Set<string> {
   for (const offer of state.pendingConsortOffers ?? []) {
     used.add(offer.consort.id);
   }
+  for (const dismissedId of state.dismissedConsortIds ?? []) {
+    used.add(dismissedId);
+  }
   return used;
 }
 

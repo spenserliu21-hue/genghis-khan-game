@@ -64,9 +64,6 @@ type CitySortKey =
   | 'population'
   | 'generals'
   | 'loyalty'
-  | 'agriculture'
-  | 'pastoral'
-  | 'commerce'
   | 'defense'
   | 'goldIncome'
   | 'foodIncome';
@@ -290,12 +287,6 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
           return (a.generalCount - b.generalCount) * mult;
         case 'loyalty':
           return (a.city.loyalty - b.city.loyalty) * mult;
-        case 'agriculture':
-          return (a.city.agriculture - b.city.agriculture) * mult;
-        case 'pastoral':
-          return (a.city.pastoral - b.city.pastoral) * mult;
-        case 'commerce':
-          return (a.city.commerce - b.city.commerce) * mult;
         case 'defense':
           return (a.city.defense - b.city.defense) * mult;
         case 'goldIncome':
@@ -780,15 +771,6 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                     <th className={`num th-sortable ${citySortKey === 'loyalty' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'loyalty', setCitySortKey, setCitySortDir)}>
                       民忠 {renderSortIcon(citySortKey === 'loyalty', citySortDir)}
                     </th>
-                    <th className={`num th-sortable ${citySortKey === 'agriculture' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'agriculture', setCitySortKey, setCitySortDir)}>
-                      農業 {renderSortIcon(citySortKey === 'agriculture', citySortDir)}
-                    </th>
-                    <th className={`num th-sortable ${citySortKey === 'pastoral' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'pastoral', setCitySortKey, setCitySortDir)}>
-                      牧畜 {renderSortIcon(citySortKey === 'pastoral', citySortDir)}
-                    </th>
-                    <th className={`num th-sortable ${citySortKey === 'commerce' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'commerce', setCitySortKey, setCitySortDir)}>
-                      商業 {renderSortIcon(citySortKey === 'commerce', citySortDir)}
-                    </th>
                     <th className={`num th-sortable ${citySortKey === 'defense' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'defense', setCitySortKey, setCitySortDir)}>
                       城防 {renderSortIcon(citySortKey === 'defense', citySortDir)}
                     </th>
@@ -832,9 +814,6 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                         {generalCount}
                       </td>
                       <td className="num" style={{ color: city.loyalty < 60 ? '#f59c8f' : '#9be8bd' }}>{city.loyalty}</td>
-                      <td className="num">{city.agriculture}</td>
-                      <td className="num">{city.pastoral}</td>
-                      <td className="num">{city.commerce}</td>
                       <td className="num">{city.defense}</td>
                       <td className="num" style={{ color: '#f3cb6c' }}>+{preview.goldIncome}</td>
                       <td className="num" style={{ color: '#9cd177' }}>+{preview.foodIncome}</td>

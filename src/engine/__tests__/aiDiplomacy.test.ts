@@ -191,7 +191,7 @@ describe('AI 外交決策：戰敗求和', () => {
     expect(accepted.ok).toBe(true);
     const rel = getRelation(accepted.state, 'jin', 'mongol');
     expect(rel.status).toBe('truce');
-    expect(rel.truceUntilTurn).toBe(state.turn + 8);
+    expect(rel.truceUntilTurn).toBe(state.turn + 8 * 6);
   });
 
   it('實力相當或更強的 AI 不求和（決策層：改勸降玩家，而非議和）', () => {
@@ -615,14 +615,18 @@ describe('AI 回應玩家宣戰（endTurn 整合）', () => {
     expect(decl.ok).toBe(true);
     expect(decl.state.playerDeclaredWars?.['jin']).toBe(1);
     expect(getRelation(decl.state, 'mongol', 'jin').status).toBe('war');
-    const afterFirst = endTurn(decl.state);
-    expect(afterFirst.turn).toBe(2);
-    // 第 1 季 AI 無法回應（該對象本季已用過外交），關係仍為交戰。
-    expect(getRelation(afterFirst, 'mongol', 'jin').status).toBe('war');
-    const afterSecond = endTurn(afterFirst);
-    expect(afterSecond.turn).toBe(3);
-    expect(getRelation(afterSecond, 'jin', 'mongol').lastDiplomacyTurn).toBe(2);
-    expect(afterSecond.logs.some((l) => l.text.includes('議和'))).toBe(true);
+    let cur = decl.state;
+    // 第 1 季（回合 1→7）AI 無法回應（該對象本季已用過外交），關係仍為交戰。
+    for (let i = 0; i < 6; i++) {
+      cur = endTurn(cur);
+      expect(getRelation(cur, 'mongol', 'jin').status).toBe('war');
+    }
+    expect(cur.turn).toBe(7);
+    // 執行第 2 季首回合（turn 7，4 月上旬）結算：AI 進行外交並提出議和。
+    const afterNextSeason = endTurn(cur);
+    expect(afterNextSeason.turn).toBe(8);
+    expect(getRelation(afterNextSeason, 'jin', 'mongol').lastDiplomacyTurn).toBe(7);
+    expect(afterNextSeason.logs.some((l) => l.text.includes('議和'))).toBe(true);
   }, 20000);
 
   it('強者不求和：玩家宣戰後，強勢 AI 兩季內不議和', () => {

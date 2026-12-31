@@ -38,6 +38,7 @@ import type {
 } from '../types/game';
 import { clampGeneralLoyalty } from '../types/game';
 import { hexDistance, hexKey, getNeighbors } from '../utils/hex';
+import { TURNS_PER_SEASON } from '../utils/calendar';
 import {
   applyAttackDeclaration,
   captureCity,
@@ -953,7 +954,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         source: 'EV-02',
       });
       s = patchFaction(s, factionId, {
-        loyaltyRecoveryHalvedUntilTurn: state.turn + 8,
+        loyaltyRecoveryHalvedUntilTurn: state.turn + 8 * TURNS_PER_SEASON,
       });
       return {
         state: s,
@@ -987,13 +988,13 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         let s = addModifier(state, factionId, {
           kind: 'attack',
           value: 0.1,
-          untilTurn: state.turn + 4,
+          untilTurn: state.turn + 4 * TURNS_PER_SEASON,
           source: 'EV-03',
         });
         s = addModifier(s, 'jin', {
           kind: 'defense',
           value: -0.2,
-          untilTurn: state.turn + 4,
+          untilTurn: state.turn + 4 * TURNS_PER_SEASON,
           source: 'EV-03',
         });
         return {
@@ -1099,7 +1100,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       s = addModifier(s, factionId, {
         kind: 'attack',
         value: 0.1,
-        untilTurn: state.turn + 4,
+        untilTurn: state.turn + 4 * TURNS_PER_SEASON,
         source: 'EV-04',
       });
       return {
@@ -1144,7 +1145,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         s = addModifier(s, factionId, {
           kind: 'attack',
           value: 0.1,
-          untilTurn: state.turn + 12,
+          untilTurn: state.turn + 12 * TURNS_PER_SEASON,
           source: 'EV-05',
         });
         return {
@@ -1241,7 +1242,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         let s = addModifier(state, 'east_europe', {
           kind: 'attack',
           value: -0.125,
-          untilTurn: state.turn + 4,
+          untilTurn: state.turn + 4 * TURNS_PER_SEASON,
           source: 'EV-07',
         });
         s = adjustAllCitiesCulture(s, factionId, 'tactics', 8);
@@ -1543,7 +1544,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       const s = addModifier(state, xiangyang.factionId, {
         kind: 'defense',
         value: -0.12,
-        untilTurn: state.turn + 4,
+        untilTurn: state.turn + 4 * TURNS_PER_SEASON,
         source: 'EV-12',
       });
       return {
@@ -1717,7 +1718,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       s = addModifier(s, factionId, {
         kind: 'defense',
         value: 0.1,
-        untilTurn: state.turn + 4,
+        untilTurn: state.turn + 4 * TURNS_PER_SEASON,
         source: 'EV-15',
       });
       return {
@@ -1882,7 +1883,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
         let s = addModifier(state, factionId, {
           kind: 'caravanProfit',
           value: -1.0,
-          untilTurn: state.turn + 4,
+          untilTurn: state.turn + 4 * TURNS_PER_SEASON,
           source: 'EV-18',
         });
         s = adjustAllCitiesPopulationPct(s, factionId, -0.03);
@@ -1968,7 +1969,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
         s = addModifier(s, factionId, {
           kind: 'taxIncome',
           value: -0.2,
-          untilTurn: state.turn + 8,
+          untilTurn: state.turn + 8 * TURNS_PER_SEASON,
           source: 'EV-20',
         });
         return {
@@ -2210,6 +2211,7 @@ seedOverride?: number
 let s = updateSiegeCounters(state);
 const triggered = new Set(s.triggeredEvents?? []);
 for (const faction of Object.values(s.factions)) {
+if (getFactionCities(s, faction.id).length === 0) continue;
 const event = HISTORICAL_EVENTS.find((e) => {
 if (triggered.has(e.id)) return false;
 if (!e.condition(s, faction.id)) return false;

@@ -255,9 +255,12 @@ describe('captureCity（佔領都市）', () => {
     expect(govAfter.cityId).toBe(cap.retreatCityId);
     expect(govAfter.treasureIds).toEqual([treasureId]);
     expect(cap.state.treasures[treasureId].ownerGeneralId).toBe(governorId);
+    const advisorFielded = Object.values(patched.units).some(
+      (u) => u.factionId === 'song' && u.generalId === advisorId
+    );
     const advisorAfter = cap.state.generals[advisorId];
     expect(advisorAfter.status).toBe('active');
-    expect(advisorAfter.cityId).toBe(cap.retreatCityId);
+    expect(advisorAfter.cityId).toBe(advisorFielded ? city.id : cap.retreatCityId);
     expect(cap.retreatedGeneralNames).toContain(governor.name);
     expect(cap.state.pendingCityCaptures?.length).toBe(1);
     expect(cap.state.pendingCityCaptures?.[0].factionEliminated).toBe(false);

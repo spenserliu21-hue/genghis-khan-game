@@ -29,6 +29,7 @@ import type {
   SupplyConvoy,
 } from '../types/game';
 import { findBestPath, getNeighbors, hexDistance, hexKey } from '../utils/hex';
+import { getFactionCultureBonuses, grantFactionCulturePoints } from './cultureTree';
 import type { ActionResult } from './gameEngine';
 
 export const MILITARY_STOCK_LABELS: Record<MilitaryStockKind, string> = {
@@ -117,6 +118,8 @@ function isGeneralAssignedElsewhere(
 ): boolean {
   for (const city of Object.values(state.cities)) {
     if (city.governorGeneralId === generalId) return true;
+    if (city.constructionJob?.generalId === generalId) return true;
+    if (city.researchJob?.generalId === generalId) return true;
     for (const [k, job] of Object.entries(city.militaryJobs ?? {})) {
       if (!job || job.generalId !== generalId) continue;
       if (ignoreJob && city.id === ignoreJob.cityId && k === ignoreJob.kind) continue;
@@ -195,7 +198,7 @@ export function createInitialCityWarehouse(city: City): CityWarehouse {
     city.culture === 'byzantine';
   return {
     soldiers: Math.min(
-      Math.floor(city.population * 0.12),
+      Math.floor(city.population * 0.18),
       Math.max(2500, Math.round((city.population * 0.025) / 100) * 100)
     ),
     horses: Math.round(s * (isPastoral ? 1200 : 500)),
@@ -318,12 +321,18 @@ export function previewMilitaryOrder(
   const wh = ensureCityWarehouse(city);
   const stats = getEffectiveStatsLocal(state, gen);
   const cl = city.cultureLevels;
+  const cultureBonuses = getFactionCultureBonuses(state, city.factionId);
 
   if (kind === 'conscript') {
     if (city.militaryDoneThisTurn?.conscript) return baseDeny('本回合已完成徵兵。');
-    const maxCap = Math.max(5000, Math.floor(city.population * 0.12));
+    const standingRatio = cultureBonuses.standingArmyRatio;
+    const maxCap = Math.max(5000, Math.floor(city.population * standingRatio));
     const room = maxCap - wh.soldiers;
-    if (room <= 0) return baseDeny(`常備兵已達人口 12% 上限（${maxCap.toLocaleString()} 人）。`);
+    if (room <= 0) {
+      return baseDeny(
+        `常備兵已達人口 ${Math.round(standingRatio * 100)}% 上限（${maxCap.toLocaleString()} 人）。`
+      );
+    }
     const singleMax = Math.min(12000, Math.max(1000, Math.floor(city.population * 0.02)));
     const ability = stats.leadership * 0.6 + stats.politics * 0.4;
     const rawOut = Math.round(singleMax * clamp(0.45 + ability / 140, 0.45, 1.05));
@@ -376,7 +385,7 @@ export function previewMilitaryOrder(
       (hasTrait(gen, '奔襲') || hasTrait(gen, '突擊') ? 20 : 0);
     const baseCap =
       350 + city.pastoral * 10 + (cl.pasture ?? 0) * 8 + pastureCount * 220;
-    const capMult = hasHorseSpec ? 1.4 : 1.0;
+    const capMult = (hasHorseSpec ? 1.4 : 1.0) * cultureBonuses.horseCapMult;
     const expectedOutput = Math.round(
       (baseCap * capMult * clamp(0.55 + ability / 260, 0.55, 1.2)) / 20
     ) * 20;
@@ -414,11 +423,12 @@ export function previewMilitaryOrder(
     if (city.militaryDoneThisTurn?.elephants) return baseDeny('本回合已完成徵戰象。');
     const hasIvory = hasWarehouseSpecialty(city, ['southeast_ivory']);
     const cultureOk =
+      cultureBonuses.canRecruitElephantsGlobal ||
       ELEPHANT_CULTURES.has(city.culture) ||
       ((cl.pasture ?? 0) >= 60 && (cl.tactics ?? 0) >= 55);
     if (!cultureOk && !hasIvory) {
       return baseDeny(
-        '需印度／東南亞文化圈，或牧畜 ≥ 60 且戰術 ≥ 55，或倉庫持有「東南亞象牙」。'
+        '需解鎖「馴象牧場」文化典章，或為印度／東南亞文化圈／持有「東南亞象牙」。'
       );
     }
     const ability =
@@ -467,7 +477,11 @@ export function previewMilitaryOrder(
       (hasTrait(gen, '工匠') || hasTrait(gen, '神射') ? 20 : 0);
     let durationTurns = ability >= 165 ? 2 : ability >= 130 ? 3 : 4;
     if (spec) durationTurns = Math.max(2, durationTurns - 1);
-    const cultureMult = 0.8 + ((cl.weapons ?? 50) + (cl.craft ?? 50)) / 250;
+    if (cultureBonuses.militaryJobTurnReduction > 0) {
+      durationTurns = Math.max(1, durationTurns - cultureBonuses.militaryJobTurnReduction);
+    }
+    const cultureMult =
+      (0.8 + ((cl.weapons ?? 50) + (cl.craft ?? 50)) / 250) * cultureBonuses.craftOutputMult;
     const expectedOutput =
       Math.round(((1500 + ability * 8) * cultureMult * (spec ? 1.25 : 1)) / 50) * 50;
     const goldCost = 220;
@@ -509,7 +523,11 @@ export function previewMilitaryOrder(
       (hasTrait(gen, '工匠') || hasTrait(gen, '攻城') ? 25 : 0);
     let durationTurns = ability >= 170 ? 3 : ability >= 145 ? 4 : ability >= 120 ? 5 : 6;
     if (spec) durationTurns = Math.max(3, durationTurns - 1);
-    const cultureMult = 0.8 + ((cl.architecture ?? 50) + (cl.craft ?? 50)) / 250;
+    if (cultureBonuses.militaryJobTurnReduction > 0) {
+      durationTurns = Math.max(1, durationTurns - cultureBonuses.militaryJobTurnReduction);
+    }
+    const cultureMult =
+      (0.8 + ((cl.architecture ?? 50) + (cl.craft ?? 50)) / 250) * cultureBonuses.craftOutputMult;
     const expectedOutput = Math.max(
       10,
       Math.round((10 + ability * 0.08) * cultureMult * (spec ? 1.25 : 1))
@@ -559,7 +577,11 @@ export function previewMilitaryOrder(
     (hasTrait(gen, '水戰') || hasTrait(gen, '工匠') ? 25 : 0);
   let durationTurns = ability >= 170 ? 3 : ability >= 145 ? 4 : ability >= 120 ? 5 : 6;
   if (spec) durationTurns = Math.max(3, durationTurns - 1);
-  const cultureMult = 0.8 + ((cl.craft ?? 50) + (cl.commerce ?? 50)) / 250;
+  if (cultureBonuses.militaryJobTurnReduction > 0) {
+    durationTurns = Math.max(1, durationTurns - cultureBonuses.militaryJobTurnReduction);
+  }
+  const cultureMult =
+    (0.8 + ((cl.craft ?? 50) + (cl.commerce ?? 50)) / 250) * cultureBonuses.craftOutputMult;
   const expectedOutput = Math.max(
     8,
     Math.round((8 + ability * 0.065) * cultureMult * (spec ? 1.25 : 1))
@@ -779,12 +801,17 @@ export function advanceMilitaryProductionTurn(state: GameState): GameState {
         whChanged = true;
         delete jobs[kind];
         jobsChanged = true;
+        const cpReward = kind === 'bows' ? 6 : kind === 'warships' ? 8 : 10;
+        const prevF = working.factions[city.factionId];
+        if (prevF) {
+          working = grantFactionCulturePoints(working, city.factionId, cpReward);
+        }
         newLogs = appendLog(
           newLogs,
           makeLog(
             state.year,
             state.season,
-            `「${city.name}」【${MILITARY_ORDER_LABELS[kind]}】完工！「${gen.name}」督造產出 ${job.expectedOutput.toLocaleString()} ${MILITARY_ORDER_UNITS[kind]} 入庫。`,
+            `「${city.name}」【${MILITARY_ORDER_LABELS[kind]}】完工！「${gen.name}」督造產出 ${job.expectedOutput.toLocaleString()} ${MILITARY_ORDER_UNITS[kind]} 入庫（勢力文化點 +${cpReward}）。`,
             'milestone'
           )
         );
@@ -875,12 +902,125 @@ export interface MarketItemEntry {
   reason?: string;
 }
 
-const SEASON_FOOD_PRICE: Record<Season, number> = {
+export const SEASON_FOOD_PRICE: Record<Season, number> = {
   spring: 1.15,
   summer: 1.1,
   autumn: 0.72,
   winter: 1.32,
 };
+
+export const BASE_FOOD_BUY_PRICE = 0.45;
+export const BASE_FOOD_SELL_PRICE = 0.32;
+
+const SEASON_FOOD_PRICE_LABELS: Record<Season, string> = {
+  spring: '春荒青黃不接',
+  summer: '夏季平穩',
+  autumn: '秋收新穀',
+  winter: '寒冬運糧',
+};
+
+const FOOD_PRICE_SOURCE_LABELS: Record<string, string> = {
+  'SE-01': '五穀豐登',
+  'SE-02': '草原白災',
+  'SE-07': '重稅民變',
+  'SE-08': '邊境疫病',
+};
+
+export interface GrainPriceFactor {
+  label: string;
+  multiplier: number;
+}
+
+export interface CityGrainPriceInfo {
+  buyPrice: number;
+  sellPrice: number;
+  totalMultiplier: number;
+  factors: GrainPriceFactor[];
+}
+
+export function getCityGrainPriceInfo(state: GameState, cityId: string): CityGrainPriceInfo {
+  const city = state.cities[cityId];
+  const seasonMult = SEASON_FOOD_PRICE[state.season];
+  const factors: GrainPriceFactor[] = [
+    { label: SEASON_FOOD_PRICE_LABELS[state.season], multiplier: seasonMult },
+  ];
+
+  // 1. 全歐亞季節糧市天災／豐收事件
+  const grainEvent = state.market?.grainEvent;
+  const grainEventMult = grainEvent ? grainEvent.priceMultiplier : 1;
+  if (grainEvent) {
+    factors.push({ label: grainEvent.title, multiplier: grainEvent.priceMultiplier });
+  }
+
+  // 2. 勢力級災情／事件（依 source 去重，同來源取絕對值最大者）
+  let eventModSum = 0;
+  if (city) {
+    const faction = state.factions[city.factionId];
+    const dedup = new Map<string, number>();
+    for (const m of faction?.modifiers ?? []) {
+      if (m.kind !== 'foodPrice') continue;
+      if (m.untilTurn !== null && state.turn >= m.untilTurn) continue;
+      const prev = dedup.get(m.source);
+      if (prev === undefined || Math.abs(m.value) > Math.abs(prev)) {
+        dedup.set(m.source, m.value);
+      }
+    }
+    for (const [source, val] of dedup.entries()) {
+      eventModSum += val;
+      factors.push({
+        label: FOOD_PRICE_SOURCE_LABELS[source] ?? source,
+        multiplier: Math.round((1 + val) * 100) / 100,
+      });
+    }
+  }
+  const eventModMult = Math.max(0.6, Math.min(2.0, 1 + eventModSum));
+
+  // 3. 戰亂／圍城行情
+  let warMult = 1;
+  if (city) {
+    const myFactionId = city.factionId;
+    const isAtWarWith = (otherFactionId: string): boolean => {
+      if (otherFactionId === myFactionId) return false;
+      const key = [myFactionId, otherFactionId].sort().join('|');
+      return state.relations?.[key]?.status === 'war';
+    };
+    const enemyNearby = Object.values(state.units).some(
+      (u) =>
+        u.type !== 'worker' &&
+        u.strength > 0 &&
+        isAtWarWith(u.factionId) &&
+        hexDistance({ col: u.col, row: u.row }, { col: city.col, row: city.row }) <= 3
+    );
+    if (enemyNearby) {
+      warMult = 1.25;
+      factors.push({ label: '敵軍壓境搶糧', multiplier: 1.25 });
+    } else {
+      const aliveFactions = new Set(Object.values(state.cities).map((c) => c.factionId));
+      const factionAtWar = Object.values(state.factions).some(
+        (f) => f.id !== myFactionId && aliveFactions.has(f.id) && isAtWarWith(f.id)
+      );
+      if (factionAtWar) {
+        warMult = 1.12;
+        factors.push({ label: '戰時軍需徵糧', multiplier: 1.12 });
+      }
+    }
+  }
+
+  const totalMultiplier =
+    Math.round(
+      Math.max(0.45, Math.min(2.6, seasonMult * grainEventMult * eventModMult * warMult)) * 100
+    ) / 100;
+  const buyPrice = Math.max(0.1, Math.round(BASE_FOOD_BUY_PRICE * totalMultiplier * 100) / 100);
+  const sellPrice = Math.max(
+    0.06,
+    Math.min(
+      Math.round((buyPrice - 0.04) * 100) / 100,
+      Math.round(BASE_FOOD_SELL_PRICE * totalMultiplier * 100) / 100
+    )
+  );
+
+  return { buyPrice, sellPrice, totalMultiplier, factors };
+}
 
 function currentSeasonKey(state: GameState): string {
   return `${state.year}_${state.season}`;
@@ -945,10 +1085,48 @@ export function ensureCityMarketStock(state: GameState, cityId: string): CityMar
     specialties.venetian_glass = 2;
     specialties.european_wool = 2;
   }
+  if (linked.has('egyptian') || linked.has('islamic')) {
+    specialties.nile_linen = 2;
+  }
+  if (linked.has('north_european')) {
+    specialties.norwegian_cod = 2;
+  }
+  if (linked.has('east_european') || linked.has('byzantine')) {
+    specialties.caucasian_wine = 2;
+  }
+
+  // Sprint 3：道路連通的野外特產自動入市集（輕量 BFS ≤ 15 格，不引進循環依賴）
+  {
+    const startKey = hexKey(city.col, city.row);
+    const visited = new Set<string>([startKey]);
+    const queue: Array<{ col: number; row: number; dist: number }> = [
+      { col: city.col, row: city.row, dist: 0 },
+    ];
+    for (let head = 0; head < queue.length && visited.size < 250; head++) {
+      const cur = queue[head];
+      if (cur.dist >= 15) continue;
+      for (const nb of getNeighbors(cur.col, cur.row, state.mapCols, state.mapRows)) {
+        const nk = hexKey(nb.col, nb.row);
+        if (visited.has(nk)) continue;
+        const nt = state.tiles[nk];
+        if (!nt || nt.terrain === 'ocean' || nt.terrain === 'mountain') continue;
+        if (nt.ownerFactionId && nt.ownerFactionId !== city.factionId) continue;
+        if (!nt.hasRoad && !nt.cityId) continue;
+        visited.add(nk);
+        if (nt.resourceSpecialtyId && !nt.cityId && nt.hasRoad) {
+          specialties[nt.resourceSpecialtyId] = Math.max(
+            specialties[nt.resourceSpecialtyId] ?? 0,
+            2
+          );
+        }
+        queue.push({ col: nb.col, row: nb.row, dist: cur.dist + 1 });
+      }
+    }
+  }
 
   return {
     seasonKey: sk,
-    food: 800 + s * 350,
+    food: Math.max(200, Math.round((800 + s * 350) * (state.market?.grainEvent?.stockMultiplier ?? 1))),
     horses: (linked.has('mongol') || linked.has('islamic') ? 900 : 400) + s * 120,
     elephants: hasElephantLink ? 60 + s * 15 : 0,
     bows: 600 + s * 220,
@@ -962,7 +1140,7 @@ export function getCityMarketCatalog(state: GameState, cityId: string): MarketIt
   const city = state.cities[cityId];
   if (!city) return [];
   const stock = ensureCityMarketStock(state, cityId);
-  const foodMult = SEASON_FOOD_PRICE[state.season];
+  const grainInfo = getCityGrainPriceInfo(state, cityId);
   const isPort = isPortOrRiverCity(state, cityId);
 
   const items: MarketItemEntry[] = [
@@ -971,8 +1149,8 @@ export function getCityMarketCatalog(state: GameState, cityId: string): MarketIt
       label: '軍糧',
       unit: '石',
       stock: stock.food,
-      buyPrice: Math.max(1, Math.round(0.45 * foodMult * 100) / 100),
-      sellPrice: Math.max(1, Math.round(0.32 * foodMult * 100) / 100),
+      buyPrice: grainInfo.buyPrice,
+      sellPrice: grainInfo.sellPrice,
       available: stock.food > 0,
     },
     {
@@ -1121,6 +1299,9 @@ export function tradeCityMarket(
     stock[params.kind] += qty;
   }
   const revenue = Math.floor(entry.sellPrice * qty);
+  if (revenue <= 0) {
+    return { state, ok: false, error: '賣出數量過少，不足以換得 1 金。' };
+  }
   nextGold += revenue;
   return {
     ok: true,
@@ -1531,6 +1712,31 @@ export function advanceSupplyConvoys(state: GameState): GameState {
             makeLog(working.year, working.season, `「${cv.name}」目標城已易主，自動改道返往「${safeCity.name}」。`, 'info')
           ),
         };
+      } else {
+        // H8：無安全折返路徑時，不沿舊路送往敵城，直接退還物資至安全城並召回武將。
+        const nextConvoys = { ...(working.supplyConvoys ?? {}) };
+        delete nextConvoys[cid];
+        working = { ...working, supplyConvoys: nextConvoys };
+        if (hasAnyCargo(cv.cargo)) {
+          working = depositCargoToCity(working, safeCity.id, cv.cargo);
+        }
+        if (working.generals[cv.generalId]) {
+          working = {
+            ...working,
+            generals: {
+              ...working.generals,
+              [cv.generalId]: { ...working.generals[cv.generalId], cityId: safeCity.id },
+            },
+          };
+        }
+        working = {
+          ...working,
+          logs: appendLog(
+            working.logs,
+            makeLog(working.year, working.season, `「${cv.name}」目標城已易主且無替代陸路，物資已直接退回「${safeCity.name}」。`, 'info')
+          ),
+        };
+        continue;
       }
     }
 
@@ -1560,6 +1766,27 @@ export function advanceSupplyConvoys(state: GameState): GameState {
 
     // 已抵達目的地
     if (cur.direction === 'outbound') {
+      const destCity = working.cities[cur.targetCityId];
+      if (!destCity || destCity.factionId !== cur.factionId) {
+        // H8 防線：絕不把物資卸進敵方城市
+        const safeCity = Object.values(working.cities).find((ct) => ct.factionId === cur.factionId);
+        const nextConvoys = { ...(working.supplyConvoys ?? {}) };
+        delete nextConvoys[cid];
+        working = { ...working, supplyConvoys: nextConvoys };
+        if (safeCity && hasAnyCargo(cur.cargo)) {
+          working = depositCargoToCity(working, safeCity.id, cur.cargo);
+        }
+        if (safeCity && working.generals[cur.generalId]) {
+          working = {
+            ...working,
+            generals: {
+              ...working.generals,
+              [cur.generalId]: { ...working.generals[cur.generalId], cityId: safeCity.id },
+            },
+          };
+        }
+        continue;
+      }
       working = depositCargoToCity(working, cur.targetCityId, cur.cargo);
       const tName = working.cities[cur.targetCityId]?.name ?? cur.targetCityId;
       working = {
@@ -1604,10 +1831,21 @@ export function advanceSupplyConvoys(state: GameState): GameState {
         };
       }
     } else {
-      // returning 已回到出發城
+      // returning 已回到出發城（若為易主折返，先把貨物退回己方安全城再解散車隊）
       const nextConvoys = { ...(working.supplyConvoys ?? {}) };
       delete nextConvoys[cid];
       working = { ...working, supplyConvoys: nextConvoys };
+      const returnCity = working.cities[cur.originCityId];
+      if (returnCity && returnCity.factionId === cur.factionId && hasAnyCargo(cur.cargo)) {
+        working = depositCargoToCity(working, cur.originCityId, cur.cargo);
+        working = {
+          ...working,
+          logs: appendLog(
+            working.logs,
+            makeLog(working.year, working.season, `「${cur.name}」安全折返「${returnCity.name}」，所載物資已完整退回倉庫。`, 'trade')
+          ),
+        };
+      }
       if (working.generals[cur.generalId]) {
         working = {
           ...working,

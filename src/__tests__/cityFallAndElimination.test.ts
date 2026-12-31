@@ -35,9 +35,15 @@ describe('城陷武將撤退、勢力消滅與君主俘虜處置', () => {
     expect(cap.ok).toBe(true);
     expect(cap.factionEliminated).toBe(false);
     expect(cap.retreatCityId).toBeTruthy();
-    expect(cap.retreatedGeneralNames.length).toBe(zhongduGens.length);
+    const fieldedIds = new Set(
+      Object.values(s.units)
+        .filter((u) => u.factionId === 'jin' && u.generalId)
+        .map((u) => u.generalId!)
+    );
+    const stationedGens = zhongduGens.filter((g) => !fieldedIds.has(g.id));
+    expect(cap.retreatedGeneralNames.length).toBe(stationedGens.length);
 
-    for (const g of zhongduGens) {
+    for (const g of stationedGens) {
       const after = cap.state.generals[g.id];
       expect(after.status).toBe('active');
       expect(after.factionId).toBe('jin');

@@ -315,8 +315,8 @@ export const CITY_SEEDS: CitySeed[] = [
     row: 36,
     factionId: 'mongol',
     culture: 'mongol',
-    scale: 3,
-    population: 600000,
+    scale: 5,
+    population: 1200000,
     agriculture: 28,
     pastoral: 84,
     commerce: 46,
@@ -330,13 +330,13 @@ export const CITY_SEEDS: CitySeed[] = [
     row: 35,
     factionId: 'mongol',
     culture: 'mongol',
-    scale: 1,
-    population: 130000,
+    scale: 5,
+    population: 1000000,
     agriculture: 24,
     pastoral: 80,
     commerce: 36,
     defense: 48,
-    specialtyId: 'furs_dairy',
+    specialtyId: 'steppe_dairy',
   },
 
   // Jin Dynasty (North China)
@@ -524,7 +524,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 40,
     commerce: 78,
     defense: 66,
-    specialtyId: 'spices_cotton',
+    specialtyId: 'nile_linen',
   },
 
   // Europe & Eastern Europe
@@ -624,7 +624,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 46,
     commerce: 80,
     defense: 76,
-    specialtyId: 'wine_wool',
+    specialtyId: 'european_wool',
   },
   {
     id: 'copenhagen',
@@ -669,7 +669,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 50,
     commerce: 78,
     defense: 70,
-    specialtyId: 'furs_dairy',
+    specialtyId: 'norwegian_cod',
   },
 
   // Kamakura Shogunate (Japan)
@@ -686,7 +686,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 34,
     commerce: 68,
     defense: 76,
-    specialtyId: 'japanese_lacquer',
+    specialtyId: 'japanese_katana',
   },
   {
     id: 'kyoto',
@@ -748,7 +748,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 34,
     commerce: 64,
     defense: 72,
-    specialtyId: 'korean_ginseng',
+    specialtyId: 'korean_celadon',
   },
 
   // Delhi Sultanate (India)
@@ -780,7 +780,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 54,
     commerce: 74,
     defense: 70,
-    specialtyId: 'indian_spices_gems',
+    specialtyId: 'indian_gems',
   },
 
   // Southeast Asia Alliance (Thang Long & Angkor)
@@ -797,7 +797,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 30,
     commerce: 72,
     defense: 70,
-    specialtyId: 'grain_herbs',
+    specialtyId: 'southeast_agarwood',
   },
   {
     id: 'angkor',
@@ -844,7 +844,7 @@ export const CITY_SEEDS: CitySeed[] = [
     pastoral: 48,
     commerce: 72,
     defense: 78,
-    specialtyId: 'wine_wool',
+    specialtyId: 'caucasian_wine',
   },
 ];
 

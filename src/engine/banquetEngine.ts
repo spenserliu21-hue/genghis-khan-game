@@ -280,6 +280,67 @@ export interface PendingBanquetQuiz {
   options: BanquetQuizOption[];
 }
 
+export interface CultureInspirationEvent {
+  consortName: string;
+  amount: number;
+  story: string;
+}
+
+export const CULTURE_INSPIRATION_STORIES: Record<CultureId, string[]> = {
+  mongol: [
+    '妃子談及草原長生天祭儀與複合角弓製作秘法，眾臣大受啟發。',
+    '席間聊起斡耳朵驛站遞信之法，啟發勢力改良軍驛與騎射編制。',
+  ],
+  north_chinese: [
+    '妃子論及中原四時農曆與城防磚石築法，為朝堂帶來珍貴見解。',
+    '妃子細述神臂弩機括與冶鐵工藝，引得軍匠連連記錄。',
+  ],
+  south_chinese: [
+    '妃子描繪江南水鄉圩田與活字印刷之利，眾人豁然開朗。',
+    '席間吟詠瓷窯火候與海舶羅盤航海術，拓展了工巧視野。',
+  ],
+  islamic: [
+    '妃子提及星盤天文與代數學算理，激發隨行學者的無限靈感。',
+    '妃子細數大馬士革鋼鍛造與絲路驛站帳法，令人讚嘆不已。',
+  ],
+  indian: [
+    '妃子講述馴象護甲與吠陀醫典草藥之學，開啟全新視野。',
+    '席間介紹香料保存與十進位算術，令書記官驚為天人。',
+  ],
+  japanese: [
+    '妃子細談玉鋼摺疊鍛刀法與堅毅武家禮法，眾將肅然起敬。',
+    '席間分享和紙屏風與精巧木構技藝，啟發建築匠師。',
+  ],
+  southeast: [
+    '妃子述及季風航海曆與雙熟稻作灌溉法，使農政大有所獲。',
+    '妃子分享象隊調度與沉香藥理，令百官耳目一新。',
+  ],
+  west_european: [
+    '妃子描繪哥德石拱穹頂與板甲關節工藝，啟發城防與重騎改良。',
+    '席間談起大學講學制度與海商保險契約，令人獲益良多。',
+  ],
+  east_european: [
+    '妃子論及嚴冬毛皮貿易與木石複合堡壘築法，切合邊疆之需。',
+    '席間講述羅斯河道舟運網絡，拓展了內陸商貿思維。',
+  ],
+  byzantine: [
+    '妃子低語紫宮藏書閣的希臘火配方與外交密函之道，珍貴無比。',
+    '席間談及雙重城牆維護與金幣信用體系，令重臣讚嘆。',
+  ],
+  egyptian: [
+    '妃子闡述尼羅河汎濫測水與馬穆魯克精騎操練之法。',
+    '席間分享紙莎草典籍保存與香料煉製工藝，令人受益匪淺。',
+  ],
+  north_european: [
+    '妃子講述北大西洋長船龍骨構造與星象辨位航海術。',
+    '席間分享鱈魚醃製軍糧與寒地禦寒之法，大幅提升遠征思考。',
+  ],
+  korean: [
+    '妃子談及高麗青瓷釉藥秘技與金屬活字鑄造之學，眾臣驚艷。',
+    '席間論述山城防禦與人蔘醫理，為朝廷添增厚實學識。',
+  ],
+};
+
 export interface BanquetSession {
   factionId: string;
   cityId: string;
@@ -304,6 +365,10 @@ export interface BanquetSession {
   rngState: number;
   affinitySeed: number;
   totalCost: number;
+  /** Sprint 3：本場宴會由妃子啟迪獲得的勢力文化點（每場宴會最多觸發 1 次） */
+  culturePointsEarned?: number;
+  cultureInspirationTriggered?: boolean;
+  lastCultureInspiration?: CultureInspirationEvent | null;
 }
 
 function nextRandom(session: BanquetSession): [number, number] {
@@ -403,7 +468,8 @@ export function getBanquetCandidates(
         g.factionId === factionId &&
         g.status === 'active' &&
         g.cityId === cityId &&
-        g.id !== ruler?.id
+        g.id !== ruler?.id &&
+        !isLoyaltyExempt(g)
     )
     .sort((a, b) => a.loyalty - b.loyalty || a.name.localeCompare(b.name));
 
@@ -472,6 +538,13 @@ export function createBanquetSession(
     const g = state.generals[gid];
     if (!g || g.factionId !== factionId || g.status !== 'active' || g.id === ruler.id) {
       return { ok: false, state, error: '邀請名單包含無效的將軍。' };
+    }
+    if (isLoyaltyExempt(g)) {
+      return {
+        ok: false,
+        state,
+        error: `「${g.name}」為一門王室（忠誠固定 100），無須邀請入宴拉攏。`,
+      };
     }
     invitedGenerals.push(g);
   }
@@ -605,6 +678,9 @@ export function createBanquetSession(
     rngState: (initSeed ^ 0x9e3779b9) >>> 0 || 1,
     affinitySeed: state.banquetAffinitySeed ?? 1,
     totalCost,
+    culturePointsEarned: 0,
+    cultureInspirationTriggered: false,
+    lastCultureInspiration: null,
   };
 
   return { ok: true, state: updatedState, session };
@@ -767,6 +843,41 @@ export function performBanquetAction(
     ].slice(0, 30),
   };
 
+  // Sprint 3：妃子談吐文化啟迪事件（每場宴會最多 1 次，異文化機率與點數更高）
+  if (
+    !nextSession.cultureInspirationTriggered &&
+    (action === 'talk_consort' || action === 'listen_consort')
+  ) {
+    const consortCulture = target.culture ?? session.cityCulture;
+    const isCross = consortCulture !== session.cityCulture;
+    const chance = (isCross ? 0.38 : 0.24) + (after >= 60 ? 0.1 : 0);
+    const [inspRoll, rngAfterInsp] = nextRandom(nextSession);
+    nextSession = { ...nextSession, rngState: rngAfterInsp };
+    if (inspRoll < chance) {
+      const [amtRoll, rngAfterAmt] = nextRandom(nextSession);
+      const amount = isCross
+        ? 18 + Math.floor(amtRoll * 8)
+        : 10 + Math.floor(amtRoll * 6);
+      const pool = CULTURE_INSPIRATION_STORIES[consortCulture] ?? CULTURE_INSPIRATION_STORIES.mongol;
+      const story = pool[Math.floor(amtRoll * pool.length) % pool.length];
+      nextSession = {
+        ...nextSession,
+        rngState: rngAfterAmt,
+        cultureInspirationTriggered: true,
+        culturePointsEarned: (nextSession.culturePointsEarned ?? 0) + amount,
+        lastCultureInspiration: {
+          consortName: target.name,
+          amount,
+          story,
+        },
+        logs: [
+          `✨ 文化啟迪！「${target.name}」${story}（勢力文化點 +${amount}）`,
+          ...nextSession.logs,
+        ].slice(0, 30),
+      };
+    }
+  }
+
   // 若好感度未滿 100，則有機率觸發後宮題庫考題（聽說話機率最高）
   if (before < 100 && after < 100) {
     const [quizRoll, rngAfterQuiz] = nextRandom(nextSession);
@@ -833,9 +944,25 @@ export function answerBanquetQuiz(
   const idx = nextGuests.findIndex((g) => g.id === quiz.consortId);
   let logLine: string;
 
+  let nextInspiration = session.lastCultureInspiration ?? null;
+  let nextTriggered = Boolean(session.cultureInspirationTriggered);
+  let nextCpEarned = session.culturePointsEarned ?? 0;
+  let extraInspLog: string | null = null;
+
   if (chosen.isCorrect && idx >= 0) {
     nextGuests[idx] = { ...nextGuests[idx], affection: 100 };
     logLine = `答對「${quiz.consortName}」的考題（#${quiz.questionId}）！她的好感度瞬間全滿（100%）！`;
+    if (!nextTriggered) {
+      const consortCulture = nextGuests[idx].culture ?? session.cityCulture;
+      const isCross = consortCulture !== session.cityCulture;
+      const amount = isCross ? 25 : 15;
+      const pool = CULTURE_INSPIRATION_STORIES[consortCulture] ?? CULTURE_INSPIRATION_STORIES.mongol;
+      const story = pool[0];
+      nextTriggered = true;
+      nextCpEarned += amount;
+      nextInspiration = { consortName: quiz.consortName, amount, story };
+      extraInspLog = `✨ 文化啟迪！答對考題贏得「${quiz.consortName}」傾囊相授：${story}（勢力文化點 +${amount}）`;
+    }
   } else {
     logLine = `答錯了「${quiz.consortName}」的考題（#${quiz.questionId}），正解為「${correctOpt?.text ?? ''}」。`;
   }
@@ -848,7 +975,14 @@ export function answerBanquetQuiz(
       ...session,
       guests: nextGuests,
       pendingQuiz: null,
-      logs: [logLine, ...session.logs].slice(0, 30),
+      cultureInspirationTriggered: nextTriggered,
+      culturePointsEarned: nextCpEarned,
+      lastCultureInspiration: nextInspiration,
+      logs: [
+        ...(extraInspLog ? [extraInspLog] : []),
+        logLine,
+        ...session.logs,
+      ].slice(0, 30),
     },
   };
 }
@@ -971,11 +1105,13 @@ export function commitBanquetToGameState(
   });
 
   const outcome = session.bedchamberOutcome;
+  const cpEarned = Math.max(0, Math.round(session.culturePointsEarned ?? 0));
+  const cpSuffix = cpEarned > 0 ? `（文化啟迪 +${cpEarned} 文化點）` : '';
   const logText = outcome
     ? outcome.conceived
-      ? `「${session.cityName}」宴會圓滿落幕，夜幸妃子「${outcome.consortName}」喜傳有孕，將於 ${BANQUET_PREGNANCY_COOLDOWN_TURNS} 回合後臨盆！`
-      : `「${session.cityName}」宴會落幕，君主夜幸「${outcome.consortName}」，情誼更深。`
-    : `「${session.cityName}」宴會結束（${CULTURES[session.cityCulture]?.shortName ?? session.cityCulture}風），眾賓客滿意而歸。`;
+      ? `「${session.cityName}」宴會圓滿落幕，夜幸妃子「${outcome.consortName}」喜傳有孕，將於 ${BANQUET_PREGNANCY_COOLDOWN_TURNS} 回合後臨盆！${cpSuffix}`
+      : `「${session.cityName}」宴會落幕，君主夜幸「${outcome.consortName}」，情誼更深。${cpSuffix}`
+    : `「${session.cityName}」宴會結束（${CULTURES[session.cityCulture]?.shortName ?? session.cityCulture}風），眾賓客滿意而歸。${cpSuffix}`;
 
   return {
     ...state,
@@ -985,6 +1121,7 @@ export function commitBanquetToGameState(
       [factionId]: {
         ...faction,
         harem: nextHarem,
+        culturePoints: (faction.culturePoints ?? 0) + cpEarned,
       },
     },
     logs: appendBanquetChronicle(state.logs, state.year, state.season, logText),

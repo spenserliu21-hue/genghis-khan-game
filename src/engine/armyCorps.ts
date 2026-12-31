@@ -21,6 +21,7 @@ import type {
   UnitType,
 } from '../types/game';
 import { getNeighbors, hexKey } from '../utils/hex';
+import { getFactionCultureBonuses, isUnitUnlockedForFaction } from './cultureTree';
 import type { ActionResult } from './gameEngine';
 import { ensureCityWarehouse, isPortOrRiverCity } from './militaryLogistics';
 
@@ -122,6 +123,8 @@ function effectiveStats(state: GameState, gen: General) {
 function isGeneralBusyLocal(state: GameState, generalId: string): boolean {
   for (const c of Object.values(state.cities)) {
     if (c.governorGeneralId === generalId) return true;
+    if (c.constructionJob?.generalId === generalId) return true;
+    if (c.researchJob?.generalId === generalId) return true;
     for (const j of Object.values(c.militaryJobs ?? {})) {
       if (j?.generalId === generalId) return true;
     }
@@ -143,7 +146,14 @@ function isGeneralBusyLocal(state: GameState, generalId: string): boolean {
   return false;
 }
 
-export function meetsUnitUnlock(city: City, unitType: UnitType): boolean {
+export function meetsUnitUnlock(
+  city: City,
+  unitType: UnitType,
+  state?: GameState
+): boolean {
+  if (state) {
+    return isUnitUnlockedForFaction(state, city.factionId, unitType);
+  }
   const req = UNIT_COSTS[unitType]?.unlockReq;
   if (!req) return true;
   for (const [axis, need] of Object.entries(req)) {
@@ -264,11 +274,14 @@ export function getArmyStrategistCp(
   if (eff.intellect >= 70) unlocked.push('疑兵混亂');
   if (eff.intellect >= 80 || gen.traits.includes('奇謀')) unlocked.push('誘敵伏擊');
   if (eff.intellect >= 85) unlocked.push('改變風向');
+  const counterBonus = gen.factionId
+    ? getFactionCultureBonuses(state, gen.factionId).strategistCounterBonus
+    : 0;
   return {
     cpMax,
     cpRegen,
     unlockedTactics: unlocked,
-    counterChancePct: clamp(Math.round(eff.intellect * 0.55), 20, 55),
+    counterChancePct: clamp(Math.round(eff.intellect * 0.55) + counterBonus, 20, 65),
   };
 }
 
@@ -469,13 +482,13 @@ export function previewArmyFormation(
   for (const d of allDivs) {
     if (d.unitType === 'worker') return deny('工作隊不可編入戰鬥軍團。');
     if (d.unitType === 'warship' && !isPort) return deny('非臨海／臨大河港口都市不可編組水軍戰艦。');
-    if (!meetsUnitUnlock(city, d.unitType)) {
+    if (!meetsUnitUnlock(city, d.unitType, state)) {
       return deny(`「${city.name}」尚未解鎖兵種【${UNIT_COSTS[d.unitType].label}】。`);
     }
     const maxS = getDivisionMaxSoldiers(state, d.generalId, d.slot === 'commander');
-    if (d.soldiers < 500 || d.soldiers > maxS) {
+    if (d.soldiers < 1000 || d.soldiers > maxS) {
       const gName = state.generals[d.generalId]?.name ?? d.generalId;
-      return deny(`「${gName}」部曲兵力須介於 500–${maxS.toLocaleString()} 人。`);
+      return deny(`「${gName}」部曲兵力須介於 1,000–${maxS.toLocaleString()} 人。`);
     }
     totalSoldiers += d.soldiers;
     const eq = calcDivisionEquipmentCost(d.unitType, d.soldiers);
@@ -882,6 +895,8 @@ export function processArmyCorpsTurnMaintenance(
 }
 
 /** AI 自動組建正規軍團（1 主帥＋選配軍師＋1～2 部曲）。 */
+export const AI_CORPS_MIN_FOOD = 2000;
+
 export function tryFormAiArmyCorps(
   state: GameState,
   factionId: string,
@@ -891,7 +906,7 @@ export function tryFormAiArmyCorps(
   const faction = state.factions[factionId];
   if (!city || !faction || city.factionId !== factionId) return state;
   const wh = ensureCityWarehouse(city);
-  if (wh.soldiers < 3000 || faction.gold < 400 || faction.food < 500) return state;
+  if (wh.soldiers < 3000 || faction.gold < 400 || faction.food < AI_CORPS_MIN_FOOD) return state;
 
   const idles = Object.values(state.generals)
     .filter(
@@ -904,32 +919,61 @@ export function tryFormAiArmyCorps(
     .sort((a, b) => b.leadership - a.leadership);
   if (idles.length < 2) return state;
 
+  const rem = {
+    soldiers: wh.soldiers,
+    horses: wh.horses,
+    bows: wh.bows,
+    elephants: wh.elephants,
+    siegeEngines: wh.siegeEngines,
+  };
   const unlocked = CULTURAL_UNIT_ORDER.filter(
-    (t) => t !== 'worker' && t !== 'scout' && t !== 'warship' && meetsUnitUnlock(city, t)
+    (t) => t !== 'worker' && t !== 'scout' && t !== 'warship' && meetsUnitUnlock(city, t, state)
   );
-  const pickAffordableType = (soldiers: number, preferCavalry: boolean): UnitType => {
+  const canAffordType = (t: UnitType, soldiers: number): boolean => {
+    const eq = calcDivisionEquipmentCost(t, soldiers);
+    return (
+      rem.horses >= eq.horses &&
+      rem.bows >= eq.bows &&
+      rem.elephants >= eq.elephants &&
+      rem.siegeEngines >= eq.siegeEngines
+    );
+  };
+  const reserveCost = (t: UnitType, soldiers: number) => {
+    const eq = calcDivisionEquipmentCost(t, soldiers);
+    rem.soldiers -= soldiers;
+    rem.horses -= eq.horses;
+    rem.bows -= eq.bows;
+    rem.elephants -= eq.elephants;
+    rem.siegeEngines -= eq.siegeEngines;
+  };
+  const pickAffordableType = (
+    soldiers: number,
+    preferCavalry: boolean,
+    preferSiege = false
+  ): UnitType | null => {
+    if (preferSiege && unlocked.includes('siege_trebuchet') && canAffordType('siege_trebuchet', soldiers)) {
+      return 'siege_trebuchet';
+    }
     const ordered = preferCavalry
       ? ['mongol_light_cav', 'islamic_mamluk', 'european_knight', 'chinese_heavy_inf', 'kamakura_samurai', 'european_pikeman']
       : ['chinese_heavy_inf', 'kamakura_samurai', 'european_pikeman', 'chinese_crossbow', 'mongol_light_cav'];
     for (const t of [...ordered, ...unlocked] as UnitType[]) {
       if (!unlocked.includes(t)) continue;
-      const eq = calcDivisionEquipmentCost(t, soldiers);
-      if (
-        wh.horses >= eq.horses &&
-        wh.bows >= eq.bows &&
-        wh.elephants >= eq.elephants &&
-        wh.siegeEngines >= eq.siegeEngines
-      ) {
-        return t;
-      }
+      if (canAffordType(t, soldiers)) return t;
     }
-    return 'chinese_heavy_inf';
+    return null;
   };
 
   const cmd = idles[0];
-  const cmdSoldiers = Math.min(2000, getDivisionMaxSoldiers(state, cmd.id, true), Math.floor(wh.soldiers * 0.45));
+  let cmdSoldiers = Math.min(3500, getDivisionMaxSoldiers(state, cmd.id, true), Math.floor(rem.soldiers * 0.45));
   if (cmdSoldiers < 1000) return state;
-  const cmdType = pickAffordableType(cmdSoldiers, city.culture === 'mongol' || city.culture === 'islamic');
+  let cmdType = pickAffordableType(cmdSoldiers, city.culture === 'mongol' || city.culture === 'islamic');
+  if (!cmdType) {
+    cmdSoldiers = 1000;
+    cmdType = pickAffordableType(cmdSoldiers, city.culture === 'mongol' || city.culture === 'islamic');
+  }
+  if (!cmdType) return state;
+  reserveCost(cmdType, cmdSoldiers);
 
   const used = new Set<string>([cmd.id]);
   let strategistId: string | null = null;
@@ -943,17 +987,37 @@ export function tryFormAiArmyCorps(
     }
   }
 
-  const subGen = idles.find((g) => !used.has(g.id));
-  if (!subGen) return state;
-  const subSoldiers = Math.min(1500, getDivisionMaxSoldiers(state, subGen.id, false), wh.soldiers - cmdSoldiers);
-  if (subSoldiers < 1000) return state;
-  const subType = pickAffordableType(subSoldiers, false);
+  const slots: Array<'vanguard' | 'left' | 'rear'> = ['vanguard', 'left', 'rear'];
+  const divisions: Array<{
+    slot: 'vanguard' | 'left' | 'rear';
+    generalId: string;
+    unitType: UnitType;
+    soldiers: number;
+  }> = [];
+
+  for (const slot of slots) {
+    if (rem.soldiers < 1000) break;
+    const subGen = idles.find((g) => !used.has(g.id));
+    if (!subGen) break;
+    let subSoldiers = Math.min(2500, getDivisionMaxSoldiers(state, subGen.id, false), rem.soldiers);
+    if (subSoldiers < 1000) break;
+    const preferSiege = slot === 'rear' && rem.siegeEngines >= 8;
+    let subType = pickAffordableType(subSoldiers, false, preferSiege);
+    if (!subType) {
+      subSoldiers = 1000;
+      subType = pickAffordableType(subSoldiers, false, preferSiege);
+    }
+    if (!subType) continue;
+    reserveCost(subType, subSoldiers);
+    used.add(subGen.id);
+    divisions.push({ slot, generalId: subGen.id, unitType: subType, soldiers: subSoldiers });
+  }
 
   const res = formArmyCorps(state, {
     cityId,
     commander: { generalId: cmd.id, unitType: cmdType, soldiers: cmdSoldiers },
     strategistId,
-    divisions: [{ slot: 'vanguard', generalId: subGen.id, unitType: subType, soldiers: subSoldiers }],
+    divisions,
   });
   return res.ok ? res.state : state;
 }

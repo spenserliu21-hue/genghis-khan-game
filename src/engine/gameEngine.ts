@@ -26,7 +26,10 @@ import type {
   Caravan,
   CaravanTradeEstimate,
   City,
+  CityConstructionJob,
+  CityConstructionTarget,
   CityIncomePreview,
+  CityResearchJob,
   CityWarehouse,
   CultureId,
   CultureLevels,
@@ -35,6 +38,7 @@ import type {
   GameState,
   General,
   GeneralGender,
+  ImprovementType,
   InvestFocus,
   LogEntry,
   MapStyleId,
@@ -68,9 +72,11 @@ import {
   advanceHalfMonth,
   defaultMonthForSeason,
   formatGameDate,
+  getSeasonBucket,
   isAutumnHarvestTurn,
   isSeasonStartTurn,
   isSummerRiceHarvestTurn,
+  TURNS_PER_SEASON,
 } from '../utils/calendar';
 import { getCultureAt } from '../utils/cultureMap';
 import { SIEGE_GATE_MAX_HP } from './tacticalBattle';
@@ -95,6 +101,15 @@ import {
   evaluateIslamicMerchantVisit,
 } from './consortAcquisition';
 import {
+  getFactionCultureBonuses,
+  grantFactionCulturePoints,
+  INITIAL_CULTURE_POINTS,
+  isBuildingUnlockedForFaction,
+  isUnitUnlockedForFaction,
+  tryAiUnlockCultureNode,
+} from './cultureTree';
+import { CULTURE_NODE_ORDER, STARTER_CULTURE_NODES_BY_CULTURE } from '../data/cultureTree';
+import {
   advanceMilitaryProductionTurn,
   advanceSupplyConvoys,
   createInitialCityWarehouse,
@@ -103,12 +118,14 @@ import {
   interceptSupplyConvoy,
 } from './militaryLogistics';
 import {
+  AI_CORPS_MIN_FOOD,
   calcDivisionEquipmentCost,
   formArmyCorps,
   getDivisionMaxSoldiers,
   meetsUnitUnlock,
   processArmyCorpsTurnMaintenance,
   returnArmyCorpsToCity,
+  tryFormAiArmyCorps,
 } from './armyCorps';
 import {
   processWarProgressionTurn,
@@ -231,6 +248,9 @@ export function createInitialGameState(
       successionCount: f.successionCount ?? 0,
       crossCultureCaravanTrips: f.crossCultureCaravanTrips ?? 0,
       peaceSeasons: f.peaceSeasons ?? 0,
+      culturePoints: f.culturePoints ?? INITIAL_CULTURE_POINTS,
+      unlockedCultureNodes:
+        f.unlockedCultureNodes ?? [...(STARTER_CULTURE_NODES_BY_CULTURE[f.culture] ?? [])],
     };
   }
   const initialGeneralSpouses = getInitialGeneralSpouses(generals, factions);
@@ -370,6 +390,8 @@ export function createInitialGameState(
       successionCount: 0,
       crossCultureCaravanTrips: 0,
       peaceSeasons: 0,
+      culturePoints: INITIAL_CULTURE_POINTS,
+      unlockedCultureNodes: [...(STARTER_CULTURE_NODES_BY_CULTURE[customFaction.culture] ?? [])],
       description: `由${rulerName}於 1206 年創立的新興勢力，自「${capitalCity.name}」崛起逐鹿歐亞！`,
     };
 
@@ -540,17 +562,34 @@ export function meetsCultureRequirement(
   return { met: missing.length === 0, missing };
 }
 
+const MAX_CONNECTED_CITY_ROAD_STEPS = 25;
+const roadConnectedCitiesCache = new WeakMap<GameState['tiles'], Map<string, City[]>>();
+const factionRoadSpecialtiesCache = new WeakMap<
+  GameState['tiles'],
+  Map<string, Map<string, RoadConnectedSpecialty[]>>
+>();
+
 /**
- * Finds cities connected to `startCity` along continuous road/city/caravanserai hexes.
+ * Finds cities connected to `startCity` along continuous road/city/caravanserai hexes
+ * (bounded to 25 road steps, cached per immutable `state.tiles` reference).
  */
 export function findRoadConnectedCities(state: GameState, startCity: City): City[] {
+  let tileCache = roadConnectedCitiesCache.get(state.tiles);
+  if (!tileCache) {
+    tileCache = new Map<string, City[]>();
+    roadConnectedCitiesCache.set(state.tiles, tileCache);
+  }
+  const cacheKey = `${startCity.id}|${startCity.factionId}|${Object.keys(state.cities).length}`;
+  const cached = tileCache.get(cacheKey);
+  if (cached) return cached;
+
   const startKey = hexKey(startCity.col, startCity.row);
   const visited = new Set<string>([startKey]);
-  const queue: string[] = [startKey];
+  const queue: Array<{ key: string; dist: number }> = [{ key: startKey, dist: 0 }];
   const connected: City[] = [];
 
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
+  for (let head = 0; head < queue.length; head++) {
+    const { key: cur, dist } = queue[head];
     const { col, row } = parseHexKey(cur);
     const tile = state.tiles[cur];
     if (tile?.cityId && tile.cityId !== startCity.id) {
@@ -559,6 +598,7 @@ export function findRoadConnectedCities(state: GameState, startCity: City): City
         connected.push(otherCity);
       }
     }
+    if (dist >= MAX_CONNECTED_CITY_ROAD_STEPS) continue;
 
     for (const n of getNeighbors(col, row, state.mapCols, state.mapRows)) {
       const nKey = hexKey(n.col, n.row);
@@ -567,11 +607,12 @@ export function findRoadConnectedCities(state: GameState, startCity: City): City
       if (!nt) continue;
       if (nt.hasRoad || nt.cityId !== null || nt.improvement === 'caravanserai') {
         visited.add(nKey);
-        queue.push(nKey);
+        queue.push({ key: nKey, dist: dist + 1 });
       }
     }
   }
 
+  tileCache.set(cacheKey, connected);
   return connected;
 }
 
@@ -614,6 +655,83 @@ export function getPrimaryOwnerCityForTile(
   return best;
 }
 
+export interface RoadConnectedSpecialty {
+  specialtyId: SpecialtyId;
+  col: number;
+  row: number;
+  dist: number;
+}
+
+/**
+ * 透過連續道路（≤ 15 格、不經過敵對領土）連通至某都市的野外特產清單。
+ * 改採每勢力一次多源 BFS（O(V)）並以不可變 `state.tiles` 為 WeakMap 快取鍵，
+ * 每一處野外特產自動歸屬距離最近的連通己方都市（同距取 id 字典序較小者）。
+ */
+export function getRoadConnectedSpecialties(
+  state: GameState,
+  cityId: string
+): RoadConnectedSpecialty[] {
+  const city = state.cities[cityId];
+  if (!city) return [];
+
+  const factionId = city.factionId;
+  let perTiles = factionRoadSpecialtiesCache.get(state.tiles);
+  if (!perTiles) {
+    perTiles = new Map<string, Map<string, RoadConnectedSpecialty[]>>();
+    factionRoadSpecialtiesCache.set(state.tiles, perTiles);
+  }
+  const fCacheKey = `${factionId}|${Object.keys(state.cities).length}`;
+  let citySpecMap = perTiles.get(fCacheKey);
+  if (!citySpecMap) {
+    citySpecMap = new Map<string, RoadConnectedSpecialty[]>();
+    const MAX_ROAD_STEPS = 15;
+    const fCities = Object.values(state.cities)
+      .filter((c) => c.factionId === factionId)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+    const visited = new Set<string>();
+    const queue: Array<{ col: number; row: number; dist: number; ownerCityId: string }> = [];
+    for (const fc of fCities) {
+      const sk = hexKey(fc.col, fc.row);
+      if (!state.tiles[sk] || visited.has(sk)) continue;
+      visited.add(sk);
+      queue.push({ col: fc.col, row: fc.row, dist: 0, ownerCityId: fc.id });
+    }
+
+    for (let head = 0; head < queue.length; head++) {
+      const cur = queue[head];
+      if (cur.dist >= MAX_ROAD_STEPS) continue;
+      for (const nb of getNeighbors(cur.col, cur.row, state.mapCols, state.mapRows)) {
+        const nk = hexKey(nb.col, nb.row);
+        if (visited.has(nk)) continue;
+        const nt = state.tiles[nk];
+        if (!nt || !TERRAINS[nt.terrain].passable) continue;
+        if (nt.ownerFactionId && nt.ownerFactionId !== factionId) continue;
+        if (!nt.hasRoad && !nt.cityId) continue;
+        const nd = cur.dist + 1;
+        visited.add(nk);
+        if (nt.resourceSpecialtyId && !nt.cityId && nt.hasRoad) {
+          let list = citySpecMap.get(cur.ownerCityId);
+          if (!list) {
+            list = [];
+            citySpecMap.set(cur.ownerCityId, list);
+          }
+          list.push({
+            specialtyId: nt.resourceSpecialtyId,
+            col: nb.col,
+            row: nb.row,
+            dist: nd,
+          });
+        }
+        queue.push({ col: nb.col, row: nb.row, dist: nd, ownerCityId: cur.ownerCityId });
+      }
+    }
+    perTiles.set(fCacheKey, citySpecMap);
+  }
+
+  return citySpecMap.get(cityId) ?? [];
+}
+
 export function calculateCityPreview(state: GameState, cityId: string): CityIncomePreview {
   const city = state.cities[cityId];
   if (!city) {
@@ -635,6 +753,8 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
       roadBonus: 0,
       specialBonusGold: 0,
       specialBonusFood: 0,
+      roadConnectedSpecialties: [],
+      roadSpecialtyBonusGold: 0,
     };
   }
 
@@ -649,6 +769,7 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   let nearbyCitadels = 0;
   let nearbyHarvestedResources = 0;
   let nearbyRiverFarms = 0;
+  const harvestedKeys = new Set<string>();
 
   // Scan within city's dynamic working radius (Lv.1-2: 2, Lv.3-4: 3, Lv.5: 4)
   const radius = getCityWorkingRadius(city.scale);
@@ -669,6 +790,7 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
         if (primary && primary.id !== city.id) continue;
         if (tile.resourceSpecialtyId) {
           nearbyHarvestedResources++;
+          harvestedKeys.add(hexKey(tile.col, tile.row));
         }
         if (tile.hasRiver && (tile.improvement === 'farm' || tile.improvement === 'irrigation_canal')) {
           nearbyRiverFarms++;
@@ -712,38 +834,49 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
   const connectedCities = findRoadConnectedCities(state, city);
   const connectedCityCount = connectedCities.length;
   const roadConnected = connectedCityCount > 0;
+  const roadSpecs = getRoadConnectedSpecialties(state, city.id);
+  const roadOnlySpecs = roadSpecs.filter((s) => !harvestedKeys.has(hexKey(s.col, s.row)));
+  const roadSpecialtyBonusGold = roadOnlySpecs.length * 20;
+  const roadConnectedSpecialties = Array.from(new Set(roadSpecs.map((s) => s.specialtyId)));
+  const cultureBonuses = getFactionCultureBonuses(state, city.factionId);
 
   const taxMult = city.taxRate === 'high' ? 1.3 : city.taxRate === 'low' ? 0.75 : 1;
   const autumnMult = state.season === 'autumn' ? 1.4 : state.season === 'winter' ? 0.8 : 1;
 
   const baseGold = Math.round(
-    (45 + city.commerce * 1.15 + city.population / 5200 + city.scale * 18) * taxMult
+    (42 + city.commerce * 0.55 + city.population / 8000 + city.scale * 16) * taxMult
   );
   const commerceBonus =
-    nearbyMarkets * 48 +
-    nearbyVillages * 24 +
-    nearbyPastures * 12 +
-    nearbyHarvestedResources * 30;
-  const roadBonus = connectedCities.reduce(
-    (sum, other) => sum + (other.culture !== city.culture ? 45 : 28),
-    0
+    nearbyMarkets * 26 +
+    nearbyVillages * 14 +
+    nearbyPastures * 8 +
+    nearbyHarvestedResources * 20 +
+    roadSpecialtyBonusGold;
+  const roadBonus = Math.min(
+    180,
+    connectedCities.reduce(
+      (sum, other) => sum + (other.culture !== city.culture ? 32 : 20),
+      0
+    )
   );
   const specialBonusGold =
-    nearbyCaravanserais * 75 + nearbyHorseBreedings * 45 + nearbyCitadels * 25;
+    nearbyCaravanserais * 42 + nearbyHorseBreedings * 26 + nearbyCitadels * 15;
 
   const baseFood = Math.round(
-    (65 + city.agriculture * 1.4 + city.pastoral * 0.9 + city.scale * 22) * autumnMult
+    (50 + city.agriculture * 0.6 + city.pastoral * 0.4 + city.scale * 18) * autumnMult
   );
-  const farmBonus = Math.round((nearbyFarms * 55 + nearbyRiverFarms * 15) * autumnMult);
-  const pastureBonus = Math.round(nearbyPastures * 38 * (state.season === 'winter' ? 0.9 : 1));
-  const villageFood = nearbyVillages * 28;
+  const farmBonus = Math.round((nearbyFarms * 30 + nearbyRiverFarms * 15) * autumnMult);
+  const pastureBonus = Math.round(nearbyPastures * 22 * (state.season === 'winter' ? 0.9 : 1));
+  const villageFood = nearbyVillages * 14;
   const specialBonusFood = Math.round(
-    nearbyCanals * 95 * autumnMult +
-      nearbyHorseBreedings * 60 * (state.season === 'winter' ? 0.95 : 1)
+    nearbyCanals * 55 * autumnMult +
+      nearbyHorseBreedings * 34 * (state.season === 'winter' ? 0.95 : 1)
   );
 
   const goldIncomeRaw = Math.round(baseGold + commerceBonus + roadBonus + specialBonusGold);
-  const foodIncomeRaw = Math.round(baseFood + farmBonus + pastureBonus + villageFood + specialBonusFood);
+  const foodIncomeRaw = Math.round(
+    (baseFood + farmBonus + pastureBonus + villageFood + specialBonusFood) * cultureBonuses.foodMult
+  );
 
   // Governor politics bonus (if an active governor is appointed)
   let govBonusPct = 0;
@@ -789,11 +922,18 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
 
   const loyaltyFactor = city.loyalty >= 75 ? 1.15 : city.loyalty < 50 ? 0.6 : 1;
   const taxPopMult = city.taxRate === 'low' ? 1.35 : city.taxRate === 'high' ? 0.65 : 1;
+  // 加入比例成長項（每季自然約 0.45%），避免百萬大城在百分比天災後長期倒退
   const seasonalPopGrowth =
-    (1200 + city.scale * 600 + nearbyVillages * 1100 + nearbyFarms * 450 + nearbyCanals * 900) *
+    (1200 +
+      city.scale * 600 +
+      nearbyVillages * 1100 +
+      nearbyFarms * 450 +
+      nearbyCanals * 900 +
+      Math.round(city.population * 0.0045)) *
     loyaltyFactor *
-    taxPopMult;
-  const popGrowth = Math.max(10, Math.round(seasonalPopGrowth / 6));
+    taxPopMult *
+    cultureBonuses.popGrowthMult;
+  const popGrowth = Math.max(10, Math.round(seasonalPopGrowth / TURNS_PER_SEASON));
 
   return {
     goldIncome,
@@ -815,6 +955,8 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
     specialBonusFood,
     isHarvestTurn,
     harvestNote,
+    roadConnectedSpecialties,
+    roadSpecialtyBonusGold,
   };
 }
 
@@ -1242,6 +1384,9 @@ export function captureCity(
   const newFactions = { ...state.factions };
   let newUnits = state.units;
   let newCaravans = state.caravans;
+  let newSupplyConvoys = state.supplyConvoys ?? {};
+  let newLockedEngagements = state.lockedEngagements ?? {};
+  let newRelations = state.relations ?? {};
   const releasedGeneralNames: string[] = [];
   const retreatedGeneralNames: string[] = [];
   const capturedGeneralIds: string[] = [];
@@ -1259,13 +1404,29 @@ export function captureCity(
   const newLogs = [...state.logs];
 
   if (!factionEliminated) {
-    // 分支 A：原勢力仍有其他城市 → 城內駐將撤退至最近友城
+    // 分支 A：原勢力仍有其他城市 → 城內駐將（排除野外帶兵者）撤退至最近友城，
+    // 並將直接站在陷落城格上的舊勢力部隊撤離至鄰近非敵城格或友城。
     const retreatCity = remainingCities[0];
     retreatCityId = retreatCity.id;
     retreatCityName = retreatCity.name;
+    const fieldedGeneralIds = new Set<string>();
+    for (const u of Object.values(state.units)) {
+      if (u.factionId !== oldFactionId) continue;
+      if (u.generalId) fieldedGeneralIds.add(u.generalId);
+      if (u.armyCorps) {
+        fieldedGeneralIds.add(u.armyCorps.commanderId);
+        if (u.armyCorps.strategistId) fieldedGeneralIds.add(u.armyCorps.strategistId);
+        for (const div of u.armyCorps.divisions) {
+          fieldedGeneralIds.add(div.generalId);
+        }
+      }
+    }
     const stationed = Object.values(state.generals).filter(
       (g) =>
-        g.cityId === cityId && g.factionId === oldFactionId && g.status === 'active'
+        g.cityId === cityId &&
+        g.factionId === oldFactionId &&
+        g.status === 'active' &&
+        !fieldedGeneralIds.has(g.id)
     );
     for (const gen of stationed) {
       newGenerals[gen.id] = {
@@ -1273,6 +1434,20 @@ export function captureCity(
         cityId: retreatCity.id,
       };
       retreatedGeneralNames.push(gen.name);
+    }
+    for (const u of Object.values(newUnits)) {
+      if (u.factionId === oldFactionId && u.col === city.col && u.row === city.row) {
+        const safeNeighbor = getNeighbors(u.col, u.row, state.mapCols, state.mapRows).find((nb) => {
+          const nt = state.tiles[hexKey(nb.col, nb.row)];
+          if (!nt || nt.terrain === 'ocean' || nt.terrain === 'mountain') return false;
+          if (nt.cityId) return false;
+          return !Object.values(newUnits).some(
+            (other) => other.id !== u.id && other.col === nb.col && other.row === nb.row
+          );
+        });
+        const dest = safeNeighbor ?? { col: retreatCity.col, row: retreatCity.row };
+        newUnits[u.id] = { ...u, col: dest.col, row: dest.row };
+      }
     }
     const logText =
       retreatedGeneralNames.length > 0
@@ -1290,6 +1465,9 @@ export function captureCity(
         food: 0,
         rulerName: '（已滅亡）',
         advisorGeneralId: null,
+        modifiers: [],
+        princesses: [],
+        peaceSeasons: 0,
       };
       newFactions[newFactionId] = {
         ...newFaction,
@@ -1303,6 +1481,22 @@ export function captureCity(
     newCaravans = Object.fromEntries(
       Object.entries(state.caravans).filter(([, c]) => c.factionId !== oldFactionId)
     );
+    newSupplyConvoys = Object.fromEntries(
+      Object.entries(state.supplyConvoys ?? {}).filter(([, cv]) => cv.factionId !== oldFactionId)
+    );
+    newLockedEngagements = Object.fromEntries(
+      Object.entries(state.lockedEngagements ?? {}).filter(
+        ([, eng]) =>
+          eng.attackerFactionId !== oldFactionId && eng.defenderFactionId !== oldFactionId
+      )
+    );
+    newRelations = { ...(state.relations ?? {}) };
+    for (const key of Object.keys(newRelations)) {
+      const [a, b] = key.split('|');
+      if (a === oldFactionId || b === oldFactionId) {
+        newRelations[key] = { value: 0, status: 'neutral' };
+      }
+    }
 
     const activeGens = Object.values(state.generals)
       .filter((g) => g.factionId === oldFactionId && g.status === 'active')
@@ -1334,9 +1528,10 @@ export function captureCity(
           politics: gen.politics,
         };
         if (isPlayerConqueror) {
-          // 暫留待玩家於提示畫面逐一處置（登用保留寶物；放逐／處決則寶物入城庫）
+          // H7：待處置俘虜設為 wandering（非 active），避免被視為現役武將
           newGenerals[gen.id] = {
             ...gen,
+            status: 'wandering',
             cityId,
             factionId: null,
             role: 'wandering',
@@ -1399,9 +1594,33 @@ export function captureCity(
     newLogs.unshift(createLog(state.year, state.season, parts.join(' '), 'milestone'));
   }
 
+  const minPopAfterCapture = Math.min(city.population, 5000);
+  const nextPopAfterCapture = Math.max(minPopAfterCapture, Math.round(city.population * 0.88));
+  const capturePopLoss = city.population - nextPopAfterCapture;
+  const nextDefAfterCapture = Math.max(10, city.defense - 30);
+  if (capturePopLoss > 0 || nextDefAfterCapture < city.defense) {
+    newLogs.unshift(
+      createLog(
+        state.year,
+        state.season,
+        `「${city.name}」易主歷經戰火，人口減少 ${capturePopLoss.toLocaleString()}（剩 ${nextPopAfterCapture.toLocaleString()}）、城防降至 ${nextDefAfterCapture}。`,
+        'info'
+      )
+    );
+  }
+
   const newCities = {
     ...state.cities,
-    [cityId]: { ...city, factionId: newFactionId, governorGeneralId: null, delegated: false },
+    [cityId]: {
+      ...city,
+      factionId: newFactionId,
+      governorGeneralId: null,
+      delegated: false,
+      population: nextPopAfterCapture,
+      defense: nextDefAfterCapture,
+      constructionJob: null,
+      researchJob: null,
+    },
   };
   // 城格與腹地領土改屬；若原勢力已滅亡則徹底清除全圖所有殘餘舊勢力色塊
   const cityRadius = getCityWorkingRadius(city.scale);
@@ -1467,27 +1686,36 @@ export function captureCity(
     for (const [fid, fac] of Object.entries(elimResult.state.factions)) {
       newFactions[fid] = fac;
     }
+    if (newFactions[oldFactionId]) {
+      newFactions[oldFactionId] = { ...newFactions[oldFactionId], harem: [] };
+    }
     newPendingConsortOffers = elimResult.state.pendingConsortOffers ?? newPendingConsortOffers;
     for (const note of elimResult.notes) {
       newLogs.unshift(createLog(state.year, state.season, note, 'milestone'));
     }
   }
 
+  const rawCaptureState: GameState = {
+    ...state,
+    cities: newCities,
+    tiles: newTiles,
+    generals: newGenerals,
+    treasures: newTreasures,
+    factions: newFactions,
+    units: newUnits,
+    caravans: newCaravans,
+    supplyConvoys: newSupplyConvoys,
+    lockedEngagements: newLockedEngagements,
+    relations: newRelations,
+    pendingCityCaptures: newPendingCaptures,
+    pendingConsortOffers: newPendingConsortOffers,
+    logs: newLogs.slice(0, 120),
+  };
+  const reconciledCapture = reconcileCityScaleOnPopulationDrop(rawCaptureState, cityId).state;
+
   return {
     ok: true,
-    state: {
-      ...state,
-      cities: newCities,
-      tiles: newTiles,
-      generals: newGenerals,
-      treasures: newTreasures,
-      factions: newFactions,
-      units: newUnits,
-      caravans: newCaravans,
-      pendingCityCaptures: newPendingCaptures,
-      pendingConsortOffers: newPendingConsortOffers,
-      logs: newLogs.slice(0, 120),
-    },
+    state: reconciledCapture,
     releasedGeneralNames,
     retreatedGeneralNames,
     retreatCityId,
@@ -1512,6 +1740,9 @@ export function resolveCityCaptureCaptive(
 
   const gen = state.generals[generalId];
   if (!gen) return { state, ok: false, error: '找不到武將資料。' };
+  if (gen.status === 'deceased') {
+    return { state, ok: false, error: '該俘虜已過世，無法處置。' };
+  }
 
   const newGenerals = { ...state.generals };
   const newTreasures = { ...state.treasures };
@@ -1693,51 +1924,72 @@ export function findNearestEnemyTarget(
     focusFactionId = rel.jointWarTarget;
     break;
   }
+  // 優先鎖定已正式宣戰且仍有城市或戰鬥部隊的交戰國，避免戰爭中分散攻擊中立勢力。
+  const activeWarEnemyIds = new Set<string>();
+  if (!focusFactionId) {
+    for (const otherId of Object.keys(state.factions)) {
+      if (otherId === unit.factionId) continue;
+      if (getRelation(state, unit.factionId, otherId).status !== 'war') continue;
+      const hasTarget =
+        Object.values(state.cities).some((c) => c.factionId === otherId) ||
+        Object.values(state.units).some((u) => u.factionId === otherId && isCombatUnitLocal(u));
+      if (hasTarget) activeWarEnemyIds.add(otherId);
+    }
+  }
+  const scanNearest = (allowed: (factionId: string) => boolean) => {
+    let bestUnit: Unit | null = null;
+    let bestUnitDist = Infinity;
+    for (const other of Object.values(state.units)) {
+      if (other.factionId === unit.factionId || !isCombatUnitLocal(other)) continue;
+      if (!allowed(other.factionId)) continue;
+      const d = hexDistance(unit, other);
+      if (d < bestUnitDist) {
+        bestUnitDist = d;
+        bestUnit = other;
+      }
+    }
+    let bestCity: City | null = null;
+    let bestCityDist = Infinity;
+    for (const city of Object.values(state.cities)) {
+      if (city.factionId === unit.factionId) continue;
+      if (!allowed(city.factionId)) continue;
+      const d = hexDistance(unit, city);
+      if (d < bestCityDist) {
+        bestCityDist = d;
+        bestCity = city;
+      }
+    }
+    // 等距時先打敵軍再攻城。
+    if (bestUnit && bestUnitDist <= bestCityDist) return { kind: 'unit' as const, unit: bestUnit };
+    if (bestCity) return { kind: 'city' as const, city: bestCity };
+    if (bestUnit) return { kind: 'unit' as const, unit: bestUnit };
+    return null;
+  };
+  if (activeWarEnemyIds.size > 0) {
+    const warTarget = scanNearest((fid) => activeWarEnemyIds.has(fid));
+    if (warTarget) return warTarget;
+  }
   const isAttackable = (factionId: string): boolean => {
     if (focusFactionId && factionId !== focusFactionId) return false;
     return getAttackBlockReason(state, unit.factionId, factionId) === null;
   };
-  let bestUnit: Unit | null = null;
-  let bestUnitDist = Infinity;
-  for (const other of Object.values(state.units)) {
-    if (other.factionId === unit.factionId || !isCombatUnitLocal(other)) continue;
-    if (!isAttackable(other.factionId)) continue;
-    const d = hexDistance(unit, other);
-    if (d < bestUnitDist) {
-      bestUnitDist = d;
-      bestUnit = other;
-    }
-  }
-  let bestCity: City | null = null;
-  let bestCityDist = Infinity;
-  for (const city of Object.values(state.cities)) {
-    if (city.factionId === unit.factionId) continue;
-    if (!isAttackable(city.factionId)) continue;
-    const d = hexDistance(unit, city);
-    if (d < bestCityDist) {
-      bestCityDist = d;
-      bestCity = city;
-    }
-  }
-  // 等距時先打敵軍再攻城。
-  if (bestUnit && bestUnitDist <= bestCityDist) return { kind: 'unit', unit: bestUnit };
-  if (bestCity) return { kind: 'city', city: bestCity };
-  if (bestUnit) return { kind: 'unit', unit: bestUnit };
-  return null;
+  return scanNearest(isAttackable);
 }
 
-/** AI 行軍：可達格中離目標最近的一格（等距取移動耗費較低者）。 */
+/** AI 行軍：可達格中離目標最近且嚴格拉近距離的一格（等距取移動耗費較低者）。 */
 function pickStepToward(
   state: GameState,
   unit: Unit,
   target: { col: number; row: number }
 ): { col: number; row: number } | null {
+  const curDist = hexDistance(unit, target);
   const reachable = getReachableHexes(state, unit);
   let best: { col: number; row: number; dist: number; cost: number } | null = null;
   for (const [key, node] of reachable) {
     if (key === hexKey(unit.col, unit.row)) continue;
     const { col, row } = parseHexKey(key);
     const dist = hexDistance({ col, row }, target);
+    if (dist >= curDist) continue;
     if (!best || dist < best.dist || (dist === best.dist && node.cost < best.cost)) {
       best = { col, row, dist, cost: node.cost };
     }
@@ -1767,13 +2019,15 @@ export function canPerformBuildAction(
   const faction = state.factions[unit.factionId];
   if (!faction) return { allowed: false, reason: '找不到所屬勢力' };
 
-  // Culture-unlocked special buildings check
+  // Culture-unlocked special buildings check (faction-level tree)
   if (def.isSpecial && action in SPECIAL_BUILDING_UNLOCKS) {
-    const unlockDef = SPECIAL_BUILDING_UNLOCKS[action as SpecialImprovementType];
-    const factionCulture = getFactionCultureLevels(state, unit.factionId);
-    const reqCheck = meetsCultureRequirement(factionCulture, unlockDef.requirements);
-    if (!reqCheck.met) {
-      return { allowed: false, reason: `文化未解鎖（需 ${reqCheck.missing.join('、')}）` };
+    if (!isBuildingUnlockedForFaction(state, unit.factionId, action as SpecialImprovementType)) {
+      const unlockDef = SPECIAL_BUILDING_UNLOCKS[action as SpecialImprovementType];
+      const factionCulture = getFactionCultureLevels(state, unit.factionId);
+      const reqCheck = meetsCultureRequirement(factionCulture, unlockDef.requirements);
+      if (!reqCheck.met) {
+        return { allowed: false, reason: `勢力文化未解鎖此建築（請至「文化」典章解鎖）` };
+      }
     }
   }
 
@@ -2105,11 +2359,13 @@ export function demolishImprovement(state: GameState, unitId: string): ActionRes
  * 修路督造制已於 Phase 3B-6 移除，不再佔用武將（見 getRoadSupervisionParams）。
  * 尋訪、商隊與一般建設不受此限——商隊派遣不需武將。
  */
-/** 一次掃描算出全部忙碌武將（太守／軍師／帶隊），供批量查詢共用，避免逐人重掃 */
+/** 一次掃描算出全部忙碌武將（太守／軍師／帶隊／督造／督建／研鑽），供批量查詢共用，避免逐人重掃 */
 export function getBusyGeneralIds(state: GameState): Set<string> {
   const busy = new Set<string>();
   for (const city of Object.values(state.cities)) {
     if (city.governorGeneralId) busy.add(city.governorGeneralId);
+    if (city.constructionJob?.generalId) busy.add(city.constructionJob.generalId);
+    if (city.researchJob?.generalId) busy.add(city.researchJob.generalId);
     for (const job of Object.values(city.militaryJobs ?? {})) {
       if (job?.generalId) busy.add(job.generalId);
     }
@@ -2136,20 +2392,32 @@ export function isGeneralBusy(state: GameState, generalId: string): boolean {
   return getBusyGeneralIds(state).has(generalId);
 }
 
-/** 武將目前職務：太守／軍師／帶隊／督造／押運／閒置 */
-export type GeneralDuty = 'governor' | 'advisor' | 'leader' | 'manufacturing' | 'escort' | 'idle';
+/** 武將目前職務：太守／軍師／帶隊／督造／督建／研鑽／押運／閒置 */
+export type GeneralDuty =
+  | 'governor'
+  | 'advisor'
+  | 'leader'
+  | 'manufacturing'
+  | 'constructing'
+  | 'researching'
+  | 'escort'
+  | 'idle';
 
 export const GENERAL_DUTY_LABELS: Record<GeneralDuty, string> = {
   governor: '太守',
   advisor: '軍師',
   leader: '帶隊',
   manufacturing: '督造',
+  constructing: '督建',
+  researching: '研鑽',
   escort: '押運',
   idle: '閒置',
 };
 
 export function getGeneralDuty(state: GameState, generalId: string): GeneralDuty {
   for (const city of Object.values(state.cities)) {
+    if (city.constructionJob?.generalId === generalId) return 'constructing';
+    if (city.researchJob?.generalId === generalId) return 'researching';
     if (city.governorGeneralId === generalId) return 'governor';
     for (const job of Object.values(city.militaryJobs ?? {})) {
       if (job?.generalId === generalId) return 'manufacturing';
@@ -2242,10 +2510,8 @@ export function canRecruitUnit(
 
   const spec = UNIT_COSTS[unitType];
   if (spec.unlockReq) {
-    const factionCulture = getFactionCultureLevels(state, faction.id);
-    const reqCheck = meetsCultureRequirement(factionCulture, spec.unlockReq);
-    if (!reqCheck.met) {
-      return { allowed: false, reason: `須先達成 ${reqCheck.missing.join('、')}` };
+    if (!isUnitUnlockedForFaction(state, faction.id, unitType)) {
+      return { allowed: false, reason: `勢力文化尚未解鎖「${spec.label}」（請至「文化」典章解鎖）` };
     }
   }
 
@@ -2493,6 +2759,722 @@ export function assignUnitLeader(
  * 同樣適用，原本太守加成的邏輯併入此處）。投資是即時命令，執行後武將仍留在該城，
  * 不產生持續佔用。商隊派遣不需武將，不受此限。
  */
+/* ------------------------------------------------------------------ */
+/* Sprint 3: 都市多回合腹地興建／修繕城防 ＆ 學堂「興學研鑽」引擎       */
+/* ------------------------------------------------------------------ */
+
+export const RESEARCH_GOLD_COST = 80;
+export const REPAIR_DEFENSE_GOLD_COST = 100;
+
+export const CITY_CONSTRUCTION_TARGETS: CityConstructionTarget[] = [
+  'farm',
+  'pasture',
+  'village',
+  'market',
+  'academy',
+  'irrigation_canal',
+  'horse_breeding',
+  'caravanserai',
+  'citadel',
+  'repair_defense',
+];
+
+export const SPECIAL_CONSTRUCTION_TARGETS: ReadonlySet<CityConstructionTarget> = new Set([
+  'irrigation_canal',
+  'horse_breeding',
+  'caravanserai',
+  'citadel',
+]);
+
+export const UPGRADE_FROM_BY_TARGET: Partial<Record<ImprovementType, ImprovementType>> = {
+  irrigation_canal: 'farm',
+  horse_breeding: 'pasture',
+  caravanserai: 'market',
+};
+
+export interface BuildableSlotInfo {
+  target: CityConstructionTarget;
+  label: string;
+  availableEmpty: number;
+  availableUpgrade: number;
+  totalSlots: number;
+  goldCost: number;
+  foodCost: number;
+  unlocked: boolean;
+  isSpecial: boolean;
+  lockReason?: string;
+}
+
+export function getCityConstructionLabel(target: CityConstructionTarget): string {
+  if (target === 'repair_defense') return '修繕城防';
+  return IMPROVEMENT_LABELS[target] ?? target;
+}
+
+export function calcCityConstructionTurns(
+  state: GameState,
+  generalId: string,
+  target: CityConstructionTarget
+): number {
+  const gen = state.generals[generalId];
+  const pol = gen ? getEffectiveGeneralStats(state, gen).politics : 50;
+  const hasFastTrait = Boolean(gen?.traits.includes('名相') || gen?.traits.includes('開拓'));
+  const tierPol = hasFastTrait ? Math.max(pol, 95) : pol;
+  const isSpecial = SPECIAL_CONSTRUCTION_TARGETS.has(target);
+  if (isSpecial) {
+    if (tierPol >= 95) return 3;
+    if (tierPol >= 80) return 4;
+    if (tierPol >= 65) return 5;
+    return 6;
+  }
+  if (tierPol >= 95) return 1;
+  if (tierPol >= 80) return 2;
+  if (tierPol >= 65) return 3;
+  return 4;
+}
+
+export function getCityBuildableSlotCounts(
+  state: GameState,
+  cityId: string
+): Record<CityConstructionTarget, BuildableSlotInfo> {
+  const city = state.cities[cityId];
+  const result = {} as Record<CityConstructionTarget, BuildableSlotInfo>;
+  for (const target of CITY_CONSTRUCTION_TARGETS) {
+    const isSpecial = SPECIAL_CONSTRUCTION_TARGETS.has(target);
+    const def = target === 'repair_defense' ? null : BUILD_ACTIONS[target];
+    const unlocked =
+      !city || target === 'repair_defense'
+        ? true
+        : isBuildingUnlockedForFaction(state, city.factionId, target);
+    result[target] = {
+      target,
+      label: getCityConstructionLabel(target),
+      availableEmpty: 0,
+      availableUpgrade: 0,
+      totalSlots: 0,
+      goldCost: target === 'repair_defense' ? REPAIR_DEFENSE_GOLD_COST : (def?.goldCost ?? 120),
+      foodCost: target === 'repair_defense' ? 0 : (def?.foodCost ?? 0),
+      unlocked,
+      isSpecial,
+      lockReason: !unlocked ? '需至「文化」典章解鎖' : undefined,
+    };
+  }
+  if (!city) return result;
+
+  // 修繕城防
+  if (city.defense < 100) {
+    result.repair_defense.availableEmpty = 1;
+    result.repair_defense.totalSlots = 1;
+  } else {
+    result.repair_defense.lockReason = '城防已達上限 100';
+  }
+
+  const radius = getCityWorkingRadius(city.scale);
+  const minRow = Math.max(0, city.row - radius);
+  const maxRow = Math.min(state.mapRows - 1, city.row + radius);
+  const minCol = Math.max(0, city.col - radius);
+  const maxCol = Math.min(state.mapCols - 1, city.col + radius);
+
+  for (let r = minRow; r <= maxRow; r++) {
+    for (let c = minCol; c <= maxCol; c++) {
+      const tile = state.tiles[hexKey(c, r)];
+      if (!tile || tile.cityId) continue;
+      if (tile.ownerFactionId && tile.ownerFactionId !== city.factionId) continue;
+      if (hexDistance({ col: city.col, row: city.row }, { col: c, row: r }) > radius) continue;
+      const primary = getPrimaryOwnerCityForTile(state, c, r, city.factionId);
+      if (primary && primary.id !== city.id) continue;
+
+      for (const target of CITY_CONSTRUCTION_TARGETS) {
+        if (target === 'repair_defense') continue;
+        const def = BUILD_ACTIONS[target];
+        if (tile.improvement === 'none' && def.allowedTerrains.includes(tile.terrain)) {
+          result[target].availableEmpty += 1;
+        } else if (UPGRADE_FROM_BY_TARGET[target] === tile.improvement) {
+          result[target].availableUpgrade += 1;
+        }
+      }
+    }
+  }
+
+  for (const target of CITY_CONSTRUCTION_TARGETS) {
+    if (target === 'repair_defense') continue;
+    const info = result[target];
+    info.totalSlots = info.availableEmpty + info.availableUpgrade;
+    if (info.unlocked && info.totalSlots === 0) {
+      info.lockReason = '腹地內無可用空地（可先拆除舊設施）';
+    }
+  }
+
+  return result;
+}
+
+export function pickBestConstructionTile(
+  state: GameState,
+  city: City,
+  target: Exclude<ImprovementType, 'none'>
+): { tileKey: string; upgradeFrom?: ImprovementType } | null {
+  const def = BUILD_ACTIONS[target];
+  const radius = getCityWorkingRadius(city.scale);
+  const minRow = Math.max(0, city.row - radius);
+  const maxRow = Math.min(state.mapRows - 1, city.row + radius);
+  const minCol = Math.max(0, city.col - radius);
+  const maxCol = Math.min(state.mapCols - 1, city.col + radius);
+
+  const emptyCandidates: Array<{ key: string; score: number }> = [];
+  const upgradeFrom = UPGRADE_FROM_BY_TARGET[target];
+  const upgradeCandidates: Array<{ key: string; score: number }> = [];
+
+  for (let r = minRow; r <= maxRow; r++) {
+    for (let c = minCol; c <= maxCol; c++) {
+      const key = hexKey(c, r);
+      const tile = state.tiles[key];
+      if (!tile || tile.cityId) continue;
+      if (tile.ownerFactionId && tile.ownerFactionId !== city.factionId) continue;
+      const dist = hexDistance({ col: city.col, row: city.row }, { col: c, row: r });
+      if (dist > radius) continue;
+      const primary = getPrimaryOwnerCityForTile(state, c, r, city.factionId);
+      if (primary && primary.id !== city.id) continue;
+
+      let score = -dist * 5;
+      if (target === 'farm' || target === 'irrigation_canal') {
+        if (tile.hasRiver) score += 30;
+        if (tile.terrain === 'plains') score += 15;
+      } else if (target === 'pasture' || target === 'horse_breeding') {
+        if (tile.terrain === 'steppe') score += 25;
+        if (tile.terrain === 'plains') score += 10;
+      } else if (target === 'caravanserai' || target === 'market') {
+        if (tile.hasRoad) score += 25;
+      } else if (target === 'citadel') {
+        if (tile.terrain === 'hills') score += 20;
+        score += dist * 8; // 偏外緣防線
+      } else {
+        if (tile.hasRoad) score += 10;
+      }
+
+      if (tile.improvement === 'none' && def.allowedTerrains.includes(tile.terrain)) {
+        emptyCandidates.push({ key, score });
+      } else if (upgradeFrom && tile.improvement === upgradeFrom) {
+        upgradeCandidates.push({ key, score });
+      }
+    }
+  }
+
+  emptyCandidates.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+  if (emptyCandidates.length > 0) return { tileKey: emptyCandidates[0].key };
+
+  upgradeCandidates.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+  if (upgradeCandidates.length > 0 && upgradeFrom) {
+    return { tileKey: upgradeCandidates[0].key, upgradeFrom };
+  }
+  return null;
+}
+
+export function startCityConstruction(
+  state: GameState,
+  cityId: string,
+  target: CityConstructionTarget,
+  generalId: string
+): ActionResult {
+  const city = state.cities[cityId];
+  if (!city) return { state, ok: false, error: '找不到都市。' };
+  const faction = state.factions[city.factionId];
+  if (!faction) return { state, ok: false, error: '找不到所屬勢力。' };
+  if (city.constructionJob) {
+    return { state, ok: false, error: `本城正在執行「${getCityConstructionLabel(city.constructionJob.target)}」，完工前不可重複指派。` };
+  }
+  const gen = state.generals[generalId];
+  if (!gen || gen.status !== 'active' || gen.factionId !== city.factionId || gen.cityId !== cityId) {
+    return { state, ok: false, error: '所選武將無法於此城督建。' };
+  }
+  const isGovernorHere = city.governorGeneralId === generalId;
+  const busyWithOther =
+    city.researchJob?.generalId === generalId ||
+    Object.values(city.militaryJobs ?? {}).some((j) => j?.generalId === generalId) ||
+    (!isGovernorHere && isGeneralBusy(state, generalId));
+  if (busyWithOther) {
+    return { state, ok: false, error: `「${gen.name}」目前已有其他職務。` };
+  }
+
+  const slots = getCityBuildableSlotCounts(state, cityId)[target];
+  if (!slots.unlocked) return { state, ok: false, error: slots.lockReason ?? '尚未解鎖此建築。' };
+  if (slots.totalSlots <= 0) return { state, ok: false, error: slots.lockReason ?? '腹地無可用空地。' };
+
+  if (faction.gold < slots.goldCost || faction.food < slots.foodCost) {
+    return {
+      state,
+      ok: false,
+      error: `資源不足（需金 ${slots.goldCost}${slots.foodCost > 0 ? `、糧 ${slots.foodCost}` : ''}）。`,
+    };
+  }
+
+  const picked = target === 'repair_defense' ? null : pickBestConstructionTile(state, city, target);
+  const turns = calcCityConstructionTurns(state, generalId, target);
+  const job: CityConstructionJob = {
+    target,
+    generalId,
+    totalTurns: turns,
+    remainingTurns: turns,
+    goldCost: slots.goldCost,
+    foodCost: slots.foodCost,
+    upgradeFrom: picked?.upgradeFrom,
+  };
+
+  const label = getCityConstructionLabel(target);
+  const note = picked?.upgradeFrom
+    ? `（升級原「${IMPROVEMENT_LABELS[picked.upgradeFrom]}」）`
+    : '';
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: {
+          ...faction,
+          gold: faction.gold - slots.goldCost,
+          food: faction.food - slots.foodCost,
+        },
+      },
+      cities: {
+        ...state.cities,
+        [cityId]: {
+          ...city,
+          constructionJob: job,
+        },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${city.name}」指派「${gen.name}」執行【${label}】${note}，預計 ${turns} 回合完工。`,
+          'build'
+        )
+      ),
+    },
+  };
+}
+
+export function cancelCityConstruction(state: GameState, cityId: string): ActionResult {
+  const city = state.cities[cityId];
+  if (!city || !city.constructionJob) return { state, ok: false, error: '目前無進行中工程。' };
+  const faction = state.factions[city.factionId];
+  if (!faction) return { state, ok: false, error: '找不到所屬勢力。' };
+  const refund = Math.round(city.constructionJob.goldCost * 0.5);
+  const label = getCityConstructionLabel(city.constructionJob.target);
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: { ...faction, gold: faction.gold + refund },
+      },
+      cities: {
+        ...state.cities,
+        [cityId]: { ...city, constructionJob: null },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${city.name}」已中止【${label}】（退還金 ${refund}）。`,
+          'info'
+        )
+      ),
+    },
+  };
+}
+
+export function demolishCityImprovement(
+  state: GameState,
+  cityId: string,
+  improvementType: Exclude<ImprovementType, 'none'>
+): ActionResult {
+  const city = state.cities[cityId];
+  if (!city) return { state, ok: false, error: '找不到都市。' };
+  const radius = getCityWorkingRadius(city.scale);
+  let targetKey: string | null = null;
+  let farthestDist = -1;
+  for (let r = Math.max(0, city.row - radius); r <= Math.min(state.mapRows - 1, city.row + radius); r++) {
+    for (let c = Math.max(0, city.col - radius); c <= Math.min(state.mapCols - 1, city.col + radius); c++) {
+      const k = hexKey(c, r);
+      const t = state.tiles[k];
+      if (!t || t.cityId || t.improvement !== improvementType) continue;
+      if (t.ownerFactionId && t.ownerFactionId !== city.factionId) continue;
+      const d = hexDistance(city, { col: c, row: r });
+      if (d > radius) continue;
+      const primary = getPrimaryOwnerCityForTile(state, c, r, city.factionId);
+      if (primary && primary.id !== city.id) continue;
+      if (d > farthestDist) {
+        farthestDist = d;
+        targetKey = k;
+      }
+    }
+  }
+  if (!targetKey) {
+    return { state, ok: false, error: `腹地內沒有可拆除的「${IMPROVEMENT_LABELS[improvementType]}」。` };
+  }
+  const tile = state.tiles[targetKey];
+  return {
+    ok: true,
+    state: {
+      ...state,
+      tiles: {
+        ...state.tiles,
+        [targetKey]: { ...tile, improvement: 'none' },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${city.name}」已拆除 1 座「${IMPROVEMENT_LABELS[improvementType]}」，騰出腹地空地。`,
+          'build'
+        )
+      ),
+    },
+  };
+}
+
+export function previewCityResearch(
+  state: GameState,
+  cityId: string,
+  generalId: string
+): {
+  ok: boolean;
+  reason?: string;
+  academyCount: number;
+  turns: number;
+  expectedCp: number;
+  goldCost: number;
+} {
+  const city = state.cities[cityId];
+  if (!city) {
+    return { ok: false, reason: '找不到都市。', academyCount: 0, turns: 0, expectedCp: 0, goldCost: RESEARCH_GOLD_COST };
+  }
+  const academyCount = calculateCityPreview(state, cityId).nearbyAcademies;
+  if (academyCount <= 0) {
+    return {
+      ok: false,
+      reason: '須先於腹地興建至少 1 座「學堂」方可執行興學研鑽。',
+      academyCount: 0,
+      turns: 0,
+      expectedCp: 0,
+      goldCost: RESEARCH_GOLD_COST,
+    };
+  }
+  const gen = state.generals[generalId];
+  const intel = gen ? getEffectiveGeneralStats(state, gen).intellect : 50;
+  const hasScholar = Boolean(gen?.traits.includes('學者') || gen?.traits.includes('博聞'));
+  const tierInt = hasScholar ? Math.max(intel, 95) : intel;
+  const turns = tierInt >= 95 ? 3 : tierInt >= 80 ? 4 : tierInt >= 65 ? 5 : 6;
+  const bonuses = getFactionCultureBonuses(state, city.factionId);
+  const expectedCp = Math.max(
+    10,
+    Math.round(
+      (12 + Math.floor(intel / 5)) *
+        (1 + 0.35 * (academyCount - 1)) *
+        (hasScholar ? 1.25 : 1) *
+        bonuses.researchYieldMult
+    )
+  );
+  return { ok: true, academyCount, turns, expectedCp, goldCost: RESEARCH_GOLD_COST };
+}
+
+export function startCityResearch(
+  state: GameState,
+  cityId: string,
+  generalId: string
+): ActionResult {
+  const city = state.cities[cityId];
+  if (!city) return { state, ok: false, error: '找不到都市。' };
+  const faction = state.factions[city.factionId];
+  if (!faction) return { state, ok: false, error: '找不到所屬勢力。' };
+  if (city.researchJob) {
+    return { state, ok: false, error: `本城正在執行興學研鑽（剩 ${city.researchJob.remainingTurns} 回合）。` };
+  }
+  const gen = state.generals[generalId];
+  if (!gen || gen.status !== 'active' || gen.factionId !== city.factionId || gen.cityId !== cityId) {
+    return { state, ok: false, error: '所選武將無法於此城研鑽。' };
+  }
+  const isGovernorHere = city.governorGeneralId === generalId;
+  const busyWithOther =
+    city.constructionJob?.generalId === generalId ||
+    Object.values(city.militaryJobs ?? {}).some((j) => j?.generalId === generalId) ||
+    (!isGovernorHere && isGeneralBusy(state, generalId));
+  if (busyWithOther) {
+    return { state, ok: false, error: `「${gen.name}」目前已有其他職務。` };
+  }
+  const preview = previewCityResearch(state, cityId, generalId);
+  if (!preview.ok) return { state, ok: false, error: preview.reason ?? '無法執行興學研鑽。' };
+  if (faction.gold < RESEARCH_GOLD_COST) {
+    return { state, ok: false, error: `國庫資金不足（需金 ${RESEARCH_GOLD_COST}）。` };
+  }
+
+  const job: CityResearchJob = {
+    generalId,
+    totalTurns: preview.turns,
+    remainingTurns: preview.turns,
+    expectedCp: preview.expectedCp,
+    goldCost: RESEARCH_GOLD_COST,
+  };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: { ...faction, gold: faction.gold - RESEARCH_GOLD_COST },
+      },
+      cities: {
+        ...state.cities,
+        [cityId]: { ...city, researchJob: job },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${city.name}」指派「${gen.name}」於學堂展開【興學研鑽】，預計 ${preview.turns} 回合完成（+約 ${preview.expectedCp} 文化點）。`,
+          'info'
+        )
+      ),
+    },
+  };
+}
+
+export function cancelCityResearch(state: GameState, cityId: string): ActionResult {
+  const city = state.cities[cityId];
+  if (!city || !city.researchJob) return { state, ok: false, error: '目前無進行中的興學研鑽。' };
+  const faction = state.factions[city.factionId];
+  if (!faction) return { state, ok: false, error: '找不到所屬勢力。' };
+  const refund = Math.round(city.researchJob.goldCost * 0.5);
+  return {
+    ok: true,
+    state: {
+      ...state,
+      factions: {
+        ...state.factions,
+        [faction.id]: { ...faction, gold: faction.gold + refund },
+      },
+      cities: {
+        ...state.cities,
+        [cityId]: { ...city, researchJob: null },
+      },
+      logs: appendLog(
+        state.logs,
+        createLog(
+          state.year,
+          state.season,
+          `「${city.name}」已中止【興學研鑽】（退還金 ${refund}）。`,
+          'info'
+        )
+      ),
+    },
+  };
+}
+
+export function tickCityDomesticJobs(state: GameState): GameState {
+  let working = state;
+  for (const cityId of Object.keys(working.cities)) {
+    const city = working.cities[cityId];
+    if (!city) continue;
+
+    // 1. 腹地興建／修繕城防
+    if (city.constructionJob) {
+      const job = city.constructionJob;
+      const gen = working.generals[job.generalId];
+      const faction = working.factions[city.factionId];
+      if (!gen || gen.status !== 'active' || gen.factionId !== city.factionId || gen.cityId !== cityId) {
+        const refund = Math.round(job.goldCost * 0.5);
+        working = {
+          ...working,
+          factions: faction
+            ? { ...working.factions, [faction.id]: { ...faction, gold: faction.gold + refund } }
+            : working.factions,
+          cities: { ...working.cities, [cityId]: { ...city, constructionJob: null } },
+          logs: appendLog(
+            working.logs,
+            createLog(
+              working.year,
+              working.season,
+              `「${city.name}」【${getCityConstructionLabel(job.target)}】因督建武將不在城中而中止（退還金 ${refund}）。`,
+              'info'
+            )
+          ),
+        };
+      } else if (job.remainingTurns - 1 <= 0) {
+        if (job.target === 'repair_defense') {
+          const pol = getEffectiveGeneralStats(working, gen).politics;
+          const mult = getFactionCultureBonuses(working, city.factionId).repairDefenseMult;
+          const gain = Math.max(4, Math.round((8 + Math.round(pol / 12)) * mult));
+          const nextDef = Math.min(100, city.defense + gain);
+          working = {
+            ...working,
+            cities: {
+              ...working.cities,
+              [cityId]: { ...city, defense: nextDef, constructionJob: null },
+            },
+            logs: appendLog(
+              working.logs,
+              createLog(
+                working.year,
+                working.season,
+                `「${city.name}」【修繕城防】完工！（由「${gen.name}」督建，城防 +${nextDef - city.defense} → ${nextDef}）`,
+                'build'
+              )
+            ),
+          };
+        } else {
+          const picked = pickBestConstructionTile(working, city, job.target);
+          if (picked && working.tiles[picked.tileKey]) {
+            const tile = working.tiles[picked.tileKey];
+            const prevLabel = picked.upgradeFrom ? `（由${IMPROVEMENT_LABELS[picked.upgradeFrom]}升級）` : '';
+            working = {
+              ...working,
+              tiles: {
+                ...working.tiles,
+                [picked.tileKey]: {
+                  ...tile,
+                  improvement: job.target,
+                  ownerFactionId: city.factionId,
+                },
+              },
+              cities: {
+                ...working.cities,
+                [cityId]: { ...city, constructionJob: null },
+              },
+              logs: appendLog(
+                working.logs,
+                createLog(
+                  working.year,
+                  working.season,
+                  `「${city.name}」腹地完工：建成「${IMPROVEMENT_LABELS[job.target]}」${prevLabel}（由「${gen.name}」督建）。`,
+                  'build'
+                )
+              ),
+            };
+          } else {
+            const fCur = working.factions[city.factionId];
+            working = {
+              ...working,
+              factions: fCur
+                ? { ...working.factions, [fCur.id]: { ...fCur, gold: fCur.gold + job.goldCost } }
+                : working.factions,
+              cities: {
+                ...working.cities,
+                [cityId]: { ...city, constructionJob: null },
+              },
+              logs: appendLog(
+                working.logs,
+                createLog(
+                  working.year,
+                  working.season,
+                  `「${city.name}」腹地已無可用空地，「${IMPROVEMENT_LABELS[job.target]}」取消並全額退費。`,
+                  'info'
+                )
+              ),
+            };
+          }
+        }
+      } else {
+        working = {
+          ...working,
+          cities: {
+            ...working.cities,
+            [cityId]: {
+              ...city,
+              constructionJob: { ...job, remainingTurns: job.remainingTurns - 1 },
+            },
+          },
+        };
+      }
+    }
+
+    // 2. 學堂興學研鑽
+    const cityRef = working.cities[cityId];
+    if (cityRef?.researchJob) {
+      const rJob = cityRef.researchJob;
+      const gen = working.generals[rJob.generalId];
+      const faction = working.factions[cityRef.factionId];
+      if (!gen || gen.status !== 'active' || gen.factionId !== cityRef.factionId || gen.cityId !== cityId) {
+        const refund = Math.round(rJob.goldCost * 0.5);
+        working = {
+          ...working,
+          factions: faction
+            ? { ...working.factions, [faction.id]: { ...faction, gold: faction.gold + refund } }
+            : working.factions,
+          cities: { ...working.cities, [cityId]: { ...cityRef, researchJob: null } },
+          logs: appendLog(
+            working.logs,
+            createLog(
+              working.year,
+              working.season,
+              `「${cityRef.name}」【興學研鑽】因主持武將不在城中而中止（退還金 ${refund}）。`,
+              'info'
+            )
+          ),
+        };
+      } else if (rJob.remainingTurns - 1 <= 0) {
+        working = {
+          ...working,
+          cities: { ...working.cities, [cityId]: { ...cityRef, researchJob: null } },
+        };
+        working = grantFactionCulturePoints(
+          working,
+          cityRef.factionId,
+          rJob.expectedCp,
+          `「${cityRef.name}」【興學研鑽】圓滿完成！「${gen.name}」為勢力帶來 +${rJob.expectedCp} 文化點！`
+        );
+      } else {
+        working = {
+          ...working,
+          cities: {
+            ...working.cities,
+            [cityId]: {
+              ...cityRef,
+              researchJob: { ...rJob, remainingTurns: rJob.remainingTurns - 1 },
+            },
+          },
+        };
+      }
+    }
+  }
+  return working;
+}
+
+function pickAiConstructionTarget(state: GameState, city: City): CityConstructionTarget | null {
+  const slots = getCityBuildableSlotCounts(state, city.id);
+  const preview = calculateCityPreview(state, city.id);
+  if (city.defense < 70 && slots.repair_defense.totalSlots > 0) return 'repair_defense';
+  if (preview.nearbyAcademies === 0 && slots.academy.unlocked && slots.academy.totalSlots > 0) {
+    return 'academy';
+  }
+  const specials: CityConstructionTarget[] = [
+    'irrigation_canal',
+    'horse_breeding',
+    'caravanserai',
+    'citadel',
+  ];
+  for (const sp of specials) {
+    if (slots[sp].unlocked && slots[sp].totalSlots > 0) {
+      return sp;
+    }
+  }
+  const basics: CityConstructionTarget[] =
+    city.culture === 'mongol'
+      ? ['pasture', 'market', 'farm', 'village', 'academy']
+      : ['farm', 'market', 'pasture', 'village', 'academy'];
+  for (const b of basics) {
+    if (slots[b].unlocked && slots[b].totalSlots > 0) {
+      return b;
+    }
+  }
+  return null;
+}
+
 export function investCity(
   state: GameState,
   cityId: string,
@@ -3076,7 +4058,98 @@ export function setCityTaxRate(state: GameState, cityId: string, taxRate: TaxRat
 
 export const CITY_SCALE_POP_MIN = [0, 0, 250000, 500000, 750000, 1000000] as const;
 
+/** 人口降級遲滯門檻（升級門檻 70%，避免臨界點反覆升降）：Lv.2<17.5萬、Lv.3<35萬、Lv.4<52.5萬、Lv.5<70萬 */
+export const CITY_SCALE_DOWNGRADE_POP = [0, 0, 175000, 350000, 525000, 700000] as const;
+
 export const CITY_MAX_POP_BY_SCALE = [0, 350000, 620000, 900000, 1250000, 2000000] as const;
+
+/**
+ * 人口因戰火、瘟疫或易主跌破遲滯門檻時，自動降低城市規模等級，
+ * 並拆除不再位於腹地半徑內（且不被其他同勢力都市涵蓋）的外圈設施（道路保留）。
+ */
+export function reconcileCityScaleOnPopulationDrop(
+  state: GameState,
+  cityId: string
+): {
+  state: GameState;
+  downgraded: boolean;
+  oldScale: number;
+  newScale: number;
+  demolishedCount: number;
+} {
+  const city = state.cities[cityId];
+  if (!city) {
+    return { state, downgraded: false, oldScale: 0, newScale: 0, demolishedCount: 0 };
+  }
+  const oldScale = clamp(city.scale, 1, 5);
+  let newScale = oldScale;
+  while (newScale > 1 && city.population < CITY_SCALE_DOWNGRADE_POP[newScale]) {
+    newScale -= 1;
+  }
+  if (newScale === oldScale) {
+    return { state, downgraded: false, oldScale, newScale, demolishedCount: 0 };
+  }
+
+  const oldRadius = getCityWorkingRadius(oldScale);
+  const newRadius = getCityWorkingRadius(newScale);
+  const nextCities = {
+    ...state.cities,
+    [cityId]: { ...city, scale: newScale },
+  };
+  let nextTiles = state.tiles;
+  let demolishedCount = 0;
+
+  if (newRadius < oldRadius) {
+    const otherFriendlyCities = Object.values(nextCities).filter(
+      (c) => c.factionId === city.factionId && c.id !== city.id
+    );
+    const minRow = Math.max(0, city.row - oldRadius);
+    const maxRow = Math.min(state.mapRows - 1, city.row + oldRadius);
+    const minCol = Math.max(0, city.col - oldRadius);
+    const maxCol = Math.min(state.mapCols - 1, city.col + oldRadius);
+    let tilesCopied = false;
+
+    for (let r = minRow; r <= maxRow; r++) {
+      for (let c = minCol; c <= maxCol; c++) {
+        const key = hexKey(c, r);
+        const tile = nextTiles[key];
+        if (!tile || tile.cityId || tile.improvement === 'none') continue;
+        if (tile.ownerFactionId && tile.ownerFactionId !== city.factionId) continue;
+        const d = hexDistance(city, { col: c, row: r });
+        if (d <= newRadius || d > oldRadius) continue;
+
+        const coveredByOther = otherFriendlyCities.some(
+          (oc) => hexDistance(oc, { col: c, row: r }) <= getCityWorkingRadius(oc.scale)
+        );
+        if (coveredByOther) continue;
+
+        if (!tilesCopied) {
+          nextTiles = { ...state.tiles };
+          tilesCopied = true;
+        }
+        nextTiles[key] = { ...tile, improvement: 'none' };
+        demolishedCount += 1;
+      }
+    }
+  }
+
+  const note = `「${city.name}」因人口凋敝（${city.population.toLocaleString()} 人），都市規模由 Lv.${oldScale} 降至 Lv.${newScale}${
+    demolishedCount > 0 ? `，外圈 ${demolishedCount} 座設施荒廢拆除` : ''
+  }！`;
+
+  return {
+    state: {
+      ...state,
+      cities: nextCities,
+      tiles: nextTiles,
+      logs: appendLog(state.logs, createLog(state.year, state.season, note, 'info')),
+    },
+    downgraded: true,
+    oldScale,
+    newScale,
+    demolishedCount,
+  };
+}
 
 export function getExpectedCityScaleForPopulation(population: number): number {
   if (population >= CITY_SCALE_POP_MIN[5]) return 5;
@@ -3240,6 +4313,13 @@ export function getCityAvailableCargos(state: GameState, cityId: string): Specia
     if (cargos.length >= 4) break;
   }
 
+  for (const rs of getRoadConnectedSpecialties(state, cityId)) {
+    if (!cargos.includes(rs.specialtyId)) {
+      cargos.push(rs.specialtyId);
+    }
+    if (cargos.length >= 6) break;
+  }
+
   return cargos;
 }
 
@@ -3355,11 +4435,13 @@ export function dispatchCaravan(
   const activeCount = Object.values(state.caravans).filter(
     (c) => c.factionId === faction.id
   ).length;
-  if (activeCount >= CARAVAN_COST.maxPerFaction) {
+  const maxCaravans =
+    CARAVAN_COST.maxPerFaction + getFactionCultureBonuses(state, faction.id).extraCaravanCap;
+  if (activeCount >= maxCaravans) {
     return {
       state,
       ok: false,
-      error: `勢力商隊已達上限（最多 ${CARAVAN_COST.maxPerFaction} 支）。`,
+      error: `勢力商隊已達上限（最多 ${maxCaravans} 支）。`,
     };
   }
 
@@ -3469,7 +4551,7 @@ function advanceCaravans(state: GameState): GameState {
     const home = newCities[caravan.homeCityId];
     const target = newCities[caravan.targetCityId];
     const faction = newFactions[caravan.factionId];
-    if (!home || !target || !faction || caravan.path.length < 2) {
+    if (!home || !target || !faction || home.factionId !== caravan.factionId || caravan.path.length < 2) {
       delete newCaravans[caravan.id];
       continue;
     }
@@ -3513,7 +4595,8 @@ function advanceCaravans(state: GameState): GameState {
       const blockMult = getTradeBlockMultiplier(state, caravan.factionId);
       const eventMult =
         1 + getActiveFactionModifierValue(state, caravan.factionId, 'caravanProfit');
-      const combinedMult = tradeMult * blockMult * eventMult;
+      const cultureTradeMult = getFactionCultureBonuses(state, caravan.factionId).caravanProfitMult;
+      const combinedMult = tradeMult * blockMult * eventMult * cultureTradeMult;
       if (combinedMult !== 1) legGold = Math.round(legGold * combinedMult);
 
       // Track supply saturation at destination
@@ -3552,15 +4635,18 @@ function advanceCaravans(state: GameState): GameState {
           );
         }
       } else {
-        // Returned home: apply culture diffusion & increment trips
+        // Returned home: apply culture diffusion, award faction CP & increment trips
         tripsCompleted++;
-        // Phase 4（王室傳承）：跨文化商隊交易一趟——
-        // 出發／目的都市文化圈不同時，記一趟（以商隊結算計數為準）。
-        if (home.culture !== target.culture) {
+        const isCrossCultureTrip = home.culture !== target.culture;
+        const cpReward = isCrossCultureTrip ? 20 : 8;
+        {
           const curFaction = newFactions[faction.id];
           newFactions[faction.id] = {
             ...curFaction,
-            crossCultureCaravanTrips: (curFaction.crossCultureCaravanTrips ?? 0) + 1,
+            culturePoints: (curFaction.culturePoints ?? 0) + cpReward,
+            crossCultureCaravanTrips: isCrossCultureTrip
+              ? (curFaction.crossCultureCaravanTrips ?? 0) + 1
+              : (curFaction.crossCultureCaravanTrips ?? 0),
           };
         }
         const updatedHomeLevels: CultureLevels = { ...home.cultureLevels };
@@ -3596,7 +4682,7 @@ function advanceCaravans(state: GameState): GameState {
         }
 
         if (faction.id === state.playerFactionId) {
-          const diffText = gainedSummary.length > 0 ? `｜文化傳播：${gainedSummary.join('、')}` : '';
+          const diffText = `｜文化點 +${cpReward}` + (gainedSummary.length > 0 ? `（${gainedSummary.join('、')}）` : '');
           logs = appendLog(
             logs,
             createLog(
@@ -3729,13 +4815,14 @@ function hasApproachingThreat(state: GameState, city: City): boolean {
 
 /** 挑選此城「已文化解鎖且倉庫軍備足以支付」的最強陸戰兵種；無則安全退回 scout。 */
 function pickBestUnlockedWarehouseUnitType(
+  state: GameState,
   city: City,
   wh: CityWarehouse,
   soldiers: number
 ): UnitType {
   const candidates = CULTURAL_UNIT_ORDER.filter((t) => {
     if (t === 'warship' || t === 'siege_trebuchet') return false;
-    if (!meetsUnitUnlock(city, t)) return false;
+    if (!meetsUnitUnlock(city, t, state)) return false;
     const eq = calcDivisionEquipmentCost(t, soldiers);
     return (
       wh.horses >= eq.horses &&
@@ -3772,9 +4859,154 @@ function pickBestGarrisonUnitType(
   return allowed[0];
 }
 
+export interface CityDefenseEvaluation {
+  posture: 'hold_siege' | 'field_sortie';
+  siegeScore: number;
+  fieldScore: number;
+  incomingThreatStrength: number;
+  localDefenseStrength: number;
+  forceRatio: number;
+  enemyHasSiege: boolean;
+  reason: string;
+}
+
+const SIEGE_CAPABLE_TYPES = new Set<UnitType>([
+  'siege_trebuchet',
+  'fire_bomb_squad',
+  'indian_war_elephant',
+]);
+
+/**
+ * 評估 AI 都市遭遇威脅時應採取「集中兵力守城（hold_siege）」或「出城野戰迎擊（field_sortie）」。
+ * 綜合考量：敵我兵力比、城池規模與城防、敵軍是否攜帶攻城器械、守軍將領是否有築城／鐵壁、以及騎兵文化優勢。
+ */
+export function evaluateCityDefensePosture(
+  state: GameState,
+  cityId: string
+): CityDefenseEvaluation {
+  const city = state.cities[cityId];
+  if (!city) {
+    return {
+      posture: 'hold_siege',
+      siegeScore: 1,
+      fieldScore: 0,
+      incomingThreatStrength: 0,
+      localDefenseStrength: 0,
+      forceRatio: 1,
+      enemyHasSiege: false,
+      reason: '找不到都市',
+    };
+  }
+
+  const threats = Object.values(state.units).filter(
+    (u) =>
+      u.factionId !== city.factionId &&
+      isCombatUnitLocal(u) &&
+      u.type !== 'warship' &&
+      hexDistance(u, city) <= AI_GARRISON_THREAT_RADIUS &&
+      getAttackBlockReason(state, city.factionId, u.factionId) === null
+  );
+  const incomingThreatStrength = threats.reduce((sum, u) => sum + u.strength, 0);
+  const enemyHasSiege = threats.some(
+    (u) =>
+      SIEGE_CAPABLE_TYPES.has(u.type) ||
+      Boolean(u.armyCorps?.divisions.some((d) => SIEGE_CAPABLE_TYPES.has(d.unitType)))
+  );
+
+  const nearbyDefenders = Object.values(state.units).filter(
+    (u) =>
+      u.factionId === city.factionId &&
+      isCombatUnitLocal(u) &&
+      u.type !== 'warship' &&
+      hexDistance(u, city) <= 2
+  );
+  const idleGens = findIdleGeneralsAtCity(state, cityId);
+  const wh = ensureCityWarehouse(city);
+  const mobilizableSoldiers = Math.min(wh.soldiers, idleGens.length * 4000);
+  const localDefenseStrength =
+    nearbyDefenders.reduce((sum, u) => sum + u.strength, 0) + mobilizableSoldiers;
+  const forceRatio = localDefenseStrength / Math.max(1, incomingThreatStrength);
+
+  const defenderGeneralIds = new Set<string>(idleGens.map((g) => g.id));
+  if (city.governorGeneralId) defenderGeneralIds.add(city.governorGeneralId);
+  for (const d of nearbyDefenders) {
+    if (d.generalId) defenderGeneralIds.add(d.generalId);
+    if (d.armyCorps) {
+      defenderGeneralIds.add(d.armyCorps.commanderId);
+      if (d.armyCorps.strategistId) defenderGeneralIds.add(d.armyCorps.strategistId);
+      for (const div of d.armyCorps.divisions) defenderGeneralIds.add(div.generalId);
+    }
+  }
+  const hasFortifyTrait = Array.from(defenderGeneralIds).some((gid) => {
+    const g = state.generals[gid];
+    return g && (g.traits.includes('築城') || g.traits.includes('鐵壁'));
+  });
+  const isCavalryCulture = city.culture === 'mongol' || city.culture === 'islamic';
+
+  let siegeScore = 1.0 + city.scale * 0.12 + city.defense / 200;
+  const siegeReasons: string[] = [`城防規模 Lv.${city.scale}/防${city.defense}`];
+  if (!enemyHasSiege) {
+    siegeScore += 0.2;
+    siegeReasons.push('敵無攻城械');
+  }
+  if (hasFortifyTrait) {
+    siegeScore += 0.15;
+    siegeReasons.push('有築城／鐵壁名將');
+  }
+  if (forceRatio < 1.15) {
+    siegeScore += 0.15;
+    siegeReasons.push('兵力處相當或劣勢');
+  }
+
+  let fieldScore = 1.0;
+  const fieldReasons: string[] = [];
+  if (incomingThreatStrength < 1000 || forceRatio >= 2.5) {
+    fieldScore += 1.2;
+    fieldReasons.push(incomingThreatStrength < 1000 ? '敵為小股游騎' : '我軍擁壓倒性優勢');
+  } else {
+    if (forceRatio >= 1.5) {
+      fieldScore += 0.3;
+      fieldReasons.push('兵力優勢明顯');
+    }
+    if (isCavalryCulture && wh.horses >= 1500 && forceRatio >= 1.25) {
+      fieldScore += 0.25;
+      fieldReasons.push('騎兵文化利野戰');
+    }
+    if (enemyHasSiege && forceRatio >= 1.15) {
+      fieldScore += 0.2;
+      fieldReasons.push('宜出城先破砲陣');
+    }
+    if (forceRatio < 1.0) {
+      fieldScore -= 0.25;
+    }
+    if ((city.scale >= 3 || city.defense >= 70) && incomingThreatStrength >= 2000) {
+      fieldScore -= 0.15;
+    }
+  }
+
+  const posture: 'hold_siege' | 'field_sortie' =
+    siegeScore >= fieldScore ? 'hold_siege' : 'field_sortie';
+  const reason =
+    posture === 'hold_siege'
+      ? `集中守城（${siegeReasons.join('、')}）`
+      : `出城野戰（${fieldReasons.join('、') || '野戰較有利'}）`;
+
+  return {
+    posture,
+    siegeScore: Math.round(siegeScore * 100) / 100,
+    fieldScore: Math.round(fieldScore * 100) / 100,
+    incomingThreatStrength,
+    localDefenseStrength,
+    forceRatio: Math.round(forceRatio * 100) / 100,
+    enemyHasSiege,
+    reason,
+  };
+}
+
 interface MusterGarrisonOptions {
   allowExtraUnit?: boolean;
   idleOnly?: boolean;
+  concentrateGarrison?: boolean;
   nameSuffix?: string;
   spawnToward?: { col: number; row: number };
 }
@@ -3838,40 +5070,66 @@ function musterRealGarrison(
     const maxLead = getDivisionMaxSoldiers(tempState, leader.id, true);
     const cmdSoldiers = Math.min(maxLead, wh.soldiers, 5000);
     if (cmdSoldiers >= 1000) {
-      const unitType = pickBestUnlockedWarehouseUnitType(city, wh, cmdSoldiers);
+      const unitType = pickBestUnlockedWarehouseUnitType(state, city, wh, cmdSoldiers);
+      let strategistId: string | null = null;
+      const usedGenIds = new Set<string>([leader.id]);
       const divisions: Array<{
-        slot: 'vanguard';
+        slot: 'vanguard' | 'left';
         generalId: string;
         unitType: UnitType;
         soldiers: number;
       }> = [];
-      if (opts?.allowExtraUnit && candidates.length >= 2) {
-        const subGen = candidates[1];
+      const shouldAddSubDivs = Boolean(opts?.allowExtraUnit || opts?.concentrateGarrison);
+      if (shouldAddSubDivs && candidates.length >= 2) {
         const cmdEq = calcDivisionEquipmentCost(unitType, cmdSoldiers);
-        const remSoldiers = wh.soldiers - cmdSoldiers;
-        if (remSoldiers >= 1000) {
-          const remWh: CityWarehouse = {
-            ...wh,
-            soldiers: remSoldiers,
-            horses: Math.max(0, wh.horses - cmdEq.horses),
-            elephants: Math.max(0, wh.elephants - cmdEq.elephants),
-            bows: Math.max(0, wh.bows - cmdEq.bows),
-            siegeEngines: Math.max(0, wh.siegeEngines - cmdEq.siegeEngines),
-          };
+        const remWh: CityWarehouse = {
+          ...wh,
+          soldiers: wh.soldiers - cmdSoldiers,
+          horses: Math.max(0, wh.horses - cmdEq.horses),
+          elephants: Math.max(0, wh.elephants - cmdEq.elephants),
+          bows: Math.max(0, wh.bows - cmdEq.bows),
+          siegeEngines: Math.max(0, wh.siegeEngines - cmdEq.siegeEngines),
+        };
+        if (opts?.concentrateGarrison && candidates.length >= 3) {
+          const bestStrat = candidates
+            .filter((g) => !usedGenIds.has(g.id))
+            .sort(
+              (a, b) =>
+                getEffectiveGeneralStats(tempState, b).intellect -
+                getEffectiveGeneralStats(tempState, a).intellect
+            )[0];
+          if (bestStrat && getEffectiveGeneralStats(tempState, bestStrat).intellect >= 65) {
+            strategistId = bestStrat.id;
+            usedGenIds.add(bestStrat.id);
+          }
+        }
+        const slots: Array<'vanguard' | 'left'> = opts?.concentrateGarrison
+          ? ['vanguard', 'left']
+          : ['vanguard'];
+        for (const slot of slots) {
+          if (remWh.soldiers < 1000) break;
+          const subGen = candidates.find((g) => !usedGenIds.has(g.id));
+          if (!subGen) break;
           const subSoldiers = Math.min(
             getDivisionMaxSoldiers(tempState, subGen.id, false),
-            remSoldiers,
+            remWh.soldiers,
             4000
           );
-          if (subSoldiers >= 1000) {
-            const subType = pickBestUnlockedWarehouseUnitType(city, remWh, subSoldiers);
-            divisions.push({
-              slot: 'vanguard',
-              generalId: subGen.id,
-              unitType: subType,
-              soldiers: subSoldiers,
-            });
-          }
+          if (subSoldiers < 1000) break;
+          const subType = pickBestUnlockedWarehouseUnitType(state, city, remWh, subSoldiers);
+          const subEq = calcDivisionEquipmentCost(subType, subSoldiers);
+          remWh.soldiers -= subSoldiers;
+          remWh.horses = Math.max(0, remWh.horses - subEq.horses);
+          remWh.elephants = Math.max(0, remWh.elephants - subEq.elephants);
+          remWh.bows = Math.max(0, remWh.bows - subEq.bows);
+          remWh.siegeEngines = Math.max(0, remWh.siegeEngines - subEq.siegeEngines);
+          usedGenIds.add(subGen.id);
+          divisions.push({
+            slot,
+            generalId: subGen.id,
+            unitType: subType,
+            soldiers: subSoldiers,
+          });
         }
       }
       const formed = formArmyCorps(tempState, {
@@ -3882,6 +5140,7 @@ function musterRealGarrison(
           unitType,
           soldiers: cmdSoldiers,
         },
+        strategistId,
         divisions,
         freeGarrisonCost: true,
       });
@@ -3942,13 +5201,16 @@ function musterRealGarrison(
  */
 export function tryRecruitThreatenedGarrison(
   state: GameState,
-  cityId: string
+  cityId: string,
+  opts?: { concentrateGarrison?: boolean }
 ): { state: GameState; unitId: string | null } {
   const city = state.cities[cityId];
   if (!city) return { state, unitId: null };
   if (findSiegeDefender(state, city) !== null) return { state, unitId: null };
   if (!hasApproachingThreat(state, city)) return { state, unitId: null };
-  return musterRealGarrison(state, cityId);
+  return musterRealGarrison(state, cityId, {
+    concentrateGarrison: opts?.concentrateGarrison,
+  });
 }
 
 /**
@@ -3981,71 +5243,80 @@ function runDelegatedCityAi(state: GameState, cityId: string): GameState {
   // 0. 威脅警戒：若有非己方武裝部隊靠近且城無守軍，優先徵兵守城
   working = tryRecruitThreatenedGarrison(working, cityId).state;
 
-  // 1. 民忠與稅率管理
+  // 1. 民忠與稅率管理（M7：絕不於低民忠維持高稅）
   if (city.loyalty < 65 && city.taxRate !== 'low') {
     const res = setCityTaxRate(working, cityId, 'low');
+    if (res.ok) working = res.state;
+  } else if (city.loyalty < 75 && city.taxRate === 'high') {
+    const res = setCityTaxRate(working, cityId, 'normal');
     if (res.ok) working = res.state;
   } else if (city.loyalty >= 85 && city.taxRate === 'low') {
     const res = setCityTaxRate(working, cityId, 'normal');
     if (res.ok) working = res.state;
   }
 
-  // 2. 都市內政投資（挑選目前數值最低項，平手時依文化偏好）
-  const curCityForInv = working.cities[cityId];
+  // 2. 都市腹地督建／修繕城防（Sprint 3 新制）
+  const curCityForBuild = working.cities[cityId];
   if (
-    curCityForInv &&
-    !curCityForInv.investedThisTurn &&
-    (working.factions[faction.id]?.gold ?? 0) >= 300
+    curCityForBuild &&
+    !curCityForBuild.constructionJob &&
+    (working.factions[faction.id]?.gold ?? 0) >= 260
   ) {
-    const cultureTieBreak: InvestFocus =
-      faction.culture === 'mongol'
-        ? 'pasture'
-        : faction.culture === 'islamic' ||
-            faction.culture === 'indian' ||
-            faction.culture === 'egyptian' ||
-            faction.culture === 'byzantine'
-          ? 'commerce'
-          : faction.culture === 'west_european'
-            ? 'defense'
-            : 'agriculture';
-    const focuses: InvestFocus[] = ['agriculture', 'pasture', 'commerce', 'defense'];
-    const cityStat = (focus: InvestFocus) =>
-      focus === 'pasture' ? curCityForInv.pastoral : curCityForInv[focus];
-    const bestFocus = focuses
-      .slice()
-      .sort((a, b) => {
-        const diff = cityStat(a) - cityStat(b);
-        if (diff !== 0) return diff;
-        if (a === cultureTieBreak) return -1;
-        if (b === cultureTieBreak) return 1;
-        return 0;
-      })[0];
-
-    const gov = curCityForInv.governorGeneralId
-      ? working.generals[curCityForInv.governorGeneralId]
-      : undefined;
-    const govValid =
-      gov &&
-      gov.status === 'active' &&
-      gov.factionId === faction.id &&
-      gov.cityId === cityId;
-    const idleGens = findIdleGeneralsAtCity(working, cityId).sort(
-      (a, b) =>
-        getEffectiveGeneralStats(working, b).politics -
-        getEffectiveGeneralStats(working, a).politics
-    );
-    const executor = govValid ? gov : idleGens[0];
-    if (executor) {
-      const inv = investCity(working, cityId, bestFocus, executor.id);
-      if (inv.ok) working = inv.state;
+    const target = pickAiConstructionTarget(working, curCityForBuild);
+    if (target) {
+      const gov = curCityForBuild.governorGeneralId
+        ? working.generals[curCityForBuild.governorGeneralId]
+        : undefined;
+      const govUsable =
+        gov &&
+        gov.status === 'active' &&
+        gov.factionId === faction.id &&
+        gov.cityId === cityId &&
+        curCityForBuild.researchJob?.generalId !== gov.id;
+      const idleGens = findIdleGeneralsAtCity(working, cityId).sort(
+        (a, b) =>
+          getEffectiveGeneralStats(working, b).politics -
+          getEffectiveGeneralStats(working, a).politics
+      );
+      const executor = govUsable ? gov : idleGens[0];
+      if (executor) {
+        const res = startCityConstruction(working, cityId, target, executor.id);
+        if (res.ok) working = res.state;
+      }
     }
   }
 
-  // 3. 都市擴建（財力充裕且未達 Lv.5 時）
+  // 2b. 學堂興學研鑽（有學堂且有閒置高智武將時）
+  const curCityForRes = working.cities[cityId];
+  if (
+    curCityForRes &&
+    !curCityForRes.researchJob &&
+    (working.factions[faction.id]?.gold ?? 0) >= 220 &&
+    calculateCityPreview(working, cityId).nearbyAcademies >= 1
+  ) {
+    const idleInt = findIdleGeneralsAtCity(working, cityId).sort(
+      (a, b) =>
+        getEffectiveGeneralStats(working, b).intellect -
+        getEffectiveGeneralStats(working, a).intellect
+    )[0];
+    if (idleInt) {
+      const rRes = startCityResearch(working, cityId, idleInt.id);
+      if (rRes.ok) working = rRes.state;
+    }
+  }
+
+  // 3. 都市擴建（M7：檢查人口與費用需求，財力充裕且未達 Lv.5 時）
   const curCityForUpg = working.cities[cityId];
-  if (curCityForUpg && curCityForUpg.scale < 5 && (working.factions[faction.id]?.gold ?? 0) >= 800) {
-    const upg = upgradeCityScale(working, cityId);
-    if (upg.ok) working = upg.state;
+  if (curCityForUpg && curCityForUpg.scale < 5) {
+    const upgReq = getCityUpgradeRequirement(curCityForUpg);
+    if (
+      upgReq &&
+      curCityForUpg.population >= upgReq.requiredPop &&
+      (working.factions[faction.id]?.gold ?? 0) >= Math.max(800, upgReq.goldCost)
+    ) {
+      const upg = upgradeCityScale(working, cityId);
+      if (upg.ok) working = upg.state;
+    }
   }
 
   // 4. 該城專屬工作隊與周邊建設（範圍限距該城 3 格內，不覆寫手動道路規劃）
@@ -4072,25 +5343,22 @@ function runDelegatedCityAi(state: GameState, cityId: string): GameState {
       !u.roadPlan
   );
   for (const worker of currentWorkers) {
+    const fCur = working.factions[faction.id];
+    if (!fCur || fCur.gold < 500 || fCur.food < 300) break;
     const cRef = working.cities[cityId];
     if (!cRef) break;
+    const needsCityRoad = findRoadConnectedCities(working, cRef).length < 2;
     const curTile = working.tiles[hexKey(worker.col, worker.row)];
-    if (
+    const curTileValuable = Boolean(
       curTile &&
-      !curTile.cityId &&
-      curTile.improvement === 'none' &&
-      hexDistance(worker, cRef) <= 3
-    ) {
-      const preferredAction: BuildActionType =
-        faction.culture === 'mongol' && (curTile.terrain === 'steppe' || curTile.terrain === 'plains')
-          ? 'pasture'
-          : curTile.terrain === 'plains' || curTile.terrain === 'forest'
-            ? 'farm'
-            : !curTile.hasRoad
-              ? 'road'
-              : 'market';
-      if (canPerformBuildAction(working, worker.id, preferredAction).allowed) {
-        working = buildImprovement(working, worker.id, preferredAction).state;
+        !curTile.cityId &&
+        !curTile.hasRoad &&
+        (curTile.resourceSpecialtyId ||
+          (needsCityRoad && hexDistance(curTile, cRef) <= 3))
+    );
+    if (curTileValuable) {
+      if (canPerformBuildAction(working, worker.id, 'road').allowed) {
+        working = buildImprovement(working, worker.id, 'road').state;
         continue;
       }
     }
@@ -4102,25 +5370,26 @@ function runDelegatedCityAi(state: GameState, cityId: string): GameState {
         (item) =>
           item.tile &&
           !item.tile.cityId &&
-          item.tile.improvement === 'none' &&
+          !item.tile.hasRoad &&
           hexDistance(item.tile, cRef) <= 3 &&
-          (!item.tile.ownerFactionId || item.tile.ownerFactionId === faction.id)
+          (!item.tile.ownerFactionId || item.tile.ownerFactionId === faction.id) &&
+          (Boolean(item.tile.resourceSpecialtyId) || needsCityRoad)
       );
+    // 優先連通尚未鋪路的野外特產格，已連通後不再無限鋪路
+    candidates.sort((a, b) => {
+      const sa = a.tile.resourceSpecialtyId ? 0 : 1;
+      const sb = b.tile.resourceSpecialtyId ? 0 : 1;
+      if (sa !== sb) return sa - sb;
+      return hexDistance(a.tile, cRef) - hexDistance(b.tile, cRef);
+    });
     if (candidates.length > 0) {
-      const pick = candidates[(working.turn + worker.col) % candidates.length];
+      const pick = candidates[0];
       const moved = moveUnitInternal(working, worker.id, pick.tile.col, pick.tile.row);
       if (moved.ok) {
         working = moved.state;
         const afterWorker = working.units[worker.id];
-        if (afterWorker) {
-          const action: BuildActionType = !pick.tile.hasRoad
-            ? 'road'
-            : faction.culture === 'mongol'
-              ? 'pasture'
-              : 'farm';
-          if (canPerformBuildAction(working, afterWorker.id, action).allowed) {
-            working = buildImprovement(working, afterWorker.id, action).state;
-          }
+        if (afterWorker && canPerformBuildAction(working, afterWorker.id, 'road').allowed) {
+          working = buildImprovement(working, afterWorker.id, 'road').state;
         }
       }
     }
@@ -4163,28 +5432,135 @@ function runAiTurn(state: GameState): GameState {
     if (faction.id === working.playerFactionId && !working.nationDelegated) continue;
 
     const myCities = Object.values(working.cities).filter((c) => c.factionId === faction.id);
+    if (myCities.length === 0) continue;
 
-    // 0a. AI 自動徵兵補倉：倉庫常備兵偏低時指派閒置武將補充兵力（受威脅時門檻提高至 5000）
+    const atWar = Object.keys(working.factions).some(
+      (oid) => oid !== faction.id && getRelation(working, faction.id, oid).status === 'war'
+    );
+
+    // 0a. AI 自動軍備補充：兵力、戰馬、弓弩、攻城器械按需求指派閒置武將補充
     for (const c of myCities) {
       const curCity = working.cities[c.id];
-      if (!curCity || curCity.militaryDoneThisTurn?.conscript) continue;
+      if (!curCity) continue;
       const wh = ensureCityWarehouse(curCity);
       const threatened = hasApproachingThreat(working, curCity);
-      if (wh.soldiers < (threatened ? 5000 : 3000)) {
+      if (
+        !curCity.militaryDoneThisTurn?.conscript &&
+        wh.soldiers < (threatened || atWar ? 8000 : 5000) &&
+        working.factions[faction.id].gold >= 500 &&
+        (threatened || working.factions[faction.id].food >= AI_CORPS_MIN_FOOD)
+      ) {
         const idle = findIdleGeneralsAtCity(working, c.id)[0];
         if (idle) {
           const con = executeMilitaryOrder(working, c.id, 'conscript', idle.id);
           if (con.ok) working = con.state;
         }
       }
+      const c2 = working.cities[c.id];
+      if (!c2) continue;
+      const wh2 = ensureCityWarehouse(c2);
+      const horseTarget = c2.culture === 'mongol' || c2.culture === 'islamic' ? 4000 : 2000;
+      if (
+        !c2.militaryDoneThisTurn?.horses &&
+        wh2.horses < horseTarget &&
+        working.factions[faction.id].gold >= 800
+      ) {
+        const idle = findIdleGeneralsAtCity(working, c.id)[0];
+        if (idle) {
+          const hRes = executeMilitaryOrder(working, c.id, 'horses', idle.id);
+          if (hRes.ok) working = hRes.state;
+        }
+      }
+      const c3 = working.cities[c.id];
+      if (!c3) continue;
+      const wh3 = ensureCityWarehouse(c3);
+      if (
+        !c3.militaryJobs?.bows &&
+        wh3.bows < 2000 &&
+        working.factions[faction.id].gold >= 1200
+      ) {
+        const idle = findIdleGeneralsAtCity(working, c.id)[0];
+        if (idle) {
+          const bRes = executeMilitaryOrder(working, c.id, 'bows', idle.id);
+          if (bRes.ok) working = bRes.state;
+        }
+      }
+      const c4 = working.cities[c.id];
+      if (!c4) continue;
+      const wh4 = ensureCityWarehouse(c4);
+      if (
+        !c4.militaryJobs?.siegeEngines &&
+        c4.scale >= 2 &&
+        wh4.siegeEngines < 12 &&
+        working.factions[faction.id].gold >= 1500
+      ) {
+        const idle = findIdleGeneralsAtCity(working, c.id)[0];
+        if (idle) {
+          const sRes = executeMilitaryOrder(working, c.id, 'siegeEngines', idle.id);
+          if (sRes.ok) working = sRes.state;
+        }
+      }
     }
 
-    // 0b. AI 守城徵兵＋出城迎擊軍團：
-    //    - 無守軍且有威脅靠近時，優先編組守城本陣並留駐城門（不憑空生民兵）。
-    //    - 已有守軍且（已宣戰於 10 格內，或敵軍逼近至 ≤ 6 格）、附近己方非艦戰鬥部隊 < 2、
-    //      且城內仍有閒置武將時，鎖定守城本陣並額外派出「迎擊軍團」出城迎擊。
+    // 0b. AI 智慧守城態勢判斷（集中兵力守城 vs 出城野戰迎擊）：
+    //    - 依 evaluateCityDefensePosture 評估敵我兵力比、城池規模防禦、攻城器械與守將特技。
+    //    - hold_siege：集中多部曲守城軍團，鎖定城內及鄰格所有友軍不出擊，避免無謂野戰消耗。
+    //    - field_sortie：鎖定守城本陣，若附近兵力不足 2 隊且有閒置武將則另派迎擊軍團出城清剿。
     const garrisonHoldUnitIds = new Set<string>();
+    const holdSiegeCities: City[] = [];
     for (const c of myCities) {
+      const threat = findNearestApproachingThreat(working, c);
+      if (!threat) continue;
+
+      const evalPosture = evaluateCityDefensePosture(working, c.id);
+      if (evalPosture.posture === 'hold_siege') {
+        holdSiegeCities.push(c);
+        const gar = tryRecruitThreatenedGarrison(working, c.id, { concentrateGarrison: true });
+        if (gar.unitId) {
+          working = gar.state;
+          garrisonHoldUnitIds.add(gar.unitId);
+        }
+        const cityAfter = working.cities[c.id];
+        if (!cityAfter) continue;
+        const closeDefenders = Object.values(working.units).filter(
+          (u) =>
+            u.factionId === faction.id &&
+            isCombatUnitLocal(u) &&
+            u.type !== 'warship' &&
+            hexDistance(u, cityAfter) <= 1
+        );
+        if (
+          closeDefenders.length >= 1 &&
+          closeDefenders.length < 2 &&
+          ensureCityWarehouse(cityAfter).soldiers >= 2500 &&
+          findIdleGeneralsAtCity(working, c.id).length >= 1
+        ) {
+          const reinf = musterRealGarrison(working, c.id, {
+            allowExtraUnit: true,
+            idleOnly: true,
+            concentrateGarrison: true,
+            nameSuffix: '守城援軍',
+            spawnToward: { col: threat.col, row: threat.row },
+          });
+          if (reinf.unitId) {
+            working = reinf.state;
+            garrisonHoldUnitIds.add(reinf.unitId);
+          }
+        }
+        for (const u of Object.values(working.units)) {
+          if (
+            u.factionId === faction.id &&
+            isCombatUnitLocal(u) &&
+            u.type !== 'warship' &&
+            hexDistance(u, cityAfter) <= 1
+          ) {
+            garrisonHoldUnitIds.add(u.id);
+          }
+        }
+        continue;
+      }
+
+      // field_sortie：保留原本守城本陣＋出城迎擊軍團邏輯
       const gar = tryRecruitThreatenedGarrison(working, c.id);
       if (gar.unitId) {
         working = gar.state;
@@ -4193,8 +5569,6 @@ function runAiTurn(state: GameState): GameState {
 
       const cityAfter = working.cities[c.id];
       if (!cityAfter) continue;
-      const threat = findNearestApproachingThreat(working, cityAfter);
-      if (!threat) continue;
       const isAtWar = getRelation(working, faction.id, threat.factionId).status === 'war';
       const threatDist = hexDistance(threat, cityAfter);
       if (!isAtWar && threatDist > 6) continue;
@@ -4223,35 +5597,83 @@ function runAiTurn(state: GameState): GameState {
       }
     }
 
-    // 1. AI invests in one city if wealthy — same executor rule as the player:
-    //    governor may execute directly, otherwise an idle general stationed in
-    //    the city; skip the investment if no one can be assigned.
+    // 0c. M6：AI 主動組建正規軍團（一軍六部），用於攻伐與威懾邊境
+    const myCombatCount = Object.values(working.units).filter(
+      (u) => u.factionId === faction.id && isCombatUnitLocal(u) && u.type !== 'warship'
+    ).length;
+    const maxActiveArmies = atWar
+      ? Math.min(Math.max(1, myCities.length) + 1, 3)
+      : Math.min(Math.max(1, myCities.length), 2);
+    const factionHash = Array.from(faction.id).reduce((s, ch) => s + ch.charCodeAt(0), 0);
+    const peacetimeCadence =
+      working.turn >= 6 &&
+      (working.turn + factionHash) % 12 === 0 &&
+      working.factions[faction.id].gold >= 2500;
+    if (
+      myCities.length > 0 &&
+      myCombatCount < maxActiveArmies &&
+      working.factions[faction.id].gold >= 1200 &&
+      working.factions[faction.id].food >= 2000 &&
+      (atWar || peacetimeCadence)
+    ) {
+      const candidates = myCities
+        .map((c) => working.cities[c.id])
+        .filter(
+          (c): c is City =>
+            Boolean(c) &&
+            ensureCityWarehouse(c).soldiers >= 3000 &&
+            findIdleGeneralsAtCity(working, c.id).length >= 2
+        )
+        .sort(
+          (a, b) =>
+            ensureCityWarehouse(b).soldiers - ensureCityWarehouse(a).soldiers
+        );
+      if (candidates.length > 0) {
+        working = tryFormAiArmyCorps(working, faction.id, candidates[0].id);
+      }
+    }
+
+    // 1. AI 文化典章解鎖 + 腹地建設／修繕城防 + 學堂興學研鑽
+    if ((working.factions[faction.id]?.culturePoints ?? 0) >= 60) {
+      working = tryAiUnlockCultureNode(working, faction.id);
+    }
     if (myCities.length > 0 && working.factions[faction.id].gold >= 300) {
-      const targetCity = myCities[working.turn % myCities.length];
-      const focus: InvestFocus =
-        faction.culture === 'mongol'
-          ? 'pasture'
-          : faction.culture === 'islamic' ||
-              faction.culture === 'indian' ||
-              faction.culture === 'egyptian' ||
-              faction.culture === 'byzantine'
-            ? 'commerce'
-            : faction.culture === 'west_european'
-              ? 'defense'
-              : 'agriculture';
-      const governor = targetCity.governorGeneralId
-        ? working.generals[targetCity.governorGeneralId]
-        : undefined;
-      const aiExecutor =
-        governor &&
-        governor.status === 'active' &&
-        governor.factionId === faction.id &&
-        governor.cityId === targetCity.id
-          ? governor
-          : findIdleGeneralsAtCity(working, targetCity.id)[0];
-      if (aiExecutor) {
-        const inv = investCity(working, targetCity.id, focus, aiExecutor.id);
-        if (inv.ok) working = inv.state;
+      const targetCity = working.cities[myCities[working.turn % myCities.length].id];
+      if (targetCity && !targetCity.constructionJob) {
+        const aiTarget = pickAiConstructionTarget(working, targetCity);
+        if (aiTarget) {
+          const governor = targetCity.governorGeneralId
+            ? working.generals[targetCity.governorGeneralId]
+            : undefined;
+          const aiExecutor =
+            governor &&
+            governor.status === 'active' &&
+            governor.factionId === faction.id &&
+            governor.cityId === targetCity.id &&
+            targetCity.researchJob?.generalId !== governor.id
+              ? governor
+              : findIdleGeneralsAtCity(working, targetCity.id)[0];
+          if (aiExecutor) {
+            const conRes = startCityConstruction(working, targetCity.id, aiTarget, aiExecutor.id);
+            if (conRes.ok) working = conRes.state;
+          }
+        }
+      }
+      if (
+        targetCity &&
+        !working.cities[targetCity.id]?.researchJob &&
+        working.factions[faction.id].gold >= 240 &&
+        calculateCityPreview(working, targetCity.id).nearbyAcademies >= 1
+      ) {
+        const idleInt = findIdleGeneralsAtCity(working, targetCity.id).sort(
+          (a, b) =>
+            getEffectiveGeneralStats(working, b).intellect -
+            getEffectiveGeneralStats(working, a).intellect
+        )[0];
+        if (idleInt) {
+          const resJob = startCityResearch(working, targetCity.id, idleInt.id);
+          if (resJob.ok) working = resJob.state;
+        }
       }
     }
 
@@ -4292,25 +5714,26 @@ function runAiTurn(state: GameState): GameState {
       }
     }
 
-    // 4. AI moves each worker toward an unimproved nearby tile and builds road/farm/pasture
+    // 4. AI work corps pave roads selectively (wild specialties & under-linked cities only)
     const currentWorkers = Object.values(working.units).filter(
       (u) => u.factionId === faction.id && u.type === 'worker'
     );
+    const underLinkedCities = myCities.filter(
+      (c) => findRoadConnectedCities(working, c).length < 2
+    );
     for (const worker of currentWorkers) {
+      const fCur = working.factions[faction.id];
+      if (!fCur || fCur.gold < 500 || fCur.food < 300) break;
       const curTile = working.tiles[hexKey(worker.col, worker.row)];
-      if (curTile && !curTile.cityId && curTile.improvement === 'none') {
-        const preferredAction: BuildActionType =
-          faction.culture === 'mongol' && (curTile.terrain === 'steppe' || curTile.terrain === 'plains')
-            ? 'pasture'
-            : curTile.terrain === 'plains' || curTile.terrain === 'forest'
-              ? 'farm'
-              : !curTile.hasRoad
-                ? 'road'
-                : 'market';
-
-        const check = canPerformBuildAction(working, worker.id, preferredAction);
-        if (check.allowed) {
-          working = buildImprovement(working, worker.id, preferredAction).state;
+      const nearUnderLinked = underLinkedCities.some((c) => hexDistance(worker, c) <= 3);
+      if (
+        curTile &&
+        !curTile.cityId &&
+        !curTile.hasRoad &&
+        (Boolean(curTile.resourceSpecialtyId) || nearUnderLinked)
+      ) {
+        if (canPerformBuildAction(working, worker.id, 'road').allowed) {
+          working = buildImprovement(working, worker.id, 'road').state;
           continue;
         }
       }
@@ -4322,25 +5745,26 @@ function runAiTurn(state: GameState): GameState {
           (item) =>
             item.tile &&
             !item.tile.cityId &&
-            item.tile.improvement === 'none' &&
-            (!item.tile.ownerFactionId || item.tile.ownerFactionId === faction.id)
+            !item.tile.hasRoad &&
+            (!item.tile.ownerFactionId || item.tile.ownerFactionId === faction.id) &&
+            (Boolean(item.tile.resourceSpecialtyId) ||
+              underLinkedCities.some((c) => hexDistance(item.tile, c) <= 3))
         );
+      candidates.sort((a, b) => {
+        const sa = a.tile.resourceSpecialtyId ? 0 : 1;
+        const sb = b.tile.resourceSpecialtyId ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+        return 0;
+      });
 
       if (candidates.length > 0) {
-        const pick = candidates[(working.turn + worker.col) % candidates.length];
+        const pick = candidates[0];
         const moved = moveUnitInternal(working, worker.id, pick.tile.col, pick.tile.row);
         if (moved.ok) {
           working = moved.state;
           const afterWorker = working.units[worker.id];
-          if (afterWorker) {
-            const action: BuildActionType = !pick.tile.hasRoad
-              ? 'road'
-              : faction.culture === 'mongol'
-                ? 'pasture'
-                : 'farm';
-            if (canPerformBuildAction(working, afterWorker.id, action).allowed) {
-              working = buildImprovement(working, afterWorker.id, action).state;
-            }
+          if (afterWorker && canPerformBuildAction(working, afterWorker.id, 'road').allowed) {
+            working = buildImprovement(working, afterWorker.id, 'road').state;
           }
         }
       }
@@ -4360,12 +5784,74 @@ function runAiTurn(state: GameState): GameState {
     );
     for (const unit of aiCombatUnits) {
       if (garrisonHoldUnitIds.has(unit.id)) continue;
+
+      // 若附近（2–5 格）有採取 hold_siege 態勢且守軍未滿 3 隊的友城，優先回防集中兵力守城。
+      const initialCur = working.units[unit.id];
+      if (initialCur && initialCur.ap > 0 && holdSiegeCities.length > 0) {
+        const alreadyGuardingCity = Object.values(working.cities).some(
+          (c) =>
+            c.factionId === faction.id &&
+            hexDistance(initialCur, c) <= 1 &&
+            hasApproachingThreat(working, c)
+        );
+        if (!alreadyGuardingCity) {
+          const rallyCity = holdSiegeCities
+            .map((c) => working.cities[c.id])
+            .filter((c): c is City => {
+              if (!c) return false;
+              const d = hexDistance(initialCur, c);
+              if (d < 2 || d > 5) return false;
+              const defenderCount = Object.values(working.units).filter(
+                (u) =>
+                  u.factionId === faction.id &&
+                  isCombatUnitLocal(u) &&
+                  u.type !== 'warship' &&
+                  hexDistance(u, c) <= 1
+              ).length;
+              return defenderCount < 3;
+            })
+            .sort((a, b) => hexDistance(initialCur, a) - hexDistance(initialCur, b))[0];
+          if (rallyCity) {
+            let rg = 0;
+            while (rg++ < 12) {
+              const rCur = working.units[unit.id];
+              if (!rCur || rCur.ap <= 0 || hexDistance(rCur, rallyCity) <= 1) break;
+              const step = pickStepToward(working, rCur, rallyCity);
+              if (!step) break;
+              const mv = moveUnitInternal(working, rCur.id, step.col, step.row);
+              if (!mv.ok) break;
+              working = mv.state;
+            }
+            const afterRally = working.units[unit.id];
+            if (afterRally && hexDistance(afterRally, rallyCity) <= 1) {
+              garrisonHoldUnitIds.add(afterRally.id);
+              continue;
+            }
+          }
+        }
+      }
+
       let guard = 0;
       while (guard++ < 24) {
         const cur = working.units[unit.id];
         if (!cur || cur.ap <= 0) break;
         const target = findNearestEnemyTarget(working, cur);
         if (!target) break;
+        // 駐守在受威脅的自家城格正上方且無其他友軍駐守城格時，絕不棄城門追擊。
+        const standingOwnCity = Object.values(working.cities).find(
+          (c) => c.factionId === faction.id && cur.col === c.col && cur.row === c.row
+        );
+        if (standingOwnCity && hasApproachingThreat(working, standingOwnCity)) {
+          const otherOnGate = Object.values(working.units).some(
+            (u) =>
+              u.id !== cur.id &&
+              u.factionId === faction.id &&
+              isCombatUnitLocal(u) &&
+              u.col === standingOwnCity.col &&
+              u.row === standingOwnCity.row
+          );
+          if (!otherOnGate) break;
+        }
         // 單獨駐守城格或鄰接 1 格的守軍在威脅警戒內不離城追擊遠處敵軍，以免放空城門。
         const onOwnCity = Object.values(working.cities).find(
           (c) => c.factionId === faction.id && hexDistance(cur, c) <= 1
@@ -4390,6 +5876,12 @@ function runAiTurn(state: GameState): GameState {
             // 對象已被 findNearestEnemyTarget 跳過，不會走到這裡）。
             const decl = applyAttackDeclaration(working, faction.id, target.unit.factionId);
             working = decl.state;
+            const defendedCity = Object.values(working.cities).find(
+              (c) =>
+                c.factionId === target.unit.factionId &&
+                ((target.unit.col === c.col && target.unit.row === c.row) ||
+                  (hexDistance(target.unit, c) <= 1 && hexDistance(cur, c) <= 1))
+            );
             const seed = deriveBattleSeed(working, cur.id);
             const ambush = getAmbushForEncounter(working, cur.id, target.unit.id, seed);
             working = {
@@ -4397,7 +5889,7 @@ function runAiTurn(state: GameState): GameState {
               pendingBattle: {
                 attackerUnitId: cur.id,
                 targetUnitId: target.unit.id,
-                targetCityId: null,
+                targetCityId: defendedCity?.id ?? null,
                 seed,
                 ambush: ambush.ambushed,
               },
@@ -5559,16 +7051,19 @@ export const DIPLOMACY_GIFT_VALUE = 15;
 export const DIPLOMACY_ALLY_COST = 200;
 export const DIPLOMACY_ALLY_MIN_RELATION = 40;
 export const DIPLOMACY_TRUCE_COST = 100;
-export const DIPLOMACY_TRUCE_TURNS = 8;
+export const DIPLOMACY_TRUCE_SEASONS = 8;
+export const DIPLOMACY_TRUCE_TURNS = DIPLOMACY_TRUCE_SEASONS * TURNS_PER_SEASON;
 export const DIPLOMACY_TRADE_COST = 200;
 export const DIPLOMACY_TRADE_MIN_RELATION = 0;
-export const DIPLOMACY_TRADE_TURNS = 12;
+export const DIPLOMACY_TRADE_SEASONS = 12;
+export const DIPLOMACY_TRADE_TURNS = DIPLOMACY_TRADE_SEASONS * TURNS_PER_SEASON;
 export const DIPLOMACY_TRADE_BONUS = 0.15;
 export const DIPLOMACY_VASSAL_COST = 300;
 export const DIPLOMACY_VASSAL_TRIBUTE = 50;
 export const DIPLOMACY_MARRIAGE_COST = 300;
 export const DIPLOMACY_MARRIAGE_MIN_RELATION = 30;
-export const DIPLOMACY_MARRIAGE_TRUCE_TURNS = 12;
+export const DIPLOMACY_MARRIAGE_TRUCE_SEASONS = 12;
+export const DIPLOMACY_MARRIAGE_TRUCE_TURNS = DIPLOMACY_MARRIAGE_TRUCE_SEASONS * TURNS_PER_SEASON;
 export const DIPLOMACY_JOINT_WAR_COST = 100;
 /** 共同出兵的實力加成（Phase 3C-5 補的數字）：盟友戰力 ≥ 目標戰力時
  * +15%（盟友敢打），盟友戰力 < 目標戰力 × 0.8 時 -20%（盟友怕打），
@@ -5836,7 +7331,10 @@ export function canPerformDiplomacy(
     return { allowed: false, reason: '不能對自己的勢力使用外交命令。' };
   }
   const rel = getRelation(state, actingFactionId, targetFactionId);
-  if (rel.lastDiplomacyTurn === state.turn) {
+  if (
+    rel.lastDiplomacyTurn !== undefined &&
+    getSeasonBucket(rel.lastDiplomacyTurn) === getSeasonBucket(state.turn)
+  ) {
     return { allowed: false, reason: `本季已對「${target.name}」用過外交命令，請下一季再來。` };
   }
   const cost = DIPLOMACY_ACTION_COSTS[action];
@@ -6071,8 +7569,8 @@ export function performDiplomacy(state: GameState, params: DiplomacyParams): Dip
           truceUntilTurn: state.turn + DIPLOMACY_TRUCE_TURNS,
           value: rel.value + 10,
         });
-        logText = `「${actingFaction.name}」與「${target.name}」議和停戰 ${DIPLOMACY_TRUCE_TURNS} 季（金 ${cost}），關係 +10。`;
-        message = `議和成功！與「${target.name}」停戰 ${DIPLOMACY_TRUCE_TURNS} 季（關係 +10）。`;
+        logText = `「${actingFaction.name}」與「${target.name}」議和停戰 ${DIPLOMACY_TRUCE_SEASONS} 季（金 ${cost}），關係 +10。`;
+        message = `議和成功！與「${target.name}」停戰 ${DIPLOMACY_TRUCE_SEASONS} 季（關係 +10）。`;
       } else {
         applyValue(-5);
         logText = `「${actingFaction.name}」向「${target.name}」議和被拒（金 ${cost}），關係 −5。`;
@@ -6085,8 +7583,8 @@ export function performDiplomacy(state: GameState, params: DiplomacyParams): Dip
         working = withRelation(working, actingFactionId, targetFactionId, {
           tradeBonusUntilTurn: state.turn + DIPLOMACY_TRADE_TURNS,
         });
-        logText = `「${actingFaction.name}」與「${target.name}」簽訂貿易協定（金 ${cost}），雙方商隊利潤 +15%、持續 ${DIPLOMACY_TRADE_TURNS} 季。`;
-        message = `貿易協定簽訂成功！雙方商隊利潤 +15%（${DIPLOMACY_TRADE_TURNS} 季）。`;
+        logText = `「${actingFaction.name}」與「${target.name}」簽訂貿易協定（金 ${cost}），雙方商隊利潤 +15%、持續 ${DIPLOMACY_TRADE_SEASONS} 季。`;
+        message = `貿易協定簽訂成功！雙方商隊利潤 +15%（${DIPLOMACY_TRADE_SEASONS} 季）。`;
       } else {
         applyValue(-5);
         logText = `「${actingFaction.name}」與「${target.name}」貿易協定談判破裂（金 ${cost}），關係 −5。`;
@@ -6181,10 +7679,10 @@ export function performDiplomacy(state: GameState, params: DiplomacyParams): Dip
           : '';
         const prestigeText = marriagePrincess ? '，雙方聲望 +5' : '';
         logText = wasWar
-          ? `「${actingFaction.name}」與「${target.name}」王室聯姻（金 ${cost}）${brideText}，關係 +${relationGain}，雙方同時停戰 ${DIPLOMACY_MARRIAGE_TRUCE_TURNS} 季${prestigeText}。`
+          ? `「${actingFaction.name}」與「${target.name}」王室聯姻（金 ${cost}）${brideText}，關係 +${relationGain}，雙方同時停戰 ${DIPLOMACY_MARRIAGE_TRUCE_SEASONS} 季${prestigeText}。`
           : `「${actingFaction.name}」與「${target.name}」王室聯姻（金 ${cost}）${brideText}，關係 +${relationGain}${prestigeText}。`;
         message = wasWar
-          ? `聯姻成功！與「${target.name}」關係 +${relationGain}，並同時停戰 ${DIPLOMACY_MARRIAGE_TRUCE_TURNS} 季${prestigeText}。`
+          ? `聯姻成功！與「${target.name}」關係 +${relationGain}，並同時停戰 ${DIPLOMACY_MARRIAGE_TRUCE_SEASONS} 季${prestigeText}。`
           : `聯姻成功！與「${target.name}」關係 +${relationGain}${prestigeText}。`;
       } else {
         applyValue(-5);
@@ -6363,12 +7861,15 @@ export const STRATEGY_CUT_TRADE_COST = 150;
 export const STRATEGY_ASSASSINATE_COST = 300;
 export const STRATEGY_COUNTER_SPY_COST = 120;
 /** 內應開門：成功後城門弱化持續季數（8 季內有效）。 */
-export const STRATEGY_SABOTAGE_TURNS = 8;
+export const STRATEGY_SABOTAGE_SEASONS = 8;
+export const STRATEGY_SABOTAGE_TURNS = STRATEGY_SABOTAGE_SEASONS * TURNS_PER_SEASON;
 /** 內應開門：下一次攻城戰的城門初始 HP（基準 300 不動，只改本次初始值）。 */
 export const SABOTAGED_GATE_HP = 200;
 /** 切斷商路／反間計防禦持續季數。 */
-export const STRATEGY_TRADE_BLOCK_TURNS = 4;
-export const STRATEGY_COUNTER_INTEL_TURNS = 4;
+export const STRATEGY_TRADE_BLOCK_SEASONS = 4;
+export const STRATEGY_TRADE_BLOCK_TURNS = STRATEGY_TRADE_BLOCK_SEASONS * TURNS_PER_SEASON;
+export const STRATEGY_COUNTER_INTEL_SEASONS = 4;
+export const STRATEGY_COUNTER_INTEL_TURNS = STRATEGY_COUNTER_INTEL_SEASONS * TURNS_PER_SEASON;
 /** 燒糧奇襲成功時扣糧（不扣到負數）。 */
 export const STRATEGY_BURN_FOOD_AMOUNT = 400;
 
@@ -6673,7 +8174,10 @@ export function canPerformStrategy(
   const block = getStrategyTargetBlockReason(state, actingFactionId, targetFactionId);
   if (block) return { allowed: false, reason: block };
   const rel = getRelation(state, actingFactionId, targetFactionId);
-  if (rel.lastStrategyTurn === state.turn) {
+  if (
+    rel.lastStrategyTurn !== undefined &&
+    getSeasonBucket(rel.lastStrategyTurn) === getSeasonBucket(state.turn)
+  ) {
     return { allowed: false, reason: `本季已對「${target.name}」用過策略命令，請下一季再來。` };
   }
   const cost = STRATEGY_ACTION_COSTS[action];
@@ -6934,8 +8438,8 @@ export function performStrategy(state: GameState, params: StrategyParams): Strat
           sabotagedUntilTurn: state.turn + STRATEGY_SABOTAGE_TURNS,
         });
         applyValue(-10);
-        logText = `「${actingFaction.name}」買通「${city.name}」內應（金 ${cost}）：該城城防 −20，${STRATEGY_SABOTAGE_TURNS} 季內下一次攻城戰城門初始 HP 由 300 降為 200；關係 −10。`;
-        message = `內應已買通！「${city.name}」城防 −20，下次攻城城門 HP 200（${STRATEGY_SABOTAGE_TURNS} 季內有效，關係 −10）。`;
+        logText = `「${actingFaction.name}」買通「${city.name}」內應（金 ${cost}）：該城城防 −20，${STRATEGY_SABOTAGE_SEASONS} 季內下一次攻城戰城門初始 HP 由 300 降為 200；關係 −10。`;
+        message = `內應已買通！「${city.name}」城防 −20，下次攻城城門 HP 200（${STRATEGY_SABOTAGE_SEASONS} 季內有效，關係 −10）。`;
       } else {
         applyValue(-20);
         logText = `「${actingFaction.name}」收買「${city.name}」內應失敗（金 ${cost}），關係 −20。`;
@@ -7020,8 +8524,8 @@ export function performStrategy(state: GameState, params: StrategyParams): Strat
           tradeBlockTarget: targetFactionId,
         });
         applyValue(-10);
-        logText = `「${actingFaction.name}」切斷「${target.name}」商路得逞（金 ${cost}）：${STRATEGY_TRADE_BLOCK_TURNS} 季內對方所有商隊利潤 −50%；關係 −10。`;
-        message = `切斷商路得逞！「${target.name}」商隊利潤 −50%（${STRATEGY_TRADE_BLOCK_TURNS} 季，關係 −10）。`;
+        logText = `「${actingFaction.name}」切斷「${target.name}」商路得逞（金 ${cost}）：${STRATEGY_TRADE_BLOCK_SEASONS} 季內對方所有商隊利潤 −50%；關係 −10。`;
+        message = `切斷商路得逞！「${target.name}」商隊利潤 −50%（${STRATEGY_TRADE_BLOCK_SEASONS} 季，關係 −10）。`;
       } else {
         applyValue(-15);
         logText = `「${actingFaction.name}」切斷「${target.name}」商路失敗（金 ${cost}），關係 −15。`;
@@ -7089,8 +8593,8 @@ export function performStrategy(state: GameState, params: StrategyParams): Strat
         });
         applyValue(-10);
         logText = targetHasOrdo
-          ? `「${actingFaction.name}」反間「${general.name}」（${target.name}）得逞，但其具斡耳朵、忠誠只 −6（金 ${cost}）；「${target.name}」${STRATEGY_COUNTER_INTEL_TURNS} 季內對我方策略成功率 −10%；關係 −10。`
-          : `「${actingFaction.name}」反間「${general.name}」（${target.name}）得逞（金 ${cost}），其忠誠 −12；「${target.name}」${STRATEGY_COUNTER_INTEL_TURNS} 季內對我方策略成功率 −10%；關係 −10。`;
+          ? `「${actingFaction.name}」反間「${general.name}」（${target.name}）得逞，但其具斡耳朵、忠誠只 −6（金 ${cost}）；「${target.name}」${STRATEGY_COUNTER_INTEL_SEASONS} 季內對我方策略成功率 −10%；關係 −10。`
+          : `「${actingFaction.name}」反間「${general.name}」（${target.name}）得逞（金 ${cost}），其忠誠 −12；「${target.name}」${STRATEGY_COUNTER_INTEL_SEASONS} 季內對我方策略成功率 −10%；關係 −10。`;
         message = targetHasOrdo
           ? `反間得逞！但「${general.name}」具斡耳朵，忠誠只 −6；「${target.name}」4 季內對我方策略 −10%（關係 −10）。`
           : `反間得逞！「${general.name}」忠誠 −12；「${target.name}」4 季內對我方策略 −10%（關係 −10）。`;
@@ -7241,7 +8745,10 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
 
     if (g.fatherId && newGenerals[g.fatherId]) {
       const father = newGenerals[g.fatherId];
-      if (father.status === 'active' && father.factionId && newFactions[father.factionId]) {
+      const fatherFactionAlive =
+        Boolean(father.factionId) &&
+        Object.values(state.cities).some((c) => c.factionId === father.factionId);
+      if (father.status === 'active' && father.factionId && newFactions[father.factionId] && fatherFactionAlive) {
         const targetFaction = newFactions[father.factionId];
         const targetCityId =
           father.cityId && state.cities[father.cityId] ? father.cityId : g.homeCityId;
@@ -7269,6 +8776,8 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
           ...g,
           status: 'wandering',
           factionId: null,
+          role: 'wandering',
+          isRuler: false,
           cityId: targetCityId,
         };
         logs = appendLog(
@@ -7283,24 +8792,38 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
       }
     } else if (g.factionId && newFactions[g.factionId]) {
       const factionCities = Object.values(state.cities).filter((c) => c.factionId === g.factionId);
-      const cityId = state.cities[g.homeCityId]?.factionId === g.factionId
-        ? g.homeCityId
-        : factionCities[0]?.id ?? g.homeCityId;
-      newGenerals[g.id] = {
-        ...g,
-        status: 'active',
-        cityId,
-      };
-      if (g.factionId === state.playerFactionId) {
-        logs = appendLog(
-          logs,
-          createLog(
-            nextYear,
-            'spring',
-            `青年英才「${g.name}」成年出仕，駐紮於「${state.cities[cityId]?.name ?? '都城'}」。`,
-            'milestone'
-          )
-        );
+      if (factionCities.length === 0) {
+        const fallbackCityId = state.cities[g.homeCityId]
+          ? g.homeCityId
+          : Object.keys(state.cities)[0] ?? g.homeCityId;
+        newGenerals[g.id] = {
+          ...g,
+          status: 'wandering',
+          factionId: null,
+          role: 'wandering',
+          isRuler: false,
+          cityId: fallbackCityId,
+        };
+      } else {
+        const cityId = state.cities[g.homeCityId]?.factionId === g.factionId
+          ? g.homeCityId
+          : factionCities[0].id;
+        newGenerals[g.id] = {
+          ...g,
+          status: 'active',
+          cityId,
+        };
+        if (g.factionId === state.playerFactionId) {
+          logs = appendLog(
+            logs,
+            createLog(
+              nextYear,
+              'spring',
+              `青年英才「${g.name}」成年出仕，駐紮於「${state.cities[cityId]?.name ?? '都城'}」。`,
+              'milestone'
+            )
+          );
+        }
       }
     } else {
       // 方案 A：無父連結且無固定勢力歸屬的自由歷史人才，成年後維持 unborn 留在隱藏人才池，
@@ -7323,8 +8846,10 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
   }
 
   // 2. Historical lifespan aging & succession
+  let pendingCityCaptures = state.pendingCityCaptures;
   if (state.lifespanMode === 'historical') {
     const deceasedRulerFactions: string[] = [];
+    const newlyDeceasedIds = new Set<string>();
 
     for (const g of Object.values(newGenerals)) {
       if (g.status !== 'active' && g.status !== 'wandering') continue;
@@ -7335,6 +8860,7 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
       if (nextYear < g.deathYear + lifespanBonus) continue;
 
       const wasRuler = g.isRuler && g.factionId;
+      newlyDeceasedIds.add(g.id);
       newGenerals[g.id] = {
         ...g,
         status: 'deceased',
@@ -7355,6 +8881,15 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
           )
         );
       }
+    }
+
+    if (newlyDeceasedIds.size > 0 && pendingCityCaptures && pendingCityCaptures.length > 0) {
+      pendingCityCaptures = pendingCityCaptures.map((cap) => ({
+        ...cap,
+        captives: cap.captives.map((c) =>
+          !c.resolved && newlyDeceasedIds.has(c.generalId) ? { ...c, resolved: 'exile' as const } : c
+        ),
+      }));
     }
 
     for (const fid of deceasedRulerFactions) {
@@ -7401,6 +8936,7 @@ function processYearlyLifecycle(state: GameState, nextYear: number): GameState {
     encounterCounters,
     // Phase 4（王室傳承）：待玩家抉擇的君主女兒（本季新滿成年年齡者，或沿用未決斷者）。
     pendingDaughterChoice,
+    ...(pendingCityCaptures ? { pendingCityCaptures } : {}),
     logs,
   };
 }
@@ -7413,11 +8949,29 @@ export function endTurn(state: GameState): GameState {
   working = advanceCaravans(working);
 
   // 3. Collect seasonal city income, pop growth, loyalty, and special building culture bonuses
+  const curMonth = working.month ?? defaultMonthForSeason(working.season);
+  const curHalfMonth = working.halfMonth ?? 'early';
+  const shouldEvaluateSeasonal = isSeasonStartTurn(curMonth, curHalfMonth);
+  const previewCal = advanceHalfMonth(working.year, curMonth, curHalfMonth);
+
   const newFactions = { ...working.factions };
   const newCities = { ...working.cities };
 
   let playerGoldDelta = 0;
   let playerFoodDelta = 0;
+  const factionGoldIncome: Record<string, number> = {};
+  const activeFactionIds = new Set(Object.values(working.cities).map((c) => c.factionId));
+  const factionAtWar = new Set<string>();
+  for (const fid of activeFactionIds) {
+    for (const otherId of activeFactionIds) {
+      if (otherId === fid) continue;
+      if (getRelation(working, fid, otherId).status === 'war') {
+        factionAtWar.add(fid);
+        break;
+      }
+    }
+  }
+  const combatUnitsForSiegeCheck = Object.values(working.units).filter((u) => u.type !== 'worker');
 
   for (const city of Object.values(working.cities)) {
     const preview = calculateCityPreview(working, city.id);
@@ -7428,6 +8982,7 @@ export function endTurn(state: GameState): GameState {
         gold: Math.max(0, faction.gold + preview.goldIncome),
         food: Math.max(0, faction.food + preview.foodIncome),
       };
+      factionGoldIncome[faction.id] = (factionGoldIncome[faction.id] ?? 0) + preview.goldIncome;
       if (faction.id === working.playerFactionId) {
         playerGoldDelta += preview.goldIncome;
         playerFoodDelta += preview.foodIncome;
@@ -7462,69 +9017,177 @@ export function endTurn(state: GameState): GameState {
       (hasGov ? 1 : 0);
     if (loyaltyHalved) loyaltyGain = Math.floor(loyaltyGain / 2);
 
+    let nextLoyalty = clamp(city.loyalty + loyaltyDelta + loyaltyGain, 20, 100);
+    let nextDefense = city.defense;
+    const enemyNearCity = combatUnitsForSiegeCheck.some((u) => {
+      if (u.factionId === city.factionId) return false;
+      if (hexDistance(u, city) > 2) return false;
+      const relStatus = getRelation(working, city.factionId, u.factionId).status;
+      return relStatus !== 'allied' && relStatus !== 'truce' && relStatus !== 'vassal';
+    });
+    const minWarPop = Math.min(city.population, 5000);
+    let nextPop: number;
+    if (enemyNearCity) {
+      const warLoss = Math.round(city.population * 0.008);
+      nextPop = Math.max(minWarPop, city.population - warLoss);
+    } else if (factionAtWar.has(city.factionId)) {
+      nextPop = clamp(city.population + Math.round(preview.popGrowth * 0.5), 1000, maxPop);
+    } else {
+      nextPop = clamp(city.population + preview.popGrowth, 1000, maxPop);
+    }
+
+    // 季首：學堂被動產出勢力文化點 (+3 / 座，疫病期間減半)
+    if (shouldEvaluateSeasonal && academyBonus > 0 && newFactions[city.factionId]) {
+      const cf = newFactions[city.factionId];
+      newFactions[city.factionId] = {
+        ...cf,
+        culturePoints: (cf.culturePoints ?? 0) + academyBonus * 3,
+      };
+    }
+
+    // 季首：低民忠 (< 35) 騷亂與造反判定，會造成城防下降 (-8，下限 10) 與人口略減
+    if (shouldEvaluateSeasonal && nextLoyalty < 35) {
+      let h = working.turn * 31 + 17;
+      for (let i = 0; i < city.id.length; i++) h = (h * 31 + city.id.charCodeAt(i)) >>> 0;
+      if ((h % 100) < 40) {
+        const defLoss = 8;
+        nextDefense = Math.max(10, nextDefense - defLoss);
+        nextPop = Math.max(1000, Math.round(nextPop * 0.97));
+        working = {
+          ...working,
+          logs: appendLog(
+            working.logs,
+            createLog(
+              working.year,
+              working.season,
+              `「${city.name}」民忠低迷（${nextLoyalty}）爆發騷亂！城防 -${city.defense - nextDefense}（剩 ${nextDefense}）、人口略減。`,
+              'info'
+            )
+          ),
+        };
+      }
+    }
+
     newCities[city.id] = {
       ...city,
-      population: clamp(city.population + preview.popGrowth, 1000, maxPop),
-      loyalty: clamp(
-        city.loyalty +
-          loyaltyDelta +
-          loyaltyGain,
-        20,
-        100
-      ),
-      investedThisTurn: false,
-      emergencyLevyThisTurn: false,
-      searchedThisTurn: false,
-      cultureLevels: {
-        ...city.cultureLevels,
-        scholarship: clamp((city.cultureLevels.scholarship ?? 0) + academyBonus, 0, 100),
-        commerce: clamp(
-          (city.cultureLevels.commerce ?? 0) + (preview.roadConnected ? 1 : 0),
-          0,
-          100
-        ),
-      },
+      population: nextPop,
+      defense: nextDefense,
+      loyalty: nextLoyalty,
+      investedThisTurn: previewCal.isNewSeason ? false : city.investedThisTurn,
+      emergencyLevyThisTurn: previewCal.isNewSeason ? false : city.emergencyLevyThisTurn,
+      searchedThisTurn: previewCal.isNewSeason ? false : city.searchedThisTurn,
+      cultureLevels: shouldEvaluateSeasonal
+        ? {
+            ...city.cultureLevels,
+            scholarship: clamp((city.cultureLevels.scholarship ?? 0) + academyBonus, 0, 100),
+            commerce: clamp(
+              (city.cultureLevels.commerce ?? 0) + (preview.roadConnected ? 1 : 0),
+              0,
+              100
+            ),
+          }
+        : city.cultureLevels,
     };
   }
 
-  // 3b. 附庸納貢（Phase 3C-1）：每位附庸每季向宗主納貢金 50
-  // （附庸國庫不足時按實有繳納；附庸已無都市時不納貢）。
-  let playerTributeDelta = 0;
-  for (const [key, rel] of Object.entries(working.relations ?? {})) {
-    if (rel.status !== 'vassal' || !rel.vassalOf) continue;
-    const [a, b] = key.split('|');
-    const vassalId = a === rel.vassalOf ? b : a;
-    const suzerainId = rel.vassalOf;
-    const vassalCityCount = Object.values(newCities).filter(
-      (c) => c.factionId === vassalId
-    ).length;
-    if (vassalCityCount === 0) continue;
-    const vassal = newFactions[vassalId];
-    const suzerain = newFactions[suzerainId];
-    if (!vassal || !suzerain) continue;
-    const paid = Math.min(DIPLOMACY_VASSAL_TRIBUTE, Math.max(0, vassal.gold));
-    if (paid <= 0) continue;
-    newFactions[vassalId] = { ...vassal, gold: vassal.gold - paid };
-    newFactions[suzerainId] = { ...suzerain, gold: suzerain.gold + paid };
-    if (suzerainId === working.playerFactionId) playerTributeDelta += paid;
-    if (vassalId === working.playerFactionId) playerTributeDelta -= paid;
+  // 3a. 半月軍費、城政維持費、軍糧消耗與大型糧倉季節耗損（抑制長期通膨並保護小勢力）
+  for (const faction of Object.values(newFactions)) {
+    const fCities = Object.values(newCities).filter((c) => c.factionId === faction.id);
+    if (fCities.length === 0) continue;
+    const combatUnits = Object.values(working.units).filter(
+      (u) => u.factionId === faction.id && u.type !== 'worker'
+    );
+    const unitUpkeep = combatUnits.reduce(
+      (sum, u) => sum + Math.max(8, Math.round(u.strength / 140)),
+      0
+    );
+    const totalFieldSoldiers = combatUnits.reduce((sum, u) => sum + Math.max(0, u.strength), 0);
+    const totalWarehouseSoldiers = fCities.reduce(
+      (sum, c) => sum + ensureCityWarehouse(c).soldiers,
+      0
+    );
+    const warehouseUpkeep = Math.round(totalWarehouseSoldiers / 750);
+    const cityAdmin =
+      fCities.reduce((sum, c) => sum + c.scale * 4, 0) +
+      Math.max(0, fCities.length - 4) * 45;
+    let totalGoldUpkeep = unitUpkeep + warehouseUpkeep + cityAdmin;
+    const curGold = newFactions[faction.id].gold;
+    if (curGold < 1200) {
+      totalGoldUpkeep = Math.min(
+        totalGoldUpkeep,
+        Math.floor((factionGoldIncome[faction.id] ?? 0) * 0.4)
+      );
+    } else if (shouldEvaluateSeasonal && curGold > 30000) {
+      // 大型國庫行政稽核與損耗（僅針對 >30,000 金之超額國庫，每季 2%）
+      totalGoldUpkeep += Math.round((curGold - 30000) * 0.02);
+    }
+
+    const foodUpkeep =
+      Math.round(totalFieldSoldiers / 90) + Math.round(totalWarehouseSoldiers / 240);
+    const curFood = newFactions[faction.id].food;
+    const spoilage =
+      shouldEvaluateSeasonal && curFood > 15000
+        ? Math.round((curFood - 15000) * 0.04)
+        : 0;
+    const totalFoodOut = foodUpkeep + spoilage;
+
+    const nextGold = Math.max(0, curGold - totalGoldUpkeep);
+    const nextFood = Math.max(0, curFood - totalFoodOut);
+    if (nextGold !== curGold || nextFood !== curFood) {
+      newFactions[faction.id] = {
+        ...newFactions[faction.id],
+        gold: nextGold,
+        food: nextFood,
+      };
+      if (faction.id === working.playerFactionId) {
+        playerGoldDelta -= curGold - nextGold;
+        playerFoodDelta -= curFood - nextFood;
+      }
+    }
   }
 
-  // 3c. 遠征糧耗（Phase 3B-27，TR-19）：部隊在非自家領土每季耗糧
+  // 3b. 附庸納貢（Phase 3C-1）：每位附庸每季向宗主納貢金 50（H1：僅季首結算一次）
+  // （附庸國庫不足時按實有繳納；附庸已無都市時不納貢）。
+  let playerTributeDelta = 0;
+  if (shouldEvaluateSeasonal) {
+    for (const [key, rel] of Object.entries(working.relations ?? {})) {
+      if (rel.status !== 'vassal' || !rel.vassalOf) continue;
+      const [a, b] = key.split('|');
+      const vassalId = a === rel.vassalOf ? b : a;
+      const suzerainId = rel.vassalOf;
+      const vassalCityCount = Object.values(newCities).filter(
+        (c) => c.factionId === vassalId
+      ).length;
+      if (vassalCityCount === 0) continue;
+      const vassal = newFactions[vassalId];
+      const suzerain = newFactions[suzerainId];
+      if (!vassal || !suzerain) continue;
+      const paid = Math.min(DIPLOMACY_VASSAL_TRIBUTE, Math.max(0, vassal.gold));
+      if (paid <= 0) continue;
+      newFactions[vassalId] = { ...vassal, gold: vassal.gold - paid };
+      newFactions[suzerainId] = { ...suzerain, gold: suzerain.gold + paid };
+      if (suzerainId === working.playerFactionId) playerTributeDelta += paid;
+      if (vassalId === working.playerFactionId) playerTributeDelta -= paid;
+    }
+  }
+
+  // 3c. 遠征糧耗（Phase 3B-27，TR-19）：部隊在非自家領土每季耗糧（H1：僅季首結算一次）
   // （每支 20 糧，帶隊武將持有雙龍虎符者 -15% 為 17 糧），自都市歲入
   // 扣完後再扣，糧食不扣到負數。
   let playerExpeditionCost = 0;
   let playerExpeditionUnits = 0;
-  for (const faction of Object.values(newFactions)) {
-    const cost = calcExpeditionFoodCost(working, faction.id);
-    if (cost.total <= 0) continue;
-    newFactions[faction.id] = {
-      ...faction,
-      food: Math.max(0, faction.food - cost.total),
-    };
-    if (faction.id === working.playerFactionId) {
-      playerExpeditionCost = cost.total;
-      playerExpeditionUnits = cost.unitCount;
+  if (shouldEvaluateSeasonal) {
+    for (const faction of Object.values(newFactions)) {
+      const cost = calcExpeditionFoodCost(working, faction.id);
+      if (cost.total <= 0) continue;
+      newFactions[faction.id] = {
+        ...faction,
+        food: Math.max(0, faction.food - cost.total),
+      };
+      if (faction.id === working.playerFactionId) {
+        playerExpeditionCost = cost.total;
+        playerExpeditionUnits = cost.unitCount;
+      }
     }
   }
 
@@ -7544,10 +9207,6 @@ export function endTurn(state: GameState): GameState {
   // 否則會被回滿覆蓋。
   // Phase W0 半月制：歷史事件與季節奇遇統一於換季（1/4/7/10 月上旬）評估，避免每半月洗版；
   // 到期修正每回合仍照常清理。
-  const curMonth = working.month ?? defaultMonthForSeason(working.season);
-  const curHalfMonth = working.halfMonth ?? 'early';
-  const shouldEvaluateSeasonal = isSeasonStartTurn(curMonth, curHalfMonth);
-
   const prunedState = pruneExpiredFactionModifiers({
     ...working,
     factions: newFactions,
@@ -7563,13 +9222,18 @@ export function endTurn(state: GameState): GameState {
     encounterState = encounterResult.state;
     whiteDisasterFactions = encounterResult.whiteDisasterFactions;
   }
+  for (const cid of Object.keys(encounterState.cities)) {
+    encounterState = reconcileCityScaleOnPopulationDrop(encounterState, cid).state;
+  }
 
-  // 3g. AI 外交／策略決策（Phase 3C-5）：每 AI 勢力至多 1 次外交與 1 次策略行動。
-  const aiDiplomacyResult = runAiDiplomacy(encounterState);
+  // 3g. AI 外交／策略決策（Phase 3C-5，H1：每季一次）：每 AI 勢力至多 1 次外交與 1 次策略行動。
+  const aiDiplomacyResult = shouldEvaluateSeasonal
+    ? runAiDiplomacy(encounterState)
+    : { state: encounterState, alerts: [] as string[] };
   const evaluatedState = aiDiplomacyResult.state;
 
   // 4. Advance half-month calendar, year & refresh commodity market on season change
-  const nextCal = advanceHalfMonth(working.year, curMonth, curHalfMonth);
+  const nextCal = previewCal;
   const nextYear = nextCal.year;
   const nextMonth = nextCal.month;
   const nextHalfMonth = nextCal.halfMonth;
@@ -7604,6 +9268,11 @@ export function endTurn(state: GameState): GameState {
       ? `｜商情：${nextMarket.trends[0].title}`
       : '';
 
+  const grainEventNote =
+    nextCal.isNewSeason && nextMarket.grainEvent
+      ? `｜糧市：${nextMarket.grainEvent.title}（糧價 ×${nextMarket.grainEvent.priceMultiplier.toFixed(2)}）`
+      : '';
+
   const expeditionNote =
     playerExpeditionCost > 0
       ? `｜遠征糧耗：糧 -${playerExpeditionCost}（${playerExpeditionUnits} 支遠征部隊）`
@@ -7621,7 +9290,7 @@ export function endTurn(state: GameState): GameState {
   const logEntry = createLog(
     nextYear,
     nextSeason,
-    `進入 ${formatGameDate(nextYear, nextMonth, nextHalfMonth, nextSeason)} ${seasonNote}｜都市半月歲入：金 +${playerGoldDelta}、糧 +${playerFoodDelta}${expeditionNote}${tributeNote}${whiteDisasterNote}${headlineTrend}`,
+    `進入 ${formatGameDate(nextYear, nextMonth, nextHalfMonth, nextSeason)} ${seasonNote}｜都市半月歲入：金 +${playerGoldDelta}、糧 +${playerFoodDelta}${expeditionNote}${tributeNote}${whiteDisasterNote}${headlineTrend}${grainEventNote}`,
     'economy'
   );
 
@@ -7652,10 +9321,14 @@ export function endTurn(state: GameState): GameState {
   // 每位有導師的未成年王室子嗣扣金 60，四維各 +1，20% 機率習得導師特技；
   // 導師不在朝或國庫不足時解除導師。置於季節推進後、生命週期之前，
   // 與歲入／事件同一季結算。
-  nextState = applyMentorTraining(nextState);
+  // 3h. 子嗣導師培養（Phase 4，H1：每季扣金 60、四維各 +1，於季首結算）
+  if (shouldEvaluateSeasonal) {
+    nextState = applyMentorTraining(nextState);
+  }
   nextState = processConsortDeliveries(nextState);
   nextState = evaluateIslamicMerchantVisit(nextState);
   nextState = advanceMilitaryProductionTurn(nextState);
+  nextState = tickCityDomesticJobs(nextState);
   nextState = advanceSupplyConvoys(nextState);
   nextState = processArmyCorpsTurnMaintenance(nextState);
   nextState = processWarProgressionTurn(nextState);
@@ -7708,12 +9381,11 @@ export function endTurn(state: GameState): GameState {
     }
   }
 
-  // 7. Wandering generals migrate (each season; runs before the spring
-  // lifecycle so generals debuting this spring do not migrate immediately)
-  nextState = applyWanderingMigration(nextState);
+  // 7. Wandering generals migrate (each season; H1: runs on season change before spring lifecycle)
+  if (nextCal.isNewSeason) {
+    nextState = applyWanderingMigration(nextState);
 
-  // 8. 本季尋訪標記於流動結算後清除：當季找到的人本季已受保護，下一季恢復流動
-  {
+    // 8. 本季尋訪標記於流動結算後清除：當季找到的人本季已受保護，下一季恢復流動
     const flagged = Object.values(nextState.generals).filter((g) => g.foundThisSeason);
     if (flagged.length > 0) {
       const clearedGenerals = { ...nextState.generals };
@@ -7799,12 +9471,12 @@ export function fastForwardTurns(
 // （每格 金42／糧12、速度 ×0.72），不需另外選人。舊存檔 roadPlan 若殘留
 // generalId，由 migrateGameState 剝除，引擎不再讀取。
 
-export const AUTO_ROAD_GOLD_PER_HEX = 50;
-export const AUTO_ROAD_FOOD_PER_HEX = 15;
+export const AUTO_ROAD_GOLD_PER_HEX = 150;
+export const AUTO_ROAD_FOOD_PER_HEX = 80;
 
 /** 帶「開拓」帶隊武將的修路優惠費率（即舊制督造優惠） */
-export const PIONEER_ROAD_GOLD_PER_HEX = 42;
-export const PIONEER_ROAD_FOOD_PER_HEX = 12;
+export const PIONEER_ROAD_GOLD_PER_HEX = 105;
+export const PIONEER_ROAD_FOOD_PER_HEX = 55;
 export const PIONEER_ROAD_SPEED_MULT = 0.72;
 
 export interface RoadPlanPreview {
@@ -7898,8 +9570,8 @@ export function expandRoadWaypoints(
     if (needsRoad && !seenNew.has(key)) {
       seenNew.add(key);
       totalAp += Math.max(
-        0.5,
-        (getMoveCost(tile, state.season) * 0.65 + 0.45) * sup.speedMult
+        1.5,
+        Math.round((getMoveCost(tile, state.season) * 1.45 + 1.35) * sup.speedMult * 100) / 100
       );
     } else if (i > 0) {
       totalAp += 0.5;
@@ -7907,7 +9579,8 @@ export function expandRoadWaypoints(
   }
 
   const newRoadCount = seenNew.size;
-  const estimatedTurns = newRoadCount > 0 ? Math.max(1, Math.ceil(totalAp / 6)) : 0;
+  const workerApPerTurn = Math.max(1, unit?.maxAp || 4);
+  const estimatedTurns = newRoadCount > 0 ? Math.max(1, Math.ceil(totalAp / workerApPerTurn)) : 0;
 
   return {
     valid: true,
@@ -7977,8 +9650,8 @@ function advanceSingleWorkerRoadPlan(state: GameState, unitId: string): GameStat
     const needsRoad = !tile.hasRoad && !tile.cityId;
     const stepApCost = needsRoad
       ? Math.max(
-          0.5,
-          Math.round((getMoveCost(tile, state.season) * 0.65 + 0.45) * sup.speedMult * 100) / 100
+          1.5,
+          Math.round((getMoveCost(tile, state.season) * 1.45 + 1.35) * sup.speedMult * 100) / 100
         )
       : 0.5;
 
@@ -8117,8 +9790,8 @@ export function assignRoadBuildPlan(
   const sup = getRoadSupervisionParams(state, unit.factionId, unit.generalId);
   const leader = sup.general;
   const supLabel = leader?.traits.includes('開拓')
-    ? `（帶隊「${leader.name}」具「開拓」：費用 -15%、加速鋪設）`
-    : '（固定費率：每格 金50／糧15）';
+    ? `（帶隊「${leader.name}」具「開拓」：每格 金${sup.goldPerHex}／糧${sup.foodPerHex}、加速鋪設）`
+    : `（固定費率：每格 金${sup.goldPerHex}／糧${sup.foodPerHex}）`;
   const faction = state.factions[unit.factionId];
 
   const plannedState: GameState = {
@@ -8138,7 +9811,7 @@ export function assignRoadBuildPlan(
       createLog(
         state.year,
         state.season,
-        `${faction?.name ?? '我軍'}下達「${unit.name}」街道鋪設工程${supLabel}：共需新鋪 ${expanded.newRoadCount} 格，預估總費 金${expanded.goldCost} / 糧${expanded.foodCost}（約 ${expanded.estimatedTurns} 季）。`,
+        `${faction?.name ?? '我軍'}下達「${unit.name}」街道鋪設工程${supLabel}：共需新鋪 ${expanded.newRoadCount} 格，預估總費 金${expanded.goldCost} / 糧${expanded.foodCost}（約 ${expanded.estimatedTurns} 回合）。`,
         'milestone'
       )
     ),
@@ -8825,6 +10498,14 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
         ok: true,
         state: {
           ...state,
+          factions: {
+            ...state.factions,
+            [faction.id]: {
+              ...faction,
+              culturePoints: Math.max(9999, faction.culturePoints ?? 0),
+              unlockedCultureNodes: [...CULTURE_NODE_ORDER],
+            },
+          },
           cities: newCities,
           logs: appendLog(
             state.logs,

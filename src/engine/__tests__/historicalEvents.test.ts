@@ -597,7 +597,7 @@ describe('分支效果', () => {
     );
     const resB = ev('EV-02').apply(s, 'mongol', 'B', rngVal(0.5));
     expect(getActiveFactionModifierValue(resB.state, 'mongol', 'attack')).toBeCloseTo(0.08);
-    expect(resB.state.factions['mongol'].loyaltyRecoveryHalvedUntilTurn).toBe(s.turn + 8);
+    expect(resB.state.factions['mongol'].loyaltyRecoveryHalvedUntilTurn).toBe(s.turn + 8 * 6);
   });
 
   it('EV-03 A：蒙古攻擊 +10%（4 季）、金軍野戰防禦 -20%（4 季）；B：兵力多者獲勝得金 200 與武器 +6', () => {
@@ -1285,7 +1285,7 @@ describe('評估與選擇流程', () => {
     const s = setWar(withYear(mongolState(), 1211), 'mongol', 'jin');
     const applied = ev('EV-03').apply(s, 'mongol', 'A', rngVal(0.5)).state;
     expect(getActiveFactionModifierValue(applied, 'mongol', 'attack')).toBeCloseTo(0.1);
-    const later = { ...applied, turn: applied.turn + 4 };
+    const later = { ...applied, turn: applied.turn + 4 * 6 };
     expect(getActiveFactionModifierValue(later, 'mongol', 'attack')).toBe(0);
     const pruned = pruneExpiredFactionModifiers(later);
     expect(pruned.factions['mongol'].modifiers).toHaveLength(0);

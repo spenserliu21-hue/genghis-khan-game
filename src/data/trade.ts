@@ -3,6 +3,7 @@ import type {
   CultureAxis,
   CultureId,
   CultureLevels,
+  GrainMarketEvent,
   ImprovementType,
   MarketState,
   MarketTrend,
@@ -417,8 +418,8 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     shortSymbol: '寶',
     category: 'luxury',
     culture: 'indian',
-    baseValue: 235,
-    peakSeason: 'summer',
+    baseValue: 220,
+    peakSeason: 'autumn',
     color: '#ff96b2',
     cultureBoosts: ['commerce', 'craft'],
     description: '印度半島開採的璀璨紅藍寶石與原石，各國皇室競相收藏。',
@@ -507,12 +508,55 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     cultureBoosts: ['pasture', 'agriculture'],
     description: '耐儲藏的草原乾酪與馬奶酒製品，遠征軍隊極佳的隨身乾糧。',
   },
+  // --- 3 New Cultural Specialties (Total 39) ---
+  nile_linen: {
+    id: 'nile_linen',
+    name: '尼羅河亞麻',
+    shortSymbol: '麻',
+    category: 'textile',
+    culture: 'egyptian',
+    baseValue: 180,
+    peakSeason: 'spring',
+    color: '#f0d8a8',
+    cultureBoosts: ['agriculture', 'craft', 'commerce'],
+    description: '尼羅河三角洲肥沃淤泥孕育的潔白細亞麻布，炎夏行軍與宮廷華服首選。',
+  },
+  norwegian_cod: {
+    id: 'norwegian_cod',
+    name: '挪威乾鱈',
+    shortSymbol: '鱈',
+    category: 'agriculture',
+    culture: 'north_european',
+    baseValue: 150,
+    peakSeason: 'winter',
+    color: '#8fd4e8',
+    cultureBoosts: ['commerce', 'pasture'],
+    description: '北歐峽灣風乾保存的鱈魚乾糧，遠洋航行與嚴冬貿易的大宗貨物。',
+  },
+  caucasian_wine: {
+    id: 'caucasian_wine',
+    name: '高加索葡萄酒',
+    shortSymbol: '釀',
+    category: 'agriculture',
+    culture: 'east_european',
+    baseValue: 170,
+    peakSeason: 'autumn',
+    color: '#d98aa6',
+    cultureBoosts: ['agriculture', 'commerce'],
+    description: '外高加索古法陶甕陳釀的醇厚紅酒，絲路北道與黑海港口珍品。',
+  },
 };
 
 export const SPECIALTY_ORDER = Object.keys(SPECIALTIES) as SpecialtyId[];
 
+function pickFromPool(pool: SpecialtyId[], col: number, row: number): SpecialtyId {
+  // Deterministic regional hash that ensures canonical priority spots still resolve cleanly.
+  return pool[Math.abs(Math.floor(col / 3) * 3 + Math.floor(row / 3) * 5) % pool.length];
+}
+
 /**
  * Resolves authentic regional specialty based on normalized Eurasian+Japan coordinates & terrain.
+ * Uses deterministic regional pools so every specialty in SPECIALTY_ORDER is obtainable.
  */
 export function resolveRegionalSpecialty(
   col: number,
@@ -525,42 +569,83 @@ export function resolveRegionalSpecialty(
   const v = row / Math.max(1, rows);
 
   // 1. Far East Islands & Peninsulas
-  if (u >= 0.87 && v >= 0.48 && v <= 0.68) return 'japanese_lacquer';
-  if (u >= 0.825 && u < 0.87 && v >= 0.54 && v <= 0.64) return 'korean_ginseng';
+  if (u >= 0.87 && v >= 0.48 && v <= 0.68) {
+    return pickFromPool(['japanese_lacquer', 'japanese_katana'], col, row);
+  }
+  if (u >= 0.825 && u < 0.87 && v >= 0.54 && v <= 0.64) {
+    return pickFromPool(['korean_ginseng', 'korean_celadon'], col, row);
+  }
 
   // 2. Siberia / Northern Taiga
-  if (v <= 0.24) return 'siberian_sable';
+  if (v <= 0.24) {
+    return pickFromPool(['siberian_sable', 'norwegian_cod'], col, row);
+  }
 
   // 3. Southern Asia & Indochina
-  if (u >= 0.5 && u <= 0.65 && v >= 0.66) return 'indian_spices_gems';
-  if (u >= 0.66 && u <= 0.8 && v >= 0.72) return 'southeast_ivory';
+  if (u >= 0.5 && u <= 0.65 && v >= 0.66) {
+    return pickFromPool(['indian_spices_gems', 'indian_gems'], col, row);
+  }
+  if (u >= 0.66 && u <= 0.8 && v >= 0.72) {
+    return pickFromPool(['southeast_ivory', 'southeast_agarwood'], col, row);
+  }
 
-  // 4. Arabia & Persia / Levant
-  if (u >= 0.32 && u <= 0.47 && v >= 0.66) return 'arabian_frankincense';
-  if (u >= 0.39 && u <= 0.525 && v >= 0.535 && v <= 0.68) return 'persian_turquoise';
-  if (u >= 0.25 && u <= 0.35 && v >= 0.64) return 'spices_cotton';
+  // 4. Arabia, Egypt & Persia / Levant
+  if (u >= 0.32 && u <= 0.47 && v >= 0.66) {
+    return pickFromPool(['arabian_frankincense', 'arabian_steed'], col, row);
+  }
+  if (u >= 0.39 && u <= 0.525 && v >= 0.535 && v <= 0.68) {
+    return pickFromPool(['persian_turquoise', 'damascus_steel', 'carpets_books'], col, row);
+  }
+  if (u >= 0.25 && u <= 0.35 && v >= 0.64) {
+    return pickFromPool(['nile_linen', 'spices_cotton'], col, row);
+  }
 
   // 5. Europe & Mediterranean
-  if (u <= 0.14 && v >= 0.5) return 'iberian_olive_silver';
-  if (u >= 0.16 && u <= 0.36 && v <= 0.42) return 'amber_honey';
-  if (u <= 0.24 && v >= 0.48) return 'marble_relics';
-  if (u <= 0.26 && v <= 0.49) return 'wine_wool';
-  if (u >= 0.24 && u <= 0.36 && v >= 0.48 && v <= 0.6) return 'imperial_purple';
+  if (u <= 0.14 && v >= 0.5) {
+    return pickFromPool(['iberian_olive_silver', 'wine_wool'], col, row);
+  }
+  if (u >= 0.16 && u <= 0.36 && v <= 0.42) {
+    return pickFromPool(['amber_honey', 'norwegian_cod', 'european_wool'], col, row);
+  }
+  if (u <= 0.24 && v >= 0.48) {
+    return pickFromPool(['marble_relics', 'venetian_glass'], col, row);
+  }
+  if (u <= 0.26 && v <= 0.49) {
+    return pickFromPool(['wine_wool', 'european_wool'], col, row);
+  }
+  if (u >= 0.24 && u <= 0.36 && v >= 0.48 && v <= 0.6) {
+    return pickFromPool(['imperial_purple', 'caucasian_wine'], col, row);
+  }
 
-  // 6. Central Asia & Silk Road
-  if (u >= 0.46 && u <= 0.55 && v >= 0.47 && v < 0.535) return 'samarkand_paper';
-  if (u >= 0.56 && u <= 0.72 && v >= 0.42 && v <= 0.54) return 'jade_scrolls';
+  // 6. Central Asia & Caucasus / Silk Road
+  if (u >= 0.36 && u < 0.46 && v >= 0.47 && v < 0.535) {
+    return pickFromPool(['caucasian_wine', 'amber_honey'], col, row);
+  }
+  if (u >= 0.46 && u <= 0.55 && v >= 0.47 && v < 0.535) {
+    return pickFromPool(['samarkand_paper', 'persian_turquoise'], col, row);
+  }
+  if (u >= 0.56 && u <= 0.72 && v >= 0.42 && v <= 0.54) {
+    return pickFromPool(['jade_scrolls', 'salt_cashmere'], col, row);
+  }
 
   // 7. Mongolian Steppe
   if (u >= 0.56 && u <= 0.82 && v >= 0.25 && v <= 0.42) {
-    return u >= 0.73 ? 'furs_dairy' : 'warhorses';
+    return u >= 0.73
+      ? pickFromPool(['furs_dairy', 'steppe_dairy'], col, row)
+      : pickFromPool(['warhorses', 'steppe_dairy'], col, row);
   }
 
   // 8. China Regions
-  if (u >= 0.7 && u <= 0.77 && v >= 0.56 && v <= 0.68) return 'shu_tea';
-  if (u >= 0.77 && u <= 0.85 && v >= 0.56 && v <= 0.7) return 'silk_porcelain';
+  if (u >= 0.7 && u <= 0.77 && v >= 0.56 && v <= 0.68) {
+    return pickFromPool(['shu_tea', 'grain_herbs'], col, row);
+  }
+  if (u >= 0.77 && u <= 0.85 && v >= 0.56 && v <= 0.7) {
+    return pickFromPool(['silk_porcelain', 'jingdezhen_porcelain'], col, row);
+  }
   if (u >= 0.73 && u <= 0.84 && v >= 0.42 && v <= 0.56) {
-    return terrain === 'hills' ? 'iron_weapons' : 'central_brocade';
+    return terrain === 'hills'
+      ? pickFromPool(['iron_weapons', 'fen_liquor_iron'], col, row)
+      : pickFromPool(['central_brocade', 'fen_liquor_iron'], col, row);
   }
 
   // Fallback by terrain
@@ -621,6 +706,81 @@ const SEASONAL_TREND_POOL: MarketTrend[] = [
   },
 ];
 
+export const SEASONAL_GRAIN_EVENTS: Record<Season, GrainMarketEvent[]> = {
+  spring: [
+    {
+      id: 'spring_drought',
+      title: '春旱缺雨',
+      description: '開春久旱未雨，春耕播種受阻，各地糧商趁機抬高穀價。',
+      priceMultiplier: 1.28,
+      stockMultiplier: 0.78,
+      kind: 'disaster',
+    },
+    {
+      id: 'spring_thaw_boom',
+      title: '風調雨順',
+      description: '冰雪早融、春雨及時，去歲餘糧湧入市集，糧價略見平緩。',
+      priceMultiplier: 0.9,
+      stockMultiplier: 1.15,
+      kind: 'bumper',
+    },
+  ],
+  summer: [
+    {
+      id: 'summer_flood',
+      title: '江河汛澇',
+      description: '盛夏暴雨成災，大河沿岸良田被淹、漕運受阻，米價驟升。',
+      priceMultiplier: 1.35,
+      stockMultiplier: 0.72,
+      kind: 'disaster',
+    },
+    {
+      id: 'summer_locust',
+      title: '蝗災肆虐',
+      description: '蔽日蝗群過境，青苗啃食殆盡，各城糧市供不應求、價格飆漲！',
+      priceMultiplier: 1.48,
+      stockMultiplier: 0.62,
+      kind: 'disaster',
+    },
+  ],
+  autumn: [
+    {
+      id: 'autumn_bumper',
+      title: '歐亞大豐收',
+      description: '風調雨順五穀豐登，新穀堆積如山，各地糧市供過於求而大幅回落。',
+      priceMultiplier: 0.76,
+      stockMultiplier: 1.35,
+      kind: 'bumper',
+    },
+    {
+      id: 'autumn_drought',
+      title: '秋旱歉收',
+      description: '入秋久旱，原本期待的秋收大減，糧倉吃緊、市價逆勢上揚。',
+      priceMultiplier: 1.3,
+      stockMultiplier: 0.74,
+      kind: 'disaster',
+    },
+  ],
+  winter: [
+    {
+      id: 'winter_blizzard',
+      title: '嚴冬雪災',
+      description: '大雪封道、朔風凜冽，運糧車隊難以通行，冬季糧價節節攀升。',
+      priceMultiplier: 1.4,
+      stockMultiplier: 0.68,
+      kind: 'disaster',
+    },
+    {
+      id: 'winter_mild',
+      title: '暖冬倉實',
+      description: '今冬氣候溫和、道途暢通，商販踴躍運糧入市，價格較往年平抑。',
+      priceMultiplier: 0.88,
+      stockMultiplier: 1.15,
+      kind: 'bumper',
+    },
+  ],
+};
+
 function deterministicWave(seed: number): number {
   const s = Math.sin(seed * 12.9898) * 43758.5453;
   return s - Math.floor(s);
@@ -676,10 +836,21 @@ export function createMarketState(
     priceMultipliers[id] = Math.round(Math.max(0.75, Math.min(1.48, mult)) * 100) / 100;
   });
 
+  let grainEvent: GrainMarketEvent | null = null;
+  if (turn > 1) {
+    const grainRoll = deterministicWave(turn * 71 + 19);
+    if (grainRoll < 0.55) {
+      const pool = SEASONAL_GRAIN_EVENTS[season];
+      const idx = Math.floor(deterministicWave(turn * 113 + 7) * pool.length) % pool.length;
+      grainEvent = pool[idx];
+    }
+  }
+
   return {
     priceMultipliers,
     trends,
     recentSupply,
+    grainEvent,
   };
 }
 

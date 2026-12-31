@@ -3,6 +3,7 @@ import { Package, Store, X } from 'lucide-react';
 import { SPECIALTIES } from '../data/trade';
 import {
   ensureCityWarehouse,
+  getCityGrainPriceInfo,
   getCityMarketCatalog,
   MILITARY_STOCK_LABELS,
   type MarketItemEntry,
@@ -37,6 +38,11 @@ export const CityMarketModal: React.FC<CityMarketModalProps> = ({
 
   const wh = useMemo(() => (city ? ensureCityWarehouse(city) : null), [city]);
   const catalog = useMemo(() => getCityMarketCatalog(state, cityId), [state, cityId]);
+  const grainInfo = useMemo(() => getCityGrainPriceInfo(state, cityId), [state, cityId]);
+  const grainEvent = state.market?.grainEvent ?? null;
+
+  const formatUnitPrice = (price: number): string =>
+    price < 10 && !Number.isInteger(price) ? price.toFixed(2) : String(price);
 
   if (!city || !faction || !wh) return null;
 
@@ -131,6 +137,92 @@ export const CityMarketModal: React.FC<CityMarketModalProps> = ({
             </button>
           </div>
 
+          {tab === 'goods' && (
+            <div
+              className="panel-card"
+              style={{
+                marginBottom: 10,
+                padding: '8px 12px',
+                borderColor:
+                  grainEvent?.kind === 'disaster'
+                    ? 'rgba(229,115,115,0.45)'
+                    : grainEvent?.kind === 'bumper'
+                      ? 'rgba(156,209,119,0.45)'
+                      : undefined,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  fontSize: 12.5,
+                }}
+              >
+                <span>
+                  <strong style={{ color: '#f0c067' }}>本季糧市行情：</strong>
+                  綜合倍率{' '}
+                  <strong
+                    style={{
+                      color:
+                        grainInfo.totalMultiplier > 1.05
+                          ? '#ff9e80'
+                          : grainInfo.totalMultiplier < 0.95
+                            ? '#9cd177'
+                            : '#ffe5a3',
+                    }}
+                  >
+                    ×{grainInfo.totalMultiplier.toFixed(2)}
+                  </strong>
+                </span>
+                <span style={{ fontSize: 12 }}>
+                  買入 <strong style={{ color: '#ffe375' }}>{formatUnitPrice(grainInfo.buyPrice)} 金/石</strong>
+                  {' ｜ '}
+                  賣出 <strong style={{ color: '#9cd177' }}>{formatUnitPrice(grainInfo.sellPrice)} 金/石</strong>
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                {grainInfo.factors.map((f, idx) => {
+                  const isHigh = f.multiplier > 1.01;
+                  const isLow = f.multiplier < 0.99;
+                  return (
+                    <span
+                      key={`${f.label}_${idx}`}
+                      style={{
+                        fontSize: 11,
+                        padding: '2px 7px',
+                        borderRadius: 4,
+                        background: isHigh
+                          ? 'rgba(229,115,115,0.18)'
+                          : isLow
+                            ? 'rgba(156,209,119,0.18)'
+                            : 'rgba(255,255,255,0.08)',
+                        border: `1px solid ${
+                          isHigh
+                            ? 'rgba(229,115,115,0.45)'
+                            : isLow
+                              ? 'rgba(156,209,119,0.45)'
+                              : 'rgba(255,255,255,0.16)'
+                        }`,
+                        color: isHigh ? '#ffb3a7' : isLow ? '#b8e896' : '#e0d6c2',
+                      }}
+                    >
+                      {f.label} ×{f.multiplier.toFixed(2)}
+                    </span>
+                  );
+                })}
+              </div>
+              {grainEvent && (
+                <div style={{ marginTop: 5, fontSize: 11.5, color: '#d8c298' }}>
+                  {grainEvent.kind === 'disaster' ? '天災快報：' : '豐年快報：'}
+                  {grainEvent.description}
+                </div>
+              )}
+            </div>
+          )}
+
           <table className="san11-picker-table">
             <thead>
               <tr>
@@ -148,6 +240,8 @@ export const CityMarketModal: React.FC<CityMarketModalProps> = ({
                 const key = `${entry.kind}_${entry.specialtyId ?? ''}`;
                 const qty = qtyMap[key] ?? defaultQtyFor(entry);
                 const owned = ownedForEntry(entry);
+                const buyTotal = Math.ceil(entry.buyPrice * qty);
+                const sellTotal = Math.floor(entry.sellPrice * qty);
                 return (
                   <tr key={key}>
                     <td>
@@ -158,29 +252,49 @@ export const CityMarketModal: React.FC<CityMarketModalProps> = ({
                     </td>
                     <td>{entry.stock.toLocaleString()} {entry.unit}</td>
                     <td>{owned.toLocaleString()} {entry.unit}</td>
-                    <td style={{ color: '#ffe375' }}>{entry.buyPrice} 金</td>
-                    <td style={{ color: '#9cd177' }}>{entry.sellPrice} 金</td>
+                    <td style={{ color: '#ffe375' }}>{formatUnitPrice(entry.buyPrice)} 金</td>
+                    <td style={{ color: '#9cd177' }}>{formatUnitPrice(entry.sellPrice)} 金</td>
                     <td>
-                      <input
-                        type="number"
-                        min={1}
-                        className="input-field"
-                        style={{ width: 72, padding: '2px 6px' }}
-                        value={qty}
-                        onChange={(e) =>
-                          setQtyMap((prev) => ({
-                            ...prev,
-                            [key]: Math.max(1, Number(e.target.value) || 1),
-                          }))
-                        }
-                      />
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        <input
+                          type="number"
+                          min={1}
+                          className="input-field"
+                          style={{ width: 76, padding: '2px 6px' }}
+                          value={qty}
+                          onChange={(e) =>
+                            setQtyMap((prev) => ({
+                              ...prev,
+                              [key]: Math.max(1, Number(e.target.value) || 1),
+                            }))
+                          }
+                        />
+                        {entry.kind === 'food' && (
+                          <div style={{ display: 'flex', gap: 3 }}>
+                            {[100, 500, 1000].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                className="btn btn-sm"
+                                style={{ padding: '1px 4px', fontSize: 10 }}
+                                onClick={() => setQtyMap((prev) => ({ ...prev, [key]: preset }))}
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div style={{ fontSize: 10.5, color: '#c8b693', whiteSpace: 'nowrap' }}>
+                          買 {buyTotal.toLocaleString()} / 賣 {sellTotal.toLocaleString()} 金
+                        </div>
+                      </div>
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 5 }}>
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          disabled={!entry.available || entry.stock < qty || faction.gold < Math.ceil(entry.buyPrice * qty)}
+                          disabled={!entry.available || entry.stock < qty || faction.gold < buyTotal}
                           onClick={() =>
                             onTrade(cityId, {
                               action: 'buy',
@@ -195,7 +309,7 @@ export const CityMarketModal: React.FC<CityMarketModalProps> = ({
                         <button
                           type="button"
                           className="btn btn-sm"
-                          disabled={owned < qty}
+                          disabled={owned < qty || sellTotal <= 0}
                           onClick={() =>
                             onTrade(cityId, {
                               action: 'sell',

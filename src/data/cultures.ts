@@ -402,11 +402,11 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
   road: {
     action: 'road',
     label: '修築街道',
-    goldCost: 60,
-    foodCost: 20,
-    apCost: 1,
+    goldCost: 150,
+    foodCost: 80,
+    apCost: 3,
     allowedTerrains: ['plains', 'steppe', 'forest', 'desert', 'hills', 'tundra'],
-    summary: '使該格移動消耗降為 0.5；串聯都市後可增加每季商業與商隊移動速度。',
+    summary: '使該格移動消耗降為 0.5；串聯都市與野外特產可增加商業與商隊移動速度。',
   },
   demolish_road: {
     action: 'demolish_road',

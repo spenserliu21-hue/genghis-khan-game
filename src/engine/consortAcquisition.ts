@@ -169,6 +169,18 @@ export interface CapturedGeneralMeta {
  * - 若俘虜有配偶的武將：55% 機率捕獲其夫人。
  * 勝方為玩家時排入 pendingConsortOffers 交由玩家決定；勝方為 AI 且符合倫常時直接納入後宮。
  */
+function sanitizeTransferredConsort(consort: Consort): Consort {
+  const next: Consort = { ...consort };
+  delete next.pregnantUntilTurn;
+  delete next.pregnancyFatherId;
+  return next;
+}
+
+function appendDismissedConsortId(list: string[] | undefined, consortId: string): string[] {
+  const base = list ?? [];
+  return base.includes(consortId) ? base : [...base, consortId];
+}
+
 export function collectBattleCapturedConsorts(
   state: GameState,
   winnerFactionId: string,
@@ -202,10 +214,10 @@ export function collectBattleCapturedConsorts(
       winnerFactionId,
       consort
     );
-    const tagged: Consort = {
+    const tagged: Consort = sanitizeTransferredConsort({
       ...consort,
       source: consort.source === 'marriage' ? 'marriage' : 'battle_capture',
-    };
+    });
 
     if (isPlayerWinner) {
       offers.push({
@@ -250,17 +262,27 @@ export function collectBattleCapturedConsorts(
       if (enemyHarem.length > 0 && rng() < BATTLE_CAPTURE_RULER_CONSORT_CHANCE) {
         const pickIdx = Math.floor(rng() * enemyHarem.length);
         const picked = enemyHarem[pickIdx];
-        const remaining = enemyHarem.filter((_, i) => i !== pickIdx);
-        nextFactions[originalFactionId] = { ...enemyFaction, harem: remaining };
-        handleCandidate(picked, general.name, originalFactionId);
+        const canAiClaim =
+          isPlayerWinner ||
+          canClaimConsortForRuler({ ...state, factions: nextFactions }, winnerFactionId, picked).allowed;
+        if (canAiClaim) {
+          const remaining = enemyHarem.filter((_, i) => i !== pickIdx);
+          nextFactions[originalFactionId] = { ...enemyFaction, harem: remaining };
+          handleCandidate(picked, general.name, originalFactionId);
+        }
       }
     }
 
     // 2. 俘虜有配偶的武將 → 有機會捕獲其夫人
     const spouse = nextSpouses[general.id];
     if (spouse && rng() < BATTLE_CAPTURE_GENERAL_SPOUSE_CHANCE) {
-      delete nextSpouses[general.id];
-      handleCandidate(spouse, general.name, originalFactionId);
+      const canAiClaim =
+        isPlayerWinner ||
+        canClaimConsortForRuler({ ...state, factions: nextFactions }, winnerFactionId, spouse).allowed;
+      if (canAiClaim) {
+        delete nextSpouses[general.id];
+        handleCandidate(spouse, general.name, originalFactionId);
+      }
     }
   }
 
@@ -300,6 +322,7 @@ export function collectEliminatedFactionConsorts(
   };
   const offers: PendingConsortOffer[] = [];
   const notes: string[] = [];
+  let dismissedConsortIds = [...(state.dismissedConsortIds ?? [])];
   let aiAdded = false;
 
   for (const consort of remainingHarem) {
@@ -309,10 +332,10 @@ export function collectEliminatedFactionConsorts(
       consort,
       { ignoreSpouseBlock: true }
     );
-    const tagged: Consort = {
+    const tagged: Consort = sanitizeTransferredConsort({
       ...consort,
       source: consort.source === 'marriage' ? 'marriage' : 'faction_eliminated',
-    };
+    });
 
     if (isPlayerVictor) {
       offers.push({
@@ -343,6 +366,10 @@ export function collectEliminatedFactionConsorts(
         ],
       };
       notes.push(`「${victor.name}」接收了「${defeated.name}」的妃子「${consort.name}」`);
+    } else {
+      // H6：AI 未收納的前朝妃子顯式記錄為遣散歸鄉，避免憑空消失後被重抽。
+      dismissedConsortIds = appendDismissedConsortId(dismissedConsortIds, consort.id);
+      notes.push(`前朝妃子「${consort.name}」獲遣散歸鄉`);
     }
   }
 
@@ -350,6 +377,7 @@ export function collectEliminatedFactionConsorts(
     state: {
       ...state,
       factions: nextFactions,
+      dismissedConsortIds,
       pendingConsortOffers: [...(state.pendingConsortOffers ?? []), ...offers],
     },
     offers,
@@ -512,6 +540,7 @@ export function resolveConsortOffer(
       state: {
         ...state,
         pendingConsortOffers: remaining,
+        dismissedConsortIds: appendDismissedConsortId(state.dismissedConsortIds, offer.consort.id),
         logs: appendConsortLog(
           state.logs,
           state.year,
@@ -541,13 +570,13 @@ export function resolveConsortOffer(
     return { state, ok: false, error: `國庫資金不足（需要金 ${offer.goldCost}）。` };
   }
 
-  const enrolledConsort: Consort = {
+  const enrolledConsort: Consort = sanitizeTransferredConsort({
     ...offer.consort,
     spouseGeneralId: ruler.id,
     wedYear: state.year,
     affection: Math.max(25, offer.consort.affection ?? 25),
     source: offer.consort.source ?? offer.kind,
-  };
+  });
 
   const label = CONSORT_SOURCE_LABELS[enrolledConsort.source ?? 'battle_capture'];
   const costNote = offer.goldCost > 0 ? `（耗費金 ${offer.goldCost}）` : '';

@@ -19,6 +19,7 @@ import {
   isGeneralBusy,
 } from '../engine/gameEngine';
 import { ensureCityWarehouse } from '../engine/militaryLogistics';
+import { CULTURE_NODE_ORDER } from '../data/cultureTree';
 import { getReachableHexes, hexKey } from '../utils/hex';
 import type { GameState } from '../types/game';
 
@@ -29,7 +30,12 @@ function richMongolWithStock(): GameState {
     ...base,
     factions: {
       ...base.factions,
-      mongol: { ...base.factions.mongol, gold: 50000, food: 50000 },
+      mongol: {
+        ...base.factions.mongol,
+        gold: 50000,
+        food: 50000,
+        unlockedCultureNodes: [...CULTURE_NODE_ORDER],
+      },
     },
     cities: {
       ...base.cities,

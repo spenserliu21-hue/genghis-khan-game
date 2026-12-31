@@ -5,6 +5,11 @@ export const TURNS_PER_MONTH = 2;
 export const TURNS_PER_SEASON = 6;
 export const TURNS_PER_YEAR = 24;
 
+/** 依回合數計算所屬季度編號（每 6 回合為 1 季，用於外交／策略每季限次冷卻）。 */
+export function getSeasonBucket(turn: number): number {
+  return Math.floor((Math.max(1, Math.floor(turn)) - 1) / TURNS_PER_SEASON);
+}
+
 export const HALF_MONTH_LABELS: Record<HalfMonth, string> = {
   early: '上旬',
   late: '下旬',

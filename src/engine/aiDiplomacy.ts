@@ -28,6 +28,7 @@
 import type { Faction, GameState, General, PendingTruceProposal } from '../types/game';
 import { isLoyaltyExempt } from '../types/game';
 import { hexDistance } from '../utils/hex';
+import { TURNS_PER_SEASON } from '../utils/calendar';
 import { mulberry32 } from './tacticalBattle';
 import type { DiplomacyAction, StrategyAction } from './gameEngine';
 import {
@@ -75,7 +76,7 @@ export const AI_SOW_DISCORD_MAX_LOYALTY = 90;
  * 密探偵察將永遠排不到）。 */
 export const AI_RUMOR_MIN_CITY_LOYALTY = 60;
 /** 玩家宣戰回應：玩家宣戰後 N 季內，弱勢 AI 優先議和。 */
-export const AI_PLAYER_WAR_RESPONSE_TURNS = 4;
+export const AI_PLAYER_WAR_RESPONSE_TURNS = 4 * TURNS_PER_SEASON;
 
 /* ---------------- RNG（FNV-1a＋mulberry32） ---------------- */
 

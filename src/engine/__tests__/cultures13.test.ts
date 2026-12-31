@@ -68,12 +68,12 @@ const NEW_CITIES: Record<
   string,
   { col: number; row: number; factionId: string; culture: string; specialtyId: string }
 > = {
-  london: { col: 25, row: 39, factionId: 'north_europe', culture: 'north_european', specialtyId: 'wine_wool' },
+  london: { col: 25, row: 39, factionId: 'north_europe', culture: 'north_european', specialtyId: 'european_wool' },
   copenhagen: { col: 40, row: 33, factionId: 'north_europe', culture: 'north_european', specialtyId: 'amber_honey' },
   stockholm: { col: 47, row: 25, factionId: 'north_europe', culture: 'north_european', specialtyId: 'furs_dairy' },
-  bergen: { col: 36, row: 26, factionId: 'north_europe', culture: 'north_european', specialtyId: 'furs_dairy' },
+  bergen: { col: 36, row: 26, factionId: 'north_europe', culture: 'north_european', specialtyId: 'norwegian_cod' },
   pyongyang: { col: 202, row: 56, factionId: 'goryeo', culture: 'korean', specialtyId: 'korean_ginseng' },
-  gyeongju: { col: 206, row: 61, factionId: 'goryeo', culture: 'korean', specialtyId: 'korean_ginseng' },
+  gyeongju: { col: 206, row: 61, factionId: 'goryeo', culture: 'korean', specialtyId: 'korean_celadon' },
 };
 
 /** 在指定都市附近找一塊可築新城的空地（距離現有都市 ≥3 格，離目標都市最近；

@@ -25,6 +25,7 @@ import { CULTURES, SEASON_LABELS } from '../data/cultures';
 import { getFactionSummary } from '../engine/gameEngine';
 import { HISTORICAL_GENERALS_400 } from '../data/generals400';
 import { defaultMonthForSeason, HALF_MONTH_LABELS } from '../utils/calendar';
+import { getFactionCulturePoints, hasAnyAffordableCultureNode } from '../engine/cultureTree';
 import type { GameState } from '../types/game';
 import { FactionColorButton } from './FactionColorButton';
 
@@ -34,6 +35,7 @@ interface TopBarProps {
   onToggleSound: () => void;
   onEndTurn: () => void;
   onChangeFactionColor?: (factionId: string, color: string, accentColor?: string) => void;
+  onOpenFactionCulture: () => void;
   onOpenCultureTrade: () => void;
   onOpenIntelligence: () => void;
   onOpenDiplomacy: () => void;
@@ -55,6 +57,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSound,
   onEndTurn,
   onChangeFactionColor,
+  onOpenFactionCulture,
   onOpenCultureTrade,
   onOpenIntelligence,
   onOpenDiplomacy,
@@ -76,6 +79,8 @@ export const TopBar: React.FC<TopBarProps> = ({
     ? faction.rulerPortraitUrl || RULER_PORTRAITS[faction.id]
     : undefined;
   const canDiscoverTalent = state.lastTalentDiscoveryYear < state.year;
+  const culturePoints = getFactionCulturePoints(state, state.playerFactionId);
+  const canUnlockCulture = hasAnyAffordableCultureNode(state, state.playerFactionId);
   // Phase 4：王室角標＝待嫁公主數＋未成年王室子嗣數。
   const royalBadge =
     (faction?.princesses?.length ?? 0) +
@@ -203,8 +208,22 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Sparkles size={13} color={canDiscoverTalent ? '#ffe078' : '#9c8a6e'} />
           舉賢{canDiscoverTalent ? '(1)' : ''}
         </button>
-        <button type="button" className="btn btn-sm" onClick={onOpenCultureTrade} title="文化與商隊總覽">
-          <Sparkles size={13} color="#f0c067" />
+        <button
+          type="button"
+          className={`btn btn-sm ${canUnlockCulture ? 'btn-talent-ready' : ''}`}
+          onClick={onOpenFactionCulture}
+          title={`勢力文化典章（目前 ${culturePoints} 文化點${canUnlockCulture ? '，有可解鎖典章！' : ''}）`}
+          style={
+            canUnlockCulture
+              ? { borderColor: 'rgba(255, 216, 107, 0.72)', color: '#ffe89c' }
+              : undefined
+          }
+        >
+          <Sparkles size={13} color={canUnlockCulture ? '#ffe078' : '#d8b468'} />
+          文化 {culturePoints}
+        </button>
+        <button type="button" className="btn btn-sm" onClick={onOpenCultureTrade} title="商隊貿易總覽">
+          <Truck size={13} color="#f0c067" />
           商隊
         </button>
         <button

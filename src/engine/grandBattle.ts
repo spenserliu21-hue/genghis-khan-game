@@ -19,18 +19,24 @@ import type {
   UnitAptitudes,
   UnitType,
 } from '../types/game';
+import { DEMOTED_LOYALTY, isLoyaltyExempt } from '../types/game';
 import { getNeighbors, hexDistance, hexKey, offsetToCube } from '../utils/hex';
 import {
   captureCity,
   consumeCitySabotage,
   getEffectiveGeneralStats,
   occupyCapturedCity,
+  reconcileCityScaleOnPopulationDrop,
 } from './gameEngine';
 import { ensureCityWarehouse } from './militaryLogistics';
+import { getFactionCultureBonuses, grantFactionCulturePoints } from './cultureTree';
+import { wallRepairPerRound } from './tacticalBonuses';
 import {
   applyBattleMasteryToState,
   NEMESIS_KIND_LABELS,
   recordBattleClashRivalry,
+  recordGeneralExecutionFeud,
+  reconcileNemesisOnRecruit,
   type GeneralBattleContribution,
 } from './warProgression';
 
@@ -181,6 +187,17 @@ export interface GrandUnit {
   onWall: boolean;
   synergies: string[];
   acquiredTraits?: AcquiredTraitId[];
+  traits?: string[];
+}
+
+export type GrandCaptiveChoice = 'recruit' | 'ransom' | 'release' | 'execute';
+
+export interface GrandBattleCaptive {
+  unitId: string;
+  generalId: string;
+  generalName: string;
+  factionId: string;
+  source: 'duel' | 'wiped';
 }
 
 export interface GrandReinforcement {
@@ -413,6 +430,8 @@ export interface GrandBattleState {
   fatedPairs?: FatedPair[];
   contributions?: Record<string, GeneralBattleContribution>;
   isAutoResolved?: boolean;
+  capturedGenerals?: GrandBattleCaptive[];
+  tacticDamageMult?: Record<string, number>;
 }
 
 export interface GrandDamageResult {
@@ -447,6 +466,8 @@ export interface GrandBattleSummary {
   absorbedWounded?: number;
   masteryNotes?: string[];
   nemesisNotes?: string[];
+  captiveOutcomes?: string[];
+  goldGained?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -861,8 +882,9 @@ export function buildEngagementPreview(
   let siegeSummary: EngagementPreview['siegeSummary'];
   if (mode === 'siege' && city) {
     const scale = city.scale ?? 1;
-    const wallHp = 1200 + city.defense * 10;
-    const gateHp = 1500 + city.defense * 15;
+    const defWallMult = getFactionCultureBonuses(state, city.factionId).siegeWallHpMult;
+    const wallHp = Math.round((1200 + city.defense * 10) * defWallMult);
+    const gateHp = Math.round((1500 + city.defense * 15) * defWallMult);
     const sab = isSabotagedCity(state, city.id);
     siegeSummary = {
       wallHp,
@@ -1034,7 +1056,8 @@ function generateGrandCells(
   cityDefense: number,
   defenderFactionId: string,
   sabotageOpenedGate: boolean,
-  seed: number
+  seed: number,
+  wallHpMult = 1
 ): GrandCell[][] {
   let rng = seed >>> 0;
   const rand = () => {
@@ -1045,9 +1068,9 @@ function generateGrandCells(
 
   if (mode === 'siege') {
     const cells = makeBlankCells('plains', 0);
-    const wallHp = 1200 + cityDefense * 10;
-    const gateHp = 1500 + cityDefense * 15;
-    const towerHp = 900 + cityDefense * 8;
+    const wallHp = Math.round((1200 + cityDefense * 10) * wallHpMult);
+    const gateHp = Math.round((1500 + cityDefense * 15) * wallHpMult);
+    const towerHp = Math.round((900 + cityDefense * 8) * wallHpMult);
     const granaryHp = 800;
 
     // 外圍樹林點綴
@@ -1474,6 +1497,7 @@ function expandWorldUnitToGrand(
           onWall: false,
           synergies: syms,
           acquiredTraits: gen?.combatMastery?.acquiredTraits ? [...gen.combatMastery.acquiredTraits] : [],
+          traits: gen?.traits ? [...gen.traits] : [],
         };
       });
   }
@@ -1518,6 +1542,7 @@ function expandWorldUnitToGrand(
       onWall: false,
       synergies: syms,
       acquiredTraits: gen?.combatMastery?.acquiredTraits ? [...gen.combatMastery.acquiredTraits] : [],
+      traits: gen?.traits ? [...gen.traits] : [],
     },
   ];
 }
@@ -1570,13 +1595,16 @@ export function createGrandBattle(
   const cityDefense = city?.defense ?? 40;
   const sabotageOpenedGate = Boolean(preview.siegeSummary?.sabotageOpenedGate);
 
+  const defBonuses = getFactionCultureBonuses(state, preview.defenderFactionId);
+  const atkBonuses = getFactionCultureBonuses(state, preview.attackerFactionId);
   const cells = generateGrandCells(
     preview.mode,
     cityScale,
     cityDefense,
     preview.defenderFactionId,
     sabotageOpenedGate,
-    seed
+    seed,
+    defBonuses.siegeWallHpMult
   );
 
   const units: Record<string, GrandUnit> = {};
@@ -1594,9 +1622,13 @@ export function createGrandBattle(
           preview.ambushFactionId !== rawUnit.factionId
             ? 10
             : 0;
+        const moraleBonus =
+          rawUnit.factionId === preview.attackerFactionId
+            ? atkBonuses.startMoraleBonus
+            : defBonuses.startMoraleBonus;
         const unitWithAmbush = {
           ...rawUnit,
-          morale: Math.max(10, rawUnit.morale - ambushHit),
+          morale: Math.min(rawUnit.maxMorale, Math.max(10, rawUnit.morale + moraleBonus - ambushHit)),
         };
         if (e.arriveRound <= 1 && activeCount < GRAND_MAX_ACTIVE_PER_SIDE) {
           let preferred = getEdgeCandidates(e.entryDir);
@@ -1749,6 +1781,10 @@ export function createGrandBattle(
       [preview.attackerFactionId]: buildStrategistState(state, preview.attackerUnits),
       [preview.defenderFactionId]: buildStrategistState(state, preview.defenderUnits),
     },
+    tacticDamageMult: {
+      [preview.attackerFactionId]: atkBonuses.tacticDamageMult,
+      [preview.defenderFactionId]: defBonuses.tacticDamageMult,
+    },
     granaryBurned,
     sabotageOpenedGate,
     phase: 'ongoing',
@@ -1766,6 +1802,7 @@ export function createGrandBattle(
     lockedEngagementId: matchedLock?.id ?? null,
     fatedPairs,
     contributions: {},
+    capturedGenerals: [],
   };
 }
 
@@ -1991,11 +2028,20 @@ function checkGrandVictory(battle: GrandBattleState): GrandBattleState {
   const sideAlive = (factionId: string) =>
     Object.values(battle.units).some(
       (u) => u.factionId === factionId && u.soldiers > 0 && !u.escaped && !u.routed
-    ) || battle.reinforcements.some((r) => r.unit.factionId === factionId);
+    );
 
   const atkAlive = sideAlive(battle.attackerFactionId);
   const defAlive = sideAlive(battle.defenderFactionId);
 
+  if (!atkAlive && !defAlive) {
+    return {
+      ...battle,
+      phase: 'stalemate',
+      winnerFactionId: null,
+      endReason: '雙方兩敗俱傷，皆失再戰之力',
+      log: pushLog(battle, '雙方兩敗俱傷，戰場陷入僵局！'),
+    };
+  }
   if (!defAlive) {
     return {
       ...battle,
@@ -2182,11 +2228,15 @@ export function moveGrandUnit(
     !battle.granaryBurned &&
     unit.factionId === battle.attackerFactionId
   ) {
-    nextBattle = triggerGranaryBurn(nextBattle, col, row);
+    nextBattle = checkGrandVictory(triggerGranaryBurn(nextBattle, col, row));
   }
 
   // 攻方奪取本丸（Keep）即勝利
-  if (dest.terrain === 'keep' && unit.factionId === battle.attackerFactionId) {
+  if (
+    nextBattle.phase === 'ongoing' &&
+    dest.terrain === 'keep' &&
+    unit.factionId === battle.attackerFactionId
+  ) {
     nextBattle = {
       ...nextBattle,
       phase: 'victory',
@@ -2311,17 +2361,37 @@ export function executeFatedDuel(
   battle: GrandBattleState,
   attackerId: string,
   defenderId: string
-): { ok: boolean; battle: GrandBattleState; winnerName?: string; loserName?: string; error?: string } {
+): {
+  ok: boolean;
+  battle: GrandBattleState;
+  tied?: boolean;
+  capturedGeneralId?: string | null;
+  winnerName?: string;
+  loserName?: string;
+  error?: string;
+} {
   const atk = battle.units[attackerId];
   const def = battle.units[defenderId];
   if (!atk || !def || battle.phase !== 'ongoing') {
     return { ok: false, battle, error: '無效的單挑目標。' };
   }
-  if (atk.factionId !== battle.activeFactionId || atk.acted || atk.routed) {
+  if (atk.factionId !== battle.activeFactionId || atk.acted || atk.routed || atk.escaped || atk.soldiers <= 0) {
     return { ok: false, battle, error: '該部隊本回合無法發起單挑。' };
+  }
+  if (atk.factionId === def.factionId) {
+    return { ok: false, battle, error: '不可與友軍單挑。' };
+  }
+  if (def.soldiers <= 0 || def.routed || def.escaped) {
+    return { ok: false, battle, error: '目標無法應戰單挑。' };
+  }
+  if (!atk.isCommander || !def.isCommander) {
+    return { ok: false, battle, error: '單挑需雙方皆為主將。' };
   }
   if (hexDistance(atk, def) > 1) {
     return { ok: false, battle, error: '須鄰接敵軍方可發起宿命單挑。' };
+  }
+  if (atk.ap < 2) {
+    return { ok: false, battle, error: '行動力不足（單挑需 2 AP）。' };
   }
   const atkScore =
     atk.combat +
@@ -2334,24 +2404,65 @@ export function executeFatedDuel(
   const r = mulberry32Next(battle.rngState);
   const atkRoll = atkScore + r.value * 14;
   const defRoll = defScore + (1 - r.value) * 14;
-  const atkWon = atkRoll >= defRoll;
+  const nextAp = Math.max(0, Math.round((atk.ap - 2) * 100) / 100);
+
+  if (Math.abs(atkRoll - defRoll) <= 0.5) {
+    const tiedBattle: GrandBattleState = {
+      ...battle,
+      rngState: r.nextState,
+      units: {
+        ...battle.units,
+        [attackerId]: { ...atk, ap: nextAp, acted: true },
+      },
+      log: pushLog(
+        battle,
+        `【宿命單挑】「${atk.generalName}」與「${def.generalName}」大戰數十合不分勝負，各自收兵。`
+      ),
+    };
+    return { ok: true, tied: true, capturedGeneralId: null, battle: tiedBattle };
+  }
+
+  const atkWon = atkRoll > defRoll;
   const winner = atkWon ? atk : def;
   const loser = atkWon ? def : atk;
-  const shockLoss = Math.min(loser.soldiers - 1, Math.max(20, Math.round(loser.soldiers * 0.15)));
-  const kia = Math.round(shockLoss * 0.6);
-  const wnd = shockLoss - kia;
+  const shockLoss = Math.max(20, Math.round(loser.soldiers * 0.15));
+  const lethal = loser.soldiers - shockLoss <= 0;
+  const captureChance = lethal ? 0.7 : 0.15;
+  const capR = mulberry32Next(r.nextState);
+  const captured = Boolean(loser.generalId) && capR.value < captureChance;
+  const appliedLoss = captured ? Math.min(loser.soldiers - 1, shockLoss) : Math.min(loser.soldiers, shockLoss);
+  const kia = Math.round(Math.max(0, appliedLoss) * 0.6);
+  const wnd = Math.max(0, appliedLoss) - kia;
+
+  const existingCaps = battle.capturedGenerals ?? [];
+  const nextCapturedGenerals: GrandBattleCaptive[] =
+    captured && !existingCaps.some((c) => c.generalId === loser.generalId)
+      ? [
+          ...existingCaps,
+          {
+            unitId: loser.id,
+            generalId: loser.generalId!,
+            generalName: loser.generalName,
+            factionId: loser.factionId,
+            source: 'duel',
+          },
+        ]
+      : existingCaps;
 
   let next: GrandBattleState = {
     ...battle,
-    rngState: r.nextState,
+    rngState: capR.nextState,
+    capturedGenerals: nextCapturedGenerals,
     stats: recordLoss(battle.stats, battle.attackerFactionId, loser.factionId, kia, wnd),
     units: {
       ...battle.units,
-      [attackerId]: { ...atk, acted: true },
+      [attackerId]: { ...atk, ap: nextAp, acted: true },
     },
     log: pushLog(
       battle,
-      `【宿命單挑】「${winner.generalName}」技壓「${loser.generalName}」！勝方士氣 +15，敗方折損 ${shockLoss}、士氣 -30！`
+      captured
+        ? `【宿命單挑】「${winner.generalName}」生擒「${loser.generalName}」！勝方士氣 +15，敗方軍心大亂！`
+        : `【宿命單挑】「${winner.generalName}」技壓「${loser.generalName}」！勝方士氣 +15，敗方折損 ${appliedLoss}、士氣 -30！`
     ),
   };
   next.units[winner.id] = {
@@ -2360,8 +2471,11 @@ export function executeFatedDuel(
   };
   next.units[loser.id] = {
     ...next.units[loser.id],
-    soldiers: Math.max(1, next.units[loser.id].soldiers - shockLoss),
+    soldiers: captured
+      ? Math.max(1, next.units[loser.id].soldiers - Math.max(0, appliedLoss))
+      : Math.max(0, next.units[loser.id].soldiers - Math.max(0, appliedLoss)),
     wounded: next.units[loser.id].wounded + wnd,
+    ...(captured ? { isCommander: false } : {}),
   };
   next = applyMoraleAndChainRout(next, loser.id, 30);
   next = {
@@ -2370,6 +2484,8 @@ export function executeFatedDuel(
   };
   return {
     ok: true,
+    tied: false,
+    capturedGeneralId: captured ? loser.generalId : null,
     battle: checkGrandVictory(next),
     winnerName: winner.generalName,
     loserName: loser.generalName,
@@ -2384,8 +2500,11 @@ export function attackGrandUnit(
 ): { ok: boolean; battle: GrandBattleState; breakdown?: GrandDamageResult; error?: string } {
   const atk = battle.units[attackerId];
   const def = battle.units[defenderId];
-  if (!atk || !def || battle.phase !== 'ongoing') {
+  if (!atk || !def || battle.phase !== 'ongoing' || def.soldiers <= 0 || def.escaped) {
     return { ok: false, battle, error: '無效的攻擊目標。' };
+  }
+  if (atk.factionId === def.factionId) {
+    return { ok: false, battle, error: '不可攻擊友軍。' };
   }
   if (atk.factionId !== battle.activeFactionId) {
     return { ok: false, battle, error: '目前非該勢力行動回合。' };
@@ -2511,6 +2630,9 @@ export function attackGrandStructure(
   col: number,
   row: number
 ): { ok: boolean; battle: GrandBattleState; error?: string } {
+  if (battle.phase !== 'ongoing') {
+    return { ok: false, battle, error: '戰鬥已結束。' };
+  }
   const atk = battle.units[attackerId];
   const cell = getCell(battle, col, row);
   if (!atk || !cell || !isStructureTerrain(cell.terrain) || cell.breached || cell.structureHp <= 0) {
@@ -2562,7 +2684,7 @@ export function attackGrandStructure(
   };
 
   if (breached && cell.terrain === 'granary' && !battle.granaryBurned) {
-    next = triggerGranaryBurn(next, col, row);
+    next = checkGrandVictory(triggerGranaryBurn(next, col, row));
   }
   return { ok: true, battle: next };
 }
@@ -2686,12 +2808,16 @@ export function executeGrandTactic(
         log: pushLog(next, `軍師施展【疑兵混亂】！「${u.generalName}」陷入混亂且士氣 -12！`),
       };
       next = applyMoraleAndChainRout(next, u.id, 12);
+      next = checkGrandVictory(next);
       break;
     }
     case 'ambush_lure': {
       const u = target.unitId ? next.units[target.unitId] : undefined;
       if (!u || u.factionId === factionId) return { ok: false, battle, error: '請選擇敵方部隊。' };
-      const dmg = Math.min(u.soldiers, Math.round(450 + strat.intellect * 4.5));
+      const dmg = Math.min(
+        u.soldiers,
+        Math.round((450 + strat.intellect * 4.5) * (battle.tacticDamageMult?.[factionId] ?? 1))
+      );
       const kia = Math.round(dmg * 0.9);
       const wnd = dmg - kia;
       next = {
@@ -2728,7 +2854,10 @@ export function executeGrandTactic(
         (u) => u.col === col && u.row === row && u.soldiers > 0 && !u.escaped
       );
       if (victim) {
-        const dmg = Math.min(victim.soldiers, Math.round(350 + strat.intellect * 3));
+        const dmg = Math.min(
+          victim.soldiers,
+          Math.round((350 + strat.intellect * 3) * (battle.tacticDamageMult?.[factionId] ?? 1))
+        );
         const kia = Math.round(dmg * 0.9);
         const wnd = dmg - kia;
         next = {
@@ -2753,7 +2882,10 @@ export function executeGrandTactic(
       if (!u || u.factionId === factionId) return { ok: false, battle, error: '請選擇敵方艦隊。' };
       const cells = next.cells.map((r) => r.slice());
       cells[u.row][u.col] = { ...cells[u.row][u.col], fireTurns: 3 };
-      const dmg = Math.min(u.soldiers, Math.round(420 + strat.intellect * 3.5));
+      const dmg = Math.min(
+        u.soldiers,
+        Math.round((420 + strat.intellect * 3.5) * (battle.tacticDamageMult?.[factionId] ?? 1))
+      );
       const kia = Math.round(dmg * 0.9);
       const wnd = dmg - kia;
       next = {
@@ -2886,6 +3018,50 @@ export function endGrandSideTurn(battle: GrandBattleState): GrandBattleState {
       windShiftRound: nextRound + 5,
       log: pushLog(next, `天象變幻！風向轉為【${COMPASS_LABELS[nextDir]}風】！`),
     };
+  }
+
+  // 4b. M1 築城：守方持有「築城」特技且仍在作戰時，每回合修復未破城牆 10% maxHp（僅限城牆）
+  if (next.mode === 'siege') {
+    const hasFortifyDefender = Object.values(next.units).some(
+      (u) =>
+        u.factionId === next.defenderFactionId &&
+        u.soldiers > 0 &&
+        !u.escaped &&
+        !u.routed &&
+        u.traits?.includes('築城')
+    );
+    if (hasFortifyDefender) {
+      let repaired = 0;
+      let repairedCells = 0;
+      const repairedGrid = next.cells.map((row) =>
+        row.map((cell) => {
+          if (
+            cell.terrain === 'wall' &&
+            !cell.breached &&
+            cell.structureHp > 0 &&
+            cell.structureHp < cell.structureMaxHp
+          ) {
+            const amount = Math.min(
+              wallRepairPerRound(cell.structureMaxHp),
+              cell.structureMaxHp - cell.structureHp
+            );
+            if (amount > 0) {
+              repaired += amount;
+              repairedCells += 1;
+              return { ...cell, structureHp: cell.structureHp + amount };
+            }
+          }
+          return cell;
+        })
+      );
+      if (repaired > 0) {
+        next = {
+          ...next,
+          cells: repairedGrid,
+          log: pushLog(next, `城牆自動修復：築城特技修復 ${repaired} 點（${repairedCells} 格）。`),
+        };
+      }
+    }
   }
 
   // 5. 完好守方箭塔自動齊射（射程 3）
@@ -3109,9 +3285,37 @@ export function autoResolveGrandBattle(
 /* 戰後回寫大地圖 GameState                                            */
 /* ------------------------------------------------------------------ */
 
+/** 彙整大戰場戰勝後敗方可供處置的俘虜名單（含單挑生擒與全滅部曲主將）。 */
+export function collectGrandBattleCaptives(battle: GrandBattleState): GrandBattleCaptive[] {
+  if (battle.phase !== 'victory' || !battle.winnerFactionId) return [];
+  const seen = new Set<string>();
+  const result: GrandBattleCaptive[] = [];
+  for (const cap of battle.capturedGenerals ?? []) {
+    if (cap.factionId === battle.winnerFactionId) continue;
+    if (seen.has(cap.generalId)) continue;
+    seen.add(cap.generalId);
+    result.push(cap);
+  }
+  for (const u of Object.values(battle.units)) {
+    if (u.factionId === battle.winnerFactionId) continue;
+    if (u.soldiers > 0 || u.escaped || !u.generalId) continue;
+    if (seen.has(u.generalId)) continue;
+    seen.add(u.generalId);
+    result.push({
+      unitId: u.id,
+      generalId: u.generalId,
+      generalName: u.generalName,
+      factionId: u.factionId,
+      source: 'wiped',
+    });
+  }
+  return result;
+}
+
 export function applyGrandBattleResultToState(
   state: GameState,
-  battle: GrandBattleState
+  battle: GrandBattleState,
+  opts?: { captiveChoices?: Record<string, GrandCaptiveChoice> }
 ): { state: GameState; summary: GrandBattleSummary } {
   let next: GameState = state;
   if (battle.sabotageOpenedGate && battle.targetCityId) {
@@ -3150,8 +3354,15 @@ export function applyGrandBattleResultToState(
 
   const nextUnits = { ...next.units };
   const nextGenerals = { ...next.generals };
+  const nextFactions = { ...next.factions };
+  const nextTreasures = { ...next.treasures };
   const destroyedUnitNames: string[] = [];
   const capturedGeneralNames: string[] = [];
+  const captiveOutcomes: string[] = [];
+  let goldGained = 0;
+
+  const loserCaptives = collectGrandBattleCaptives(battle);
+  const captiveGeneralIdSet = new Set(loserCaptives.map((c) => c.generalId));
 
   for (const [unitId, records] of grouped.entries()) {
     const wu = nextUnits[unitId];
@@ -3161,16 +3372,16 @@ export function applyGrandBattleResultToState(
     if (totalSoldiers <= 0) {
       destroyedUnitNames.push(wu.name);
       delete nextUnits[unitId];
-      // 陣亡部隊將領：撤回己方城或下野
+      // 非被俘將領：撤回己方城或下野（不計入 capturedGeneralNames）
       for (const rec of records) {
         if (!rec.generalId || !nextGenerals[rec.generalId]) continue;
+        if (captiveGeneralIdSet.has(rec.generalId)) continue;
         const g = nextGenerals[rec.generalId];
         const fallbackCity = Object.values(next.cities).find((c) => c.factionId === wu.factionId);
         if (fallbackCity) {
           nextGenerals[g.id] = { ...g, cityId: fallbackCity.id };
         } else {
           nextGenerals[g.id] = { ...g, factionId: null, status: 'wandering', role: 'wandering' };
-          capturedGeneralNames.push(g.name);
         }
       }
       continue;
@@ -3320,13 +3531,92 @@ export function applyGrandBattleResultToState(
     }
   }
 
+  // H3：處理戰勝俘虜四選一（登庸／贖金 +300／釋放／處決）
+  const recruitedCaptiveIds: string[] = [];
+  const executedCaptiveIds: string[] = [];
+  if (battle.phase === 'victory' && battle.winnerFactionId && loserCaptives.length > 0) {
+    const winnerId = battle.winnerFactionId;
+    const winnerCityId = Object.values(next.cities).find((c) => c.factionId === winnerId)?.id ?? null;
+    const playerWon = winnerId === next.playerFactionId;
+    for (const cap of loserCaptives) {
+      const g = nextGenerals[cap.generalId];
+      if (!g || g.status === 'deceased') continue;
+      capturedGeneralNames.push(g.name);
+      const choice: GrandCaptiveChoice = playerWon
+        ? (opts?.captiveChoices?.[cap.generalId] ?? 'release')
+        : 'release';
+      const fallbackCity = Object.values(next.cities).find((c) => c.factionId === cap.factionId);
+      if (choice === 'recruit') {
+        nextGenerals[g.id] = {
+          ...g,
+          status: 'active',
+          factionId: winnerId,
+          cityId: winnerCityId ?? g.cityId,
+          homeCityId: winnerCityId ?? g.homeCityId,
+          loyalty: DEMOTED_LOYALTY,
+          role: isLoyaltyExempt(g) ? 'general' : g.role,
+          isRuler: isLoyaltyExempt(g) ? false : g.isRuler,
+        };
+        recruitedCaptiveIds.push(g.id);
+        captiveOutcomes.push(`${g.name} 登庸入隊（忠誠 ${DEMOTED_LOYALTY}）`);
+      } else if (choice === 'ransom') {
+        const wf = nextFactions[winnerId];
+        if (wf) {
+          nextFactions[winnerId] = { ...wf, gold: wf.gold + 300 };
+          goldGained += 300;
+        }
+        nextGenerals[g.id] = fallbackCity
+          ? { ...g, cityId: fallbackCity.id }
+          : { ...g, factionId: null, status: 'wandering', role: 'wandering', isRuler: false, loyalty: DEMOTED_LOYALTY };
+        captiveOutcomes.push(`${g.name} 贖回，得金 300`);
+      } else if (choice === 'release') {
+        nextGenerals[g.id] = fallbackCity
+          ? { ...g, cityId: fallbackCity.id }
+          : { ...g, factionId: null, status: 'wandering', role: 'wandering', isRuler: false, loyalty: DEMOTED_LOYALTY };
+        captiveOutcomes.push(`${g.name} 已釋放`);
+      } else {
+        for (const tid of g.treasureIds) {
+          if (nextTreasures[tid]) {
+            nextTreasures[tid] = {
+              ...nextTreasures[tid],
+              ownerGeneralId: null,
+              cityId: winnerCityId ?? nextTreasures[tid].cityId,
+            };
+          }
+        }
+        nextGenerals[g.id] = {
+          ...g,
+          status: 'deceased',
+          factionId: null,
+          role: 'wandering',
+          isRuler: false,
+          treasureIds: [],
+        };
+        executedCaptiveIds.push(g.id);
+        captiveOutcomes.push(`${g.name} 已處決`);
+      }
+    }
+  }
+
   next = {
     ...next,
     units: nextUnits,
     generals: nextGenerals,
+    factions: nextFactions,
+    treasures: nextTreasures,
     lockedEngagements: nextLocked,
     pendingBattle: null,
   };
+
+  if (battle.winnerFactionId) {
+    for (const gid of recruitedCaptiveIds) {
+      const rec = reconcileNemesisOnRecruit(next, gid, battle.winnerFactionId);
+      next = rec.state;
+    }
+    for (const gid of executedCaptiveIds) {
+      next = recordGeneralExecutionFeud(next, gid, battle.winnerFactionId);
+    }
+  }
 
   // Phase W4：實戰養成與交手勁敵結算
   const masteryNotes: string[] = [];
@@ -3368,33 +3658,129 @@ export function applyGrandBattleResultToState(
     nemesisNotes.push(...clashRes.notes);
   }
 
-  // 攻城戰勝利 → 佔領都市
+  // 攻城戰勝利 → 佔領都市（否則守城戰損降低城防）
   let capturedCityName: string | null = null;
+  let siegeDefenseWearNote: string | null = null;
   if (
     battle.mode === 'siege' &&
-    battle.phase === 'victory' &&
-    battle.winnerFactionId === battle.attackerFactionId &&
     battle.targetCityId &&
-    next.cities[battle.targetCityId] &&
-    next.cities[battle.targetCityId].factionId !== battle.attackerFactionId
+    next.cities[battle.targetCityId]
   ) {
-    const cityName = next.cities[battle.targetCityId].name;
-    const cap = captureCity(next, battle.targetCityId, battle.attackerFactionId, {
-      seed: battle.seed,
-    });
-    if (cap.ok) {
-      next = cap.state;
-      capturedCityName = cityName;
-      const survivorAtk = Object.values(next.units).find(
-        (u) =>
-          u.factionId === battle.attackerFactionId &&
-          hexDistance(u, next.cities[battle.targetCityId!]) <= 1
-      );
-      if (survivorAtk) {
-        const occ = occupyCapturedCity(next, survivorAtk.id, battle.targetCityId);
-        if (occ.ok) next = occ.state;
+    const targetCityBefore = next.cities[battle.targetCityId];
+    if (
+      battle.phase === 'victory' &&
+      battle.winnerFactionId === battle.attackerFactionId &&
+      targetCityBefore.factionId !== battle.attackerFactionId
+    ) {
+      const cityName = targetCityBefore.name;
+      const conqueredCulture = targetCityBefore.culture;
+      const conquerorCulture = next.factions[battle.attackerFactionId]?.culture;
+      const cap = captureCity(next, battle.targetCityId, battle.attackerFactionId, {
+        seed: battle.seed,
+      });
+      if (cap.ok) {
+        next = cap.state;
+        capturedCityName = cityName;
+        const cpGain = conquerorCulture && conquerorCulture !== conqueredCulture ? 40 : 25;
+        next = grantFactionCulturePoints(next, battle.attackerFactionId, cpGain);
+        const survivorAtk = Object.values(next.units).find(
+          (u) =>
+            u.factionId === battle.attackerFactionId &&
+            hexDistance(u, next.cities[battle.targetCityId!]) <= 1
+        );
+        if (survivorAtk) {
+          const occ = occupyCapturedCity(next, survivorAtk.id, battle.targetCityId);
+          if (occ.ok) next = occ.state;
+        }
+      }
+    } else {
+      // 守住城池或對峙：城牆與城防因戰火受損（降低 6–15，下限 10）
+      let totalStructs = 0;
+      let damagedRatioSum = 0;
+      for (let r = 0; r < GRAND_ROWS; r++) {
+        for (let c = 0; c < GRAND_COLS; c++) {
+          const cell = battle.cells[r][c];
+          if (cell.structureMaxHp > 0) {
+            totalStructs++;
+            damagedRatioSum += 1 - Math.max(0, cell.structureHp) / cell.structureMaxHp;
+          }
+        }
+      }
+      const dmgRatio = totalStructs > 0 ? damagedRatioSum / totalStructs : 0.25;
+      const defLoss = clamp(6 + Math.round(dmgRatio * 9), 6, 15);
+      const oldDef = targetCityBefore.defense;
+      const newDef = Math.max(10, oldDef - defLoss);
+      const popLossRatio = clamp(0.04 + dmgRatio * 0.04, 0.04, 0.08);
+      const minPop = Math.min(targetCityBefore.population, 5000);
+      const nextPop = Math.max(minPop, Math.round(targetCityBefore.population * (1 - popLossRatio)));
+      const popLoss = targetCityBefore.population - nextPop;
+      if (newDef < oldDef || popLoss > 0) {
+        next = {
+          ...next,
+          cities: {
+            ...next.cities,
+            [targetCityBefore.id]: { ...targetCityBefore, defense: newDef, population: nextPop },
+          },
+        };
+        siegeDefenseWearNote = `「${targetCityBefore.name}」守城受損，城防 -${oldDef - newDef}（剩 ${newDef}）、人口 -${popLoss.toLocaleString()}（剩 ${nextPop.toLocaleString()}）`;
+        masteryNotes.push(siegeDefenseWearNote);
+        const recScale = reconcileCityScaleOnPopulationDrop(next, targetCityBefore.id);
+        next = recScale.state;
+        if (recScale.downgraded) {
+          masteryNotes.push(
+            `「${targetCityBefore.name}」規模降至 Lv.${recScale.newScale}${
+              recScale.demolishedCount > 0 ? `，外圈 ${recScale.demolishedCount} 座設施荒廢` : ''
+            }`
+          );
+        }
       }
     }
+  } else if (battle.mode !== 'siege' && battle.centerCol != null && battle.centerRow != null) {
+    // 城池附近發生野戰／渡河／登陸戰：戰火波及 3 格內都市，人口減少 2%–4%
+    const totalCasualties =
+      battle.stats.attackerKIA +
+      battle.stats.defenderKIA +
+      battle.stats.attackerWounded +
+      battle.stats.defenderWounded;
+    const ratio = clamp(0.02 + totalCasualties / 1000000, 0.02, 0.04);
+    const center = { col: battle.centerCol, row: battle.centerRow };
+    const affectedIds: string[] = [];
+    let nextCities = next.cities;
+    let citiesChanged = false;
+    for (const c of Object.values(next.cities)) {
+      if (hexDistance(c, center) > 3) continue;
+      const minPop = Math.min(c.population, 5000);
+      const nextPop = Math.max(minPop, Math.round(c.population * (1 - ratio)));
+      const popLoss = c.population - nextPop;
+      if (popLoss > 0) {
+        if (!citiesChanged) {
+          nextCities = { ...next.cities };
+          citiesChanged = true;
+        }
+        nextCities[c.id] = { ...c, population: nextPop };
+        affectedIds.push(c.id);
+        masteryNotes.push(`戰火波及「${c.name}」，人口 -${popLoss.toLocaleString()}`);
+      }
+    }
+    if (citiesChanged) {
+      next = { ...next, cities: nextCities };
+      for (const cid of affectedIds) {
+        const recScale = reconcileCityScaleOnPopulationDrop(next, cid);
+        next = recScale.state;
+        if (recScale.downgraded) {
+          masteryNotes.push(
+            `「${next.cities[cid].name}」規模降至 Lv.${recScale.newScale}${
+              recScale.demolishedCount > 0 ? `，外圈 ${recScale.demolishedCount} 座設施荒廢` : ''
+            }`
+          );
+        }
+      }
+    }
+  }
+
+  // 會戰勝利勢力文化點獎勵（+10 CP）
+  if (battle.phase === 'victory' && battle.winnerFactionId && !capturedCityName) {
+    next = grantFactionCulturePoints(next, battle.winnerFactionId, 10);
   }
 
   const winnerName = battle.winnerFactionId
@@ -3418,13 +3804,15 @@ export function applyGrandBattleResultToState(
     absorbedWounded,
     masteryNotes,
     nemesisNotes,
+    captiveOutcomes,
+    goldGained,
   };
 
   const logEntry: LogEntry = {
     id: `w3_end_${Date.now()}_${battle.seed}`,
     year: next.year,
     season: next.season as Season,
-    text: `【${GRAND_MODE_LABELS[battle.mode]}】${winnerName}（${summary.endReason}）｜攻損 ${summary.attackerKIA + summary.attackerWounded}、守損 ${summary.defenderKIA + summary.defenderWounded}${capturedCityName ? `｜攻陷「${capturedCityName}」` : ''}。`,
+    text: `【${GRAND_MODE_LABELS[battle.mode]}】${winnerName}（${summary.endReason}）｜攻損 ${summary.attackerKIA + summary.attackerWounded}、守損 ${summary.defenderKIA + summary.defenderWounded}${capturedCityName ? `｜攻陷「${capturedCityName}」` : ''}${siegeDefenseWearNote ? `｜${siegeDefenseWearNote}` : ''}。`,
     type: 'milestone',
   };
 

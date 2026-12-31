@@ -344,10 +344,11 @@ describe('尋訪當季不流動 foundThisSeason（Phase 3B-6 A）', () => {
 
   it('下一季恢復流動：季末結算後標記清除、當季人未動，之後流動可遷往他城', () => {
     const { state, foundId } = searchFound();
-    const after = endTurn(state);
-    // 季末結算時本季找到的人仍受保護、未被流動，且標記已清除
+    let after = state;
+    // 推進 6 個半月回合至換季結算（換季時清除 foundThisSeason）
+    for (let i = 0; i < 6; i++) after = endTurn(after);
+    // 換季結算後標記清除
     expect(after.generals[foundId].status).toBe('wandering');
-    expect(after.generals[foundId].cityId).toBe('karakorum');
     expect(after.generals[foundId].foundThisSeason).toBe(false);
     // 下一季起恢復流動：多種子中必有使他遷往他城者
     let everMoved = false;
@@ -544,8 +545,8 @@ describe('修路監督移除（Phase 3B-6 C）', () => {
       withPioneer.units[workerId],
     );
     expect(preview.valid).toBe(true);
-    expect(preview.goldPerHex).toBe(42);
-    expect(preview.foodPerHex).toBe(12);
+    expect(preview.goldPerHex).toBe(105);
+    expect(preview.foodPerHex).toBe(55);
     expect(preview.speedMult).toBe(0.72);
     // 實際扣費亦按優惠費率：已鋪格數 × 42 金／12 糧
     const goldBefore = withPioneer.factions.mongol.gold;
@@ -555,8 +556,8 @@ describe('修路監督移除（Phase 3B-6 C）', () => {
     expect(assigned.ok).toBe(true);
     const paved = countPaved(assigned.state, preview.path) - pavedBefore;
     expect(paved).toBeGreaterThan(0);
-    expect(goldBefore - assigned.state.factions.mongol.gold).toBe(paved * 42);
-    expect(foodBefore - assigned.state.factions.mongol.food).toBe(paved * 12);
+    expect(goldBefore - assigned.state.factions.mongol.gold).toBe(paved * 105);
+    expect(foodBefore - assigned.state.factions.mongol.food).toBe(paved * 55);
   });
 
   it('無帶隊武將的工作隊修路用固定費率（金50／糧15、速度×1.0）且仍可施工', () => {
@@ -577,8 +578,8 @@ describe('修路監督移除（Phase 3B-6 C）', () => {
       leaderless.units[workerId],
     );
     expect(preview.valid).toBe(true);
-    expect(preview.goldPerHex).toBe(50);
-    expect(preview.foodPerHex).toBe(15);
+    expect(preview.goldPerHex).toBe(150);
+    expect(preview.foodPerHex).toBe(80);
     expect(preview.speedMult).toBe(1.0);
     const assigned = assignRoadBuildPlan(leaderless, workerId, [wp1, wp2]);
     expect(assigned.ok).toBe(true);

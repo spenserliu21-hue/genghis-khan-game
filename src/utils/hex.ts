@@ -182,7 +182,41 @@ export function getReachableHexes(
     return result;
   }
 
-  const queue: Array<{ key: string; cost: number }> = [{ key: startKey, cost: 0 }];
+  const heap: Array<{ key: string; cost: number }> = [{ key: startKey, cost: 0 }];
+  const pushHeap = (item: { key: string; cost: number }) => {
+    heap.push(item);
+    let idx = heap.length - 1;
+    while (idx > 0) {
+      const parentIdx = (idx - 1) >> 1;
+      if (heap[parentIdx].cost <= heap[idx].cost) break;
+      const tmp = heap[parentIdx];
+      heap[parentIdx] = heap[idx];
+      heap[idx] = tmp;
+      idx = parentIdx;
+    }
+  };
+  const popHeap = () => {
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (heap.length > 0) {
+      heap[0] = last;
+      let idx = 0;
+      const len = heap.length;
+      while (true) {
+        let smallest = idx;
+        const left = (idx << 1) + 1;
+        const right = left + 1;
+        if (left < len && heap[left].cost < heap[smallest].cost) smallest = left;
+        if (right < len && heap[right].cost < heap[smallest].cost) smallest = right;
+        if (smallest === idx) break;
+        const tmp = heap[idx];
+        heap[idx] = heap[smallest];
+        heap[smallest] = tmp;
+        idx = smallest;
+      }
+    }
+    return top;
+  };
 
   // Pre-index enemy cities and enemy units for fast blocking check
   const blockedKeys = new Set<string>();
@@ -199,9 +233,8 @@ export function getReachableHexes(
 
   const canCrossOcean = unit.type === 'warship' || Boolean(unit.canCrossOcean);
 
-  while (queue.length > 0) {
-    queue.sort((a, b) => a.cost - b.cost);
-    const current = queue.shift()!;
+  while (heap.length > 0) {
+    const current = popHeap();
     const best = result.get(current.key);
     if (!best || current.cost > best.cost) continue;
 
@@ -224,7 +257,7 @@ export function getReachableHexes(
       const existing = result.get(nKey);
       if (!existing || nextCost < existing.cost) {
         result.set(nKey, { cost: nextCost, parent: current.key });
-        queue.push({ key: nKey, cost: nextCost });
+        pushHeap({ key: nKey, cost: nextCost });
       }
     }
   }

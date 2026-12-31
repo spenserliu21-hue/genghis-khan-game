@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Crown, Ship, Sparkles, Swords, Users, X } from 'lucide-react';
 import { CULTURAL_UNIT_ORDER, UNIT_COSTS } from '../data/cultures';
+import { isUnitUnlockedForFaction } from '../engine/cultureTree';
 import {
   ARMY_SLOT_LABELS,
   formArmyCorps,
@@ -44,16 +45,10 @@ export const ArmyFormationModal: React.FC<ArmyFormationModalProps> = ({
     if (!city) return ['scout' as UnitType];
     const list = COMBAT_TYPES.filter((t) => {
       if (t === 'warship' && !isPort) return false;
-      const req = UNIT_COSTS[t]?.unlockReq;
-      if (!req) return true;
-      return Object.entries(req).every(
-        ([axis, need]) =>
-          typeof need !== 'number' ||
-          (city.cultureLevels[axis as keyof typeof city.cultureLevels] ?? 0) >= need
-      );
+      return isUnitUnlockedForFaction(state, city.factionId, t);
     });
     return list.length > 0 ? list : ['scout' as UnitType];
-  }, [city, isPort]);
+  }, [state, city, isPort]);
 
   const defaultUnitType: UnitType = unlockedTypes.includes('mongol_light_cav')
     ? 'mongol_light_cav'

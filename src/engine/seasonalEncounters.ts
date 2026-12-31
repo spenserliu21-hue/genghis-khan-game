@@ -557,7 +557,8 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
       const bonus = Math.round(preview.foodIncome * 0.35);
       let s = adjustFactionResource(state, factionId, 0, bonus);
       s = patchCity(s, city.id, { loyalty: clamp(city.loyalty + 5, 0, 100) });
-      return { state: s, notes: [`糧 +${bonus}、民忠 +5`] };
+      s = addModifier(s, factionId, 'foodPrice', -0.2, state.turn + 6, 'SE-01');
+      return { state: s, notes: [`糧 +${bonus}、民忠 +5`, '糧價 -20%（1 季）'] };
     },
   },
   {
@@ -580,8 +581,9 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
       if (!city) return { state, notes: ['都市不存在，奇遇未生效'] };
       const preview = calculateCityPreview(state, city.id);
       const loss = Math.round(preview.foodIncome * 0.3);
-      const s = adjustFactionResource(state, factionId, 0, -loss);
-      return { state: s, notes: [`糧 -${loss}、野外部隊 AP -1`] };
+      let s = adjustFactionResource(state, factionId, 0, -loss);
+      s = addModifier(s, factionId, 'foodPrice', 0.35, state.turn + 6, 'SE-02');
+      return { state: s, notes: [`糧 -${loss}、野外部隊 AP -1`, '糧價 +35%（1 季）'] };
     },
   },
   {
@@ -760,7 +762,21 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
         SE07_POPULATION_MIN
       );
       let s = s0;
-      const notes = [`人口 -8%（${city.population}→${newPopulation}）`];
+      const curCityDef = s.cities[city.id]?.defense ?? city.defense;
+      const nextDef = Math.max(10, curCityDef - 10);
+      if (nextDef < curCityDef && s.cities[city.id]) {
+        s = {
+          ...s,
+          cities: {
+            ...s.cities,
+            [city.id]: { ...s.cities[city.id], defense: nextDef },
+          },
+        };
+      }
+      const notes = [
+        `人口 -8%（${city.population}→${newPopulation}）`,
+        ...(nextDef < curCityDef ? [`城防 -${curCityDef - nextDef}（${curCityDef}→${nextDef}）`] : []),
+      ];
       const candidates = getTerritoryFacilityTiles(s, city);
       if (candidates.length > 0) {
         const picked = candidates[Math.floor(rng() * candidates.length)];
@@ -776,6 +792,8 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
       } else {
         notes.push('領土內無設施可毀');
       }
+      s = addModifier(s, city.factionId, 'foodPrice', 0.2, state.turn + 6, 'SE-07');
+      notes.push('糧價 +20%（1 季）');
       return { state: s, notes };
     },
   },
@@ -804,7 +822,7 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
       // 糧食消耗 +15%（2 季）：foodIncome 計時修正（untilTurn = turn + 2，
       // 沿用 EV-20 田稅修正的 untilTurn 口徑）；學堂減半以此修正的存在
       // 與否為準（見 endTurn 步驟 3），不另設欄位。
-      const s = addModifier(
+      let s = addModifier(
         s0,
         factionId,
         'foodIncome',
@@ -812,11 +830,13 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
         state.turn + 2,
         'SE-08'
       );
+      s = addModifier(s, factionId, 'foodPrice', 0.25, state.turn + 6, 'SE-08');
       return {
         state: s,
         notes: [
           `人口 -5%（${city.population}→${newPopulation}）`,
           '糧食消耗 +15%（2 季）、學堂減半（2 季）',
+          '糧價 +25%（1 季）',
         ],
       };
     },

@@ -1042,6 +1042,47 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
             })}
           </div>
 
+          {/* 文化啟迪提示橫幅（Sprint 3） */}
+          {session.lastCultureInspiration && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '7px 12px',
+                borderRadius: 10,
+                background:
+                  'linear-gradient(90deg, rgba(201,166,75,0.22) 0%, rgba(120,86,28,0.28) 100%)',
+                border: '1px solid rgba(235, 198, 102, 0.55)',
+                color: '#fae6ad',
+                fontSize: 12,
+                boxShadow: '0 2px 12px rgba(201,166,75,0.22)',
+              }}
+            >
+              <span style={{ fontSize: 16 }}>✨</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong style={{ color: '#ffd86b' }}>
+                  文化啟迪・「{session.lastCultureInspiration.consortName}」：
+                </strong>
+                <span>{session.lastCultureInspiration.story}</span>
+              </div>
+              <span
+                style={{
+                  whiteSpace: 'nowrap',
+                  padding: '2px 8px',
+                  borderRadius: 99,
+                  background: 'rgba(255, 216, 107, 0.22)',
+                  border: '1px solid rgba(255, 216, 107, 0.5)',
+                  color: '#ffe89c',
+                  fontWeight: 700,
+                  fontSize: 11.5,
+                }}
+              >
+                文化點 +{session.culturePointsEarned ?? session.lastCultureInspiration.amount}
+              </span>
+            </div>
+          )}
+
           {/* 中央電影級 16:9 AVG 影像對話舞台 */}
           <BanquetStage
             session={session}

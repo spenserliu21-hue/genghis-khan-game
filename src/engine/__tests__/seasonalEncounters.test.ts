@@ -685,8 +685,9 @@ describe('SE-07 重稅民變', () => {
 
   it('效果：人口 -8%（下限 1000）、領土內設施真實破壞一處且道路保留', () => {
     const s = revoltSetup(mongolState());
+    const popBefore = s.cities['karakorum'].population;
     const res = enc('SE-07').apply(s, 'mongol', 'karakorum', null, rngVal(0.5));
-    expect(res.state.cities['karakorum'].population).toBe(Math.round(600000 * 0.92));
+    expect(res.state.cities['karakorum'].population).toBe(Math.round(popBefore * 0.92));
     const tile = res.state.tiles[hexKey(167, 36)];
     expect(tile.improvement).toBe('none');
     expect(tile.hasRoad).toBe(true);
@@ -697,8 +698,9 @@ describe('SE-07 重稅民變', () => {
     // 先清除哈拉和林領土內所有既有設施（含 Lv.4 預設鄰近村莊與農田）才算「無設施」。
     let s = clearKarakorumImprovements(mongolState());
     s = patchCity(s, 'karakorum', { loyalty: 40, taxRate: 'high' });
+    const popBefore = s.cities['karakorum'].population;
     const res = enc('SE-07').apply(s, 'mongol', 'karakorum', null, rngVal(0.5));
-    expect(res.state.cities['karakorum'].population).toBe(Math.round(600000 * 0.92));
+    expect(res.state.cities['karakorum'].population).toBe(Math.round(popBefore * 0.92));
     expect(res.notes.join('')).toContain('無設施可毀');
   });
 });

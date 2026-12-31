@@ -40,6 +40,7 @@ import {
   estimateCaravanTrade,
   findIdleGeneralsAtCity,
   getCityAvailableCargos,
+  getCityConstructionLabel,
   getCityUpgradeRequirement,
   getEffectiveGeneralStats,
   getGeneralDuty,
@@ -112,6 +113,11 @@ interface InspectorPanelProps {
   onOpenRosterWandering?: (generalName?: string) => void;
   onOpenTalentDiscovery?: (cityId: string) => void;
   onOpenBanquet?: (cityId: string) => void;
+  onOpenFactionCulture?: () => void;
+  onOpenCityConstruction?: (cityId: string) => void;
+  onCancelCityConstruction?: (cityId: string) => void;
+  onStartCityResearch?: (cityId: string) => void;
+  onCancelCityResearch?: (cityId: string) => void;
   onRewardGold?: (generalId: string) => void;
   onBestowTreasure?: (generalId: string, treasureId: string) => void;
   onTransferGeneral?: (generalId: string, targetCityId: string) => void;
@@ -133,24 +139,6 @@ interface InspectorPanelProps {
   onAbortActiveRoadPlan?: (unitId: string) => void;
 }
 
-const BASE_BUILD_ACTIONS: BuildActionType[] = [
-  'road',
-  'demolish_road',
-  'farm',
-  'pasture',
-  'village',
-  'market',
-  'academy',
-  'new_city',
-];
-
-const SPECIAL_BUILD_ACTIONS: BuildActionType[] = [
-  'caravanserai',
-  'irrigation_canal',
-  'horse_breeding',
-  'citadel',
-];
-
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   state,
   mode,
@@ -161,7 +149,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onBuildAction,
   onDemolishImprovement,
   onRecruitUnit,
-  onInvestCity,
   onDisbandUnit,
   onEnterFriendlyCity,
   onReplaceUnitLeader,
@@ -175,6 +162,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onOpenRosterWandering,
   onOpenTalentDiscovery,
   onOpenBanquet,
+  onOpenFactionCulture,
+  onOpenCityConstruction,
+  onCancelCityConstruction,
+  onStartCityResearch,
+  onCancelCityResearch,
   onRewardGold,
   onBestowTreasure,
   onTransferGeneral,
@@ -196,7 +188,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [genSort, setGenSort] = useState<'loyalty' | 'leadership' | 'combat' | 'intellect' | 'politics'>('loyalty');
   const [selectedTreasureByGen, setSelectedTreasureByGen] = useState<Record<string, string>>({});
   const [selectedCityByGen, setSelectedCityByGen] = useState<Record<string, string>>({});
-  const [buildTab, setBuildTab] = useState<'base' | 'special'>('base');
   const [newCityName, setNewCityName] = useState('');
   const [selectedTradeTargetId, setSelectedTradeTargetId] = useState<string>('');
   const [selectedCargoId, setSelectedCargoId] = useState<SpecialtyId | ''>('');
@@ -305,11 +296,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     }
     return list;
   }, [state, tileCity]);
-  const effectiveInvestExecutorId = investCandidates.some(
-    (c) => c.general.id === investExecutorId
-  )
-    ? investExecutorId
-    : investCandidates[0]?.general.id ?? '';
+  void investCandidates; void investExecutorId; void setInvestExecutorId;
   // 沒有「不指派」：沒武將就不能尋訪；'' 代表尚未選擇，預設智謀最高者
   const effectiveSearchExecutorId = searchCandidates.some(
     (c) => c.general.id === searchExecutorId
@@ -915,90 +902,58 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   );
                 })()}
 
-                <div className="sub-tabs">
-                  <button
-                    type="button"
-                    className={`sub-tab ${buildTab === 'base' ? 'active' : ''}`}
-                    onClick={() => setBuildTab('base')}
-                  >
-                    <Hammer size={12} /> 基礎建設
-                  </button>
-                  <button
-                    type="button"
-                    className={`sub-tab ${buildTab === 'special' ? 'active' : ''}`}
-                    onClick={() => setBuildTab('special')}
-                  >
-                    <Sparkles size={12} /> 文化特色建築
-                  </button>
+                <div
+                  style={{
+                    fontSize: 11,
+                    color: '#d8c5a3',
+                    background: 'rgba(201,166,75,0.1)',
+                    border: '1px solid rgba(201,166,75,0.28)',
+                    borderRadius: 6,
+                    padding: '6px 8px',
+                    marginBottom: 6,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  工作隊專司鋪設／拆除街道（連通野外特產）與建立新城市；農田、牧場、市場、學堂等腹地設施請於都市「都市」選單指派武將興建。
                 </div>
-
-                {buildTab === 'base' ? (
-                  <>
-                    <input
-                      type="text"
-                      className="input-field"
-                      placeholder="築造新都市名稱（留空自動命名）"
-                      value={newCityName}
-                      onChange={(e) => setNewCityName(e.target.value)}
-                    />
-                    <div className="action-grid">
-                      {BASE_BUILD_ACTIONS.map((actionKey) => {
-                        const def = BUILD_ACTIONS[actionKey];
-                        const check = canPerformBuildAction(state, activeUnit.id, actionKey);
-                        return (
-                          <button
-                            key={actionKey}
-                            type="button"
-                            className="build-btn"
-                            disabled={!check.allowed}
-                            title={def.summary}
-                            onClick={() => {
-                              onBuildAction(
-                                activeUnit.id,
-                                actionKey,
-                                actionKey === 'new_city' ? newCityName : undefined
-                              );
-                              if (actionKey === 'new_city') setNewCityName('');
-                            }}
-                          >
-                            <span className="build-btn-title">{def.label}</span>
-                            <span className="build-btn-cost">
-                              金{def.goldCost} · 糧{def.foodCost} · AP{def.apCost}
-                            </span>
-                            {!check.allowed && check.reason && (
-                              <span className="build-btn-reason">{check.reason}</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                ) : (
-                  <div className="action-grid">
-                    {SPECIAL_BUILD_ACTIONS.map((actionKey) => {
-                      const def = BUILD_ACTIONS[actionKey];
-                      const check = canPerformBuildAction(state, activeUnit.id, actionKey);
-                      return (
-                        <button
-                          key={actionKey}
-                          type="button"
-                          className="build-btn"
-                          disabled={!check.allowed}
-                          title={def.summary}
-                          onClick={() => onBuildAction(activeUnit.id, actionKey)}
-                        >
-                          <span className="build-btn-title">{def.label}</span>
-                          <span className="build-btn-cost">
-                            金{def.goldCost} · 糧{def.foodCost} · AP{def.apCost}
-                          </span>
-                          {!check.allowed && check.reason && (
-                            <span className="build-btn-reason">{check.reason}</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="築造新都市名稱（留空自動命名）"
+                  value={newCityName}
+                  onChange={(e) => setNewCityName(e.target.value)}
+                />
+                <div className="action-grid">
+                  {(['road', 'demolish_road', 'new_city'] as BuildActionType[]).map((actionKey) => {
+                    const def = BUILD_ACTIONS[actionKey];
+                    const check = canPerformBuildAction(state, activeUnit.id, actionKey);
+                    return (
+                      <button
+                        key={actionKey}
+                        type="button"
+                        className="build-btn"
+                        disabled={!check.allowed}
+                        title={def.summary}
+                        onClick={() => {
+                          onBuildAction(
+                            activeUnit.id,
+                            actionKey,
+                            actionKey === 'new_city' ? newCityName : undefined
+                          );
+                          if (actionKey === 'new_city') setNewCityName('');
+                        }}
+                      >
+                        <span className="build-btn-title">{def.label}</span>
+                        <span className="build-btn-cost">
+                          金{def.goldCost} · 糧{def.foodCost} · AP{def.apCost}
+                        </span>
+                        {!check.allowed && check.reason && (
+                          <span className="build-btn-reason">{check.reason}</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </>
               );
             })()}
@@ -1119,20 +1074,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <>
             <div className="kv-grid">
               <div className="kv-item">
-                <span>農業 / 牧畜</span>
-                <strong>
-                  {tileCity.agriculture} / {tileCity.pastoral}
-                </strong>
+                <span>城防值</span>
+                <strong>{tileCity.defense} / 100</strong>
               </div>
               <div className="kv-item">
-                <span>商業 / 城防</span>
+                <span>駐城武將</span>
                 <strong>
-                  {tileCity.commerce} / {tileCity.defense}
+                  {cityGenerals.length} 位（閒置 {idleCityGeneralCount}）
                 </strong>
               </div>
             </div>
 
-            <div style={{ fontSize: 11.5, color: '#bba98b', lineHeight: 1.45 }}>
+            <div style={{ fontSize: 11.5, color: '#bba98b', lineHeight: 1.5 }}>
               周邊：農 {cityPreview.nearbyFarms} · 牧 {cityPreview.nearbyPastures} · 村{' '}
               {cityPreview.nearbyVillages} · 市 {cityPreview.nearbyMarkets} · 學{' '}
               {cityPreview.nearbyAcademies}
@@ -1142,7 +1095,71 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               {cityPreview.roadConnected
                 ? `聯通 ${cityPreview.connectedCityCount} 城（+${cityPreview.roadBonus}）`
                 : '尚未聯通其他都市'}
+              {cityPreview.roadConnectedSpecialties && cityPreview.roadConnectedSpecialties.length > 0 && (
+                <>
+                  <br />
+                  道路特產：
+                  <span style={{ color: '#f3d485' }}>
+                    {cityPreview.roadConnectedSpecialties
+                      .map((sid) => SPECIALTIES[sid]?.name ?? sid)
+                      .join('、')}
+                    （金 +{cityPreview.roadSpecialtyBonusGold ?? 0}）
+                  </span>
+                </>
+              )}
             </div>
+
+            {(tileCity.constructionJob || tileCity.researchJob) && (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: '#ffe192',
+                  background: 'rgba(201,166,75,0.12)',
+                  border: '1px solid rgba(201,166,75,0.35)',
+                  borderRadius: 7,
+                  padding: '6px 8px',
+                  marginTop: 6,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                {tileCity.constructionJob && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>
+                      督建：{getCityConstructionLabel(tileCity.constructionJob.target)}（剩 {tileCity.constructionJob.remainingTurns} 回合）
+                    </span>
+                    {isPlayerCity && onCancelCityConstruction && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: '1px 6px', fontSize: 10 }}
+                        onClick={() => onCancelCityConstruction(tileCity.id)}
+                      >
+                        中止
+                      </button>
+                    )}
+                  </div>
+                )}
+                {tileCity.researchJob && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>
+                      研鑽：剩 {tileCity.researchJob.remainingTurns} 回合（+{tileCity.researchJob.expectedCp}CP）
+                    </span>
+                    {isPlayerCity && onCancelCityResearch && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: '1px 6px', fontSize: 10 }}
+                        onClick={() => onCancelCityResearch(tileCity.id)}
+                      >
+                        中止
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Phase 3C-2 內應開門：該城被買通有效期內，標示剩餘季數與下次攻城城門 HP。 */}
             {tileCity.sabotagedUntilTurn !== undefined &&
@@ -1160,22 +1177,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               )}
 
-            <div className="culture-bars">
-              {CULTURE_AXIS_ORDER.map((axis) => (
-                <div key={axis} className="culture-bar-item">
-                  <div className="culture-bar-label">
-                    <span>{CULTURE_AXIS_LABELS[axis]}</span>
-                    <span>{tileCity.cultureLevels[axis]}</span>
-                  </div>
-                  <div className="culture-bar-track">
-                    <div
-                      className="culture-bar-fill"
-                      style={{ width: `${tileCity.cultureLevels[axis]}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
+            {isPlayerCity && onOpenFactionCulture && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ width: '100%', marginTop: 6 }}
+                onClick={onOpenFactionCulture}
+              >
+                <Sparkles size={13} color="#ffe078" />
+                開啟勢力文化典章（{state.factions[tileCity.factionId]?.culturePoints ?? 0} 文化點）
+              </button>
+            )}
 
             {cityGenerals.length > 0 && (
               <div className="inspector-generals-box">
@@ -1375,48 +1387,34 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   ))}
                 </div>
 
-                <label style={{ fontSize: 11, color: '#d8c298', display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  <span>內政投資執行武將（必填；太守本人可直接執行，政治 ≥80 或「名相」時成長 +2）</span>
-                  <select
-                    className="input-field"
-                    value={effectiveInvestExecutorId}
-                    disabled={investCandidates.length === 0}
-                    onChange={(e) => setInvestExecutorId(e.target.value)}
-                  >
-                    {investCandidates.map(({ general, politics, isGovernor }) => (
-                      <option key={general.id} value={general.id}>
-                        {general.name}（政{politics}）
-                        {isGovernor ? ' · 太守' : ''}
-                        {general.traits.includes('名相') ? ' · 名相' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {investCandidates.length === 0 && (
-                  <div style={{ fontSize: 11, color: '#f5a599' }}>
-                    此城無可指派的武將（太守或閒置武將），無法進行內政投資。
-                  </div>
-                )}
-
                 <div className="action-grid">
-                  {(
-                    [
-                      ['agriculture', '開墾水利 (農+6)'],
-                      ['pasture', '擴充牧苑 (牧+6)'],
-                      ['commerce', '振興市集 (商+6)'],
-                      ['defense', '修繕城防 (防+6)'],
-                    ] as const
-                  ).map(([focus, label]) => (
+                  {onOpenCityConstruction && (
                     <button
-                      key={focus}
                       type="button"
                       className="btn btn-sm"
-                      disabled={Boolean(tileCity.investedThisTurn) || !effectiveInvestExecutorId}
-                      onClick={() => onInvestCity(tileCity.id, focus, effectiveInvestExecutorId)}
+                      disabled={Boolean(tileCity.constructionJob)}
+                      onClick={() => onOpenCityConstruction(tileCity.id)}
                     >
-                      {label}
+                      <Hammer size={13} />
+                      {tileCity.constructionJob ? '督建中…' : '修繕城防'}
                     </button>
-                  ))}
+                  )}
+                  {onStartCityResearch && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={Boolean(tileCity.researchJob) || cityPreview.nearbyAcademies === 0}
+                      title={cityPreview.nearbyAcademies === 0 ? '須先建學堂' : '產出勢力文化點'}
+                      onClick={() => onStartCityResearch(tileCity.id)}
+                    >
+                      <Sparkles size={13} />
+                      {tileCity.researchJob
+                        ? '研鑽中…'
+                        : cityPreview.nearbyAcademies === 0
+                          ? '興學研鑽（需學堂）'
+                          : '興學研鑽'}
+                    </button>
+                  )}
                 </div>
 
                 <button

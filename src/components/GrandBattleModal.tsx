@@ -3,6 +3,7 @@ import {
   attackGrandStructure,
   attackGrandUnit,
   calculateGrandDamage,
+  collectGrandBattleCaptives,
   COMPASS_DIRS,
   COMPASS_LABELS,
   endGrandSideTurn,
@@ -21,6 +22,7 @@ import {
   runGrandAiTurn,
   type CompassDir,
   type GrandBattleState,
+  type GrandCaptiveChoice,
   type GrandCell,
   type GrandTacticId,
   type GrandUnit,
@@ -39,7 +41,10 @@ import {
 export interface GrandBattleModalProps {
   gameState: GameState;
   initialBattle: GrandBattleState;
-  onFinish: (finishedBattle: GrandBattleState) => void;
+  onFinish: (
+    finishedBattle: GrandBattleState,
+    captiveChoices?: Record<string, GrandCaptiveChoice>
+  ) => void;
   soundEnabled?: boolean;
 }
 
@@ -78,6 +83,7 @@ export const GrandBattleModal: React.FC<GrandBattleModalProps> = ({
   const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
   const [activeTactic, setActiveTactic] = useState<GrandTacticId | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [captiveChoices, setCaptiveChoices] = useState<Record<string, GrandCaptiveChoice>>({});
   const [cameraPreset, setCameraPreset] = useState<BoardCameraRequest | null>(null);
   const [fxList, setFxList] = useState<BattleFx25D[]>([]);
   const fxTimerRef = useRef<number[]>([]);
@@ -733,13 +739,23 @@ export const GrandBattleModal: React.FC<GrandBattleModalProps> = ({
                           pushFx({
                             toCol: enemyUnit.col,
                             toRow: enemyUnit.row,
-                            text: `${res.winnerName} 勝！`,
+                            text: res.tied
+                              ? '平手！'
+                              : res.capturedGeneralId
+                                ? `生擒 ${res.loserName}！`
+                                : `${res.winnerName} 勝！`,
                             color: '#ffe27a',
                             kind: 'text',
                           });
                           checkOutcomeSfx(res.battle, battle.phase);
                           setBattle(res.battle);
-                          setNotice(`【宿命單挑】${res.winnerName} 擊退 ${res.loserName}！`);
+                          setNotice(
+                            res.tied
+                              ? '【宿命單挑】雙方大戰數十合不分勝負，各自收兵。'
+                              : res.capturedGeneralId
+                                ? `【宿命單挑】${res.winnerName} 生擒 ${res.loserName}！`
+                                : `【宿命單挑】${res.winnerName} 擊退 ${res.loserName}！`
+                          );
                         }}
                       >
                         ⚔️ 宿命單挑：{enemyUnit.generalName}
@@ -844,58 +860,147 @@ export const GrandBattleModal: React.FC<GrandBattleModalProps> = ({
         </div>
 
         {/* 戰後結算覆蓋層 */}
-        {battle.phase !== 'ongoing' && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: 'rgba(12,9,6,0.82)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 20,
-            }}
-          >
+        {battle.phase !== 'ongoing' && (() => {
+          const victoryCaptives =
+            battle.phase === 'victory' && battle.winnerFactionId === playerFactionId
+              ? collectGrandBattleCaptives(battle)
+              : [];
+          return (
             <div
               style={{
-                width: 'min(460px, 90vw)',
-                padding: 24,
-                borderRadius: 12,
-                textAlign: 'center',
-                background: 'linear-gradient(180deg, #2b2013 0%, #17120c 100%)',
-                border: '1px solid #d9b45f',
-                boxShadow: '0 20px 60px rgba(0,0,0,0.8)',
+                position: 'absolute',
+                inset: 0,
+                background: 'rgba(12,9,6,0.82)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                zIndex: 20,
               }}
             >
-              <h2 style={{ margin: '0 0 8px', color: '#f3d48c', fontSize: 22 }}>
-                {battle.phase === 'stalemate'
-                  ? '對峙休兵'
-                  : battle.winnerFactionId === playerFactionId
-                    ? '我軍凱旋大勝！'
-                    : '戰敗潰退'}
-              </h2>
-              <p style={{ color: '#e2cfa8', fontSize: 13, margin: '0 0 14px' }}>{battle.endReason}</p>
               <div
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: 8,
-                  marginBottom: 18,
-                  fontSize: 12,
-                  color: '#d8c5a0',
+                  width: 'min(520px, 92vw)',
+                  padding: 24,
+                  borderRadius: 12,
+                  textAlign: 'center',
+                  background: 'linear-gradient(180deg, #2b2013 0%, #17120c 100%)',
+                  border: '1px solid #d9b45f',
+                  boxShadow: '0 20px 60px rgba(0,0,0,0.8)',
                 }}
               >
-                <div>攻方陣亡：{battle.stats.attackerKIA}</div>
-                <div>守方陣亡：{battle.stats.defenderKIA}</div>
-                <div>攻方傷兵：{battle.stats.attackerWounded}</div>
-                <div>守方傷兵：{battle.stats.defenderWounded}</div>
+                <h2 style={{ margin: '0 0 8px', color: '#f3d48c', fontSize: 22 }}>
+                  {battle.phase === 'stalemate'
+                    ? '對峙休兵'
+                    : battle.winnerFactionId === playerFactionId
+                      ? '我軍凱旋大勝！'
+                      : '戰敗潰退'}
+                </h2>
+                <p style={{ color: '#e2cfa8', fontSize: 13, margin: '0 0 14px' }}>{battle.endReason}</p>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: 8,
+                    marginBottom: 14,
+                    fontSize: 12,
+                    color: '#d8c5a0',
+                  }}
+                >
+                  <div>攻方陣亡：{battle.stats.attackerKIA}</div>
+                  <div>守方陣亡：{battle.stats.defenderKIA}</div>
+                  <div>攻方傷兵：{battle.stats.attackerWounded}</div>
+                  <div>守方傷兵：{battle.stats.defenderWounded}</div>
+                </div>
+                {victoryCaptives.length > 0 && (
+                  <div
+                    style={{
+                      textAlign: 'left',
+                      marginBottom: 16,
+                      padding: 10,
+                      borderRadius: 8,
+                      background: 'rgba(0,0,0,0.32)',
+                      border: '1px solid rgba(201,162,82,0.3)',
+                      maxHeight: 180,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#f3d48c', marginBottom: 6 }}>
+                      戰俘處置（共 {victoryCaptives.length} 人）
+                    </div>
+                    {victoryCaptives.map((cap) => {
+                      const current = captiveChoices[cap.generalId] ?? 'release';
+                      const choices: Array<{ id: GrandCaptiveChoice; label: string }> = [
+                        { id: 'recruit', label: '登庸' },
+                        { id: 'ransom', label: '贖金 +300' },
+                        { id: 'release', label: '釋放' },
+                        { id: 'execute', label: '處決' },
+                      ];
+                      return (
+                        <div
+                          key={cap.generalId}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            padding: '4px 0',
+                            borderBottom: '1px solid rgba(255,255,255,0.06)',
+                          }}
+                        >
+                          <span style={{ fontSize: 12, color: '#f5e6c8' }}>
+                            {cap.generalName}
+                            <span style={{ fontSize: 10, color: '#b7a17b', marginLeft: 6 }}>
+                              {cap.source === 'duel' ? '單挑生擒' : '潰滅被俘'}
+                            </span>
+                          </span>
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            {choices.map((ch) => (
+                              <button
+                                key={ch.id}
+                                type="button"
+                                onClick={() =>
+                                  setCaptiveChoices((prev) => ({
+                                    ...prev,
+                                    [cap.generalId]: ch.id,
+                                  }))
+                                }
+                                style={{
+                                  padding: '2px 6px',
+                                  fontSize: 11,
+                                  borderRadius: 4,
+                                  cursor: 'pointer',
+                                  border:
+                                    current === ch.id
+                                      ? '1px solid #ffe494'
+                                      : '1px solid rgba(255,255,255,0.2)',
+                                  background:
+                                    current === ch.id
+                                      ? ch.id === 'execute'
+                                        ? '#9e2e24'
+                                        : '#c9a252'
+                                      : 'rgba(255,255,255,0.06)',
+                                  color: current === ch.id ? '#fff' : '#d8c5a0',
+                                }}
+                              >
+                                {ch.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <button
+                  className="btn-primary"
+                  onClick={() => onFinish(battle, victoryCaptives.length > 0 ? captiveChoices : undefined)}
+                >
+                  確認並返回大地圖
+                </button>
               </div>
-              <button className="btn-primary" onClick={() => onFinish(battle)}>
-                確認並返回大地圖
-              </button>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

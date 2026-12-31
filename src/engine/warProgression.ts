@@ -15,6 +15,7 @@ import type {
   UnitAptitudes,
 } from '../types/game';
 import { hexDistance } from '../utils/hex';
+import { getFactionCultureBonuses } from './cultureTree';
 import { ensureCityWarehouse } from './militaryLogistics';
 
 export const MASTERY_THRESHOLDS: Record<'B' | 'A' | 'S', number> = {
@@ -242,7 +243,7 @@ export function applyBattleMasteryToState(
     if (c.nemesisBonus) {
       expGain = Math.round(expGain * 1.5);
     }
-    const maxCap = c.nemesisBonus ? MAX_EXP_PER_BATTLE + 4 : MAX_EXP_PER_BATTLE;
+    const maxCap = MAX_EXP_PER_BATTLE;
     expGain = clamp(expGain, 0, maxCap);
 
     mastery.exp[c.category] += expGain;
@@ -557,12 +558,13 @@ export function processWarProgressionTurn(state: GameState): GameState {
         .filter((c) => c.factionId === cur.factionId && hexDistance(c, cur) <= 1)
         .sort((a, b) => hexDistance(a, cur) - hexDistance(b, cur))[0];
       if (friendlyCity) {
+        const cultureBonuses = getFactionCultureBonuses(state, cur.factionId);
         const rate = clamp(
           0.25 +
             (friendlyCity.scale - 1) * 0.03 +
-            ((friendlyCity.cultureLevels.scholarship ?? 0) >= 65 ? 0.03 : 0),
+            cultureBonuses.woundedRecoveryBonusPct / 100,
           0.25,
-          0.4
+          0.48
         );
         let overflowToWarehouse = 0;
         const nextDivs = cur.armyCorps.divisions.map((div) => {

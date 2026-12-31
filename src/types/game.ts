@@ -121,6 +121,67 @@ export interface CultureLevels {
 
 export type CultureAxis = keyof CultureLevels;
 
+export type CultureDomainId =
+  | 'agri_pasture'
+  | 'war_tactics'
+  | 'craft_fort'
+  | 'trade_scholar';
+
+export type CultureNodeTier = 'basic' | 'featured' | 'ultimate';
+
+export type CultureNodeId =
+  // 農牧民生 (6 nodes: 2 basic, 3 featured, 1 ultimate)
+  | 'mongol_light_cav_node'
+  | 'desert_camel_node'
+  | 'irrigation_canal_node'
+  | 'horse_breeding_node'
+  | 'elephant_taming'
+  | 'crop_rotation'
+  // 軍武戰術 (10 nodes: 2 basic, 6 featured, 2 ultimate)
+  | 'chinese_heavy_inf_node'
+  | 'european_pikeman_node'
+  | 'mongol_horse_archer_node'
+  | 'kamakura_samurai_node'
+  | 'islamic_mamluk_node'
+  | 'european_knight_node'
+  | 'chinese_crossbow_node'
+  | 'genoese_crossbow_node'
+  | 'kheshig_guard_node'
+  | 'indian_war_elephant_node'
+  // 工巧築城 (6 nodes: 1 basic, 4 featured, 1 ultimate)
+  | 'iron_forging'
+  | 'citadel_node'
+  | 'siege_trebuchet_node'
+  | 'warship_node'
+  | 'master_mason'
+  | 'fire_bomb_squad_node'
+  // 商貿學術 (5 nodes: 1 basic, 2 featured, 2 ultimate)
+  | 'merchant_guild'
+  | 'caravanserai_node'
+  | 'assassin_corps_node'
+  | 'eurasian_academy'
+  | 'standing_army';
+
+export type CityConstructionTarget = Exclude<ImprovementType, 'none'> | 'repair_defense';
+
+export interface CityConstructionJob {
+  target: CityConstructionTarget;
+  generalId: string;
+  totalTurns: number;
+  remainingTurns: number;
+  goldCost: number;
+  foodCost: number;
+  upgradeFrom?: ImprovementType;
+}
+
+export interface CityResearchJob {
+  generalId: string;
+  totalTurns: number;
+  remainingTurns: number;
+  expectedCp: number;
+  goldCost: number;
+}
+
 export type CommodityCategory =
   | 'livestock'
   | 'textile'
@@ -165,7 +226,10 @@ export type SpecialtyId =
   | 'european_wool'
   | 'korean_celadon'
   | 'japanese_katana'
-  | 'steppe_dairy';
+  | 'steppe_dairy'
+  | 'nile_linen'
+  | 'norwegian_cod'
+  | 'caucasian_wine';
 
 export interface MarketTrend {
   title: string;
@@ -175,10 +239,22 @@ export interface MarketTrend {
   multiplier: number;
 }
 
+export interface GrainMarketEvent {
+  id: string;
+  title: string;
+  description: string;
+  /** 糧價倍率（如 1.48 表蝗災大漲、0.76 表大豐收跌價）。 */
+  priceMultiplier: number;
+  /** 糧市每季存貨倍率（如 0.62 表災年減供、1.35 表豐收增供）。 */
+  stockMultiplier: number;
+  kind: 'disaster' | 'bumper';
+}
+
 export interface MarketState {
   priceMultipliers: Record<SpecialtyId, number>;
   trends: MarketTrend[];
   recentSupply: Record<string, number>;
+  grainEvent?: GrainMarketEvent | null;
 }
 
 export interface HexTile {
@@ -243,6 +319,10 @@ export interface City {
   militaryAutoQuota?: MilitaryAutoQuota;
   /** 本季市集可購存貨（依文化圈與商路每季刷新）。 */
   marketStock?: CityMarketStock;
+  /** 進行中的都市腹地興建／修繕城防多回合工程（獨立於軍工督造）。 */
+  constructionJob?: CityConstructionJob | null;
+  /** 進行中的學堂「興學研鑽」多回合工程（獨立於督建與軍工）。 */
+  researchJob?: CityResearchJob | null;
 }
 
 export type MilitaryStockKind =
@@ -802,6 +882,10 @@ export interface Faction {
   /** 連續和平季數（Phase 4，SPEC §4.6 萬國來朝）：以本勢力為中心，所有
    * 存活勢力皆為同盟／附庸且彼此無戰爭時每季 +1，否則歸零；舊存檔遷移補 0。 */
   peaceSeasons?: number;
+  /** 勢力共享文化點（CP）：由興學研鑽、商隊、妃子宴會啟迪、軍工與征戰獲得。 */
+  culturePoints?: number;
+  /** 勢力已解鎖的文化節點清單（全勢力共享，27 節點開放自由解鎖）。 */
+  unlockedCultureNodes?: CultureNodeId[];
 }
 
 /** 勢力計時修正（Phase 3C-3 歷史事件；Phase 3C-4 增 foodIncome）：value 為小數（+0.15 表 +15%）；
@@ -815,7 +899,8 @@ export type FactionModifierKind =
   | 'siegeAttack'
   | 'defense'
   | 'taxIncome'
-  | 'foodIncome';
+  | 'foodIncome'
+  | 'foodPrice';
 
 export interface FactionModifier {
   kind: FactionModifierKind;
@@ -963,6 +1048,8 @@ export interface GameState {
   pendingConsortOffers?: PendingConsortOffer[];
   /** 上次觸發「伊斯蘭商人引介新妃」年度事件的年份（每年最多觸發 1 次；舊存檔遷移補 0）。 */
   lastIslamicMerchantConsortYear?: number;
+  /** 已婉拒／遣散／AI 滅國未收納的后妃資料庫 ID 清單（避免同一人再次被重抽）。 */
+  dismissedConsortIds?: string[];
   /** 同勢力輜重運兵輸送隊（Phase W1）。 */
   supplyConvoys?: Record<string, SupplyConvoy>;
   /** 跨回合對峙交戰殘跡紀錄（Phase W4：保留城牆殘血、破門與焦土）。 */
@@ -1019,6 +1106,10 @@ export interface CityIncomePreview {
   isHarvestTurn?: boolean;
   /** 收成期提示文字（例如「秋收大糧」／「稻作夏收」／「9月秋收」）。 */
   harvestNote?: string;
+  /** 透過道路連通的野外特產清單（歸屬距離最近的連通己方都市）。 */
+  roadConnectedSpecialties?: SpecialtyId[];
+  /** 道路連通特產帶來的額外季節金收入。 */
+  roadSpecialtyBonusGold?: number;
 }
 
 export interface CaravanTradeEstimate {

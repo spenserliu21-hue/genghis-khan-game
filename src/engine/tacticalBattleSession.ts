@@ -44,7 +44,7 @@ import {
   type TacticalUnit,
   type TacticalUnitInput,
 } from './tacticalBattle';
-import { captureCity, consumeCitySabotage, disbandLeaderlessUnits, getAttackBlockReason, getEffectiveGeneralStats, getSiegeGateHp } from './gameEngine';
+import { captureCity, consumeCitySabotage, disbandLeaderlessUnits, getAttackBlockReason, getEffectiveGeneralStats, getSiegeGateHp, reconcileCityScaleOnPopulationDrop } from './gameEngine';
 import { getActiveFactionModifierValue } from './historicalEvents';
 import { runAiFactionTurn } from './tacticalAI';
 import { quickResolveBattle, type WorldMapPositions } from './worldMapBattle';
@@ -1061,6 +1061,12 @@ export function applyBattleResultToState(
     notes: [],
   };
   let newUnits = { ...state.units };
+  let newCaravans = { ...state.caravans };
+  let newSupplyConvoys = { ...(state.supplyConvoys ?? {}) };
+  let newRelations = { ...(state.relations ?? {}) };
+  let newLockedEngagements = { ...(state.lockedEngagements ?? {}) };
+  let newPendingCityCaptures = [...(state.pendingCityCaptures ?? [])];
+  let newPendingConsortOffersFromCapture = [...(state.pendingConsortOffers ?? [])];
   let newGenerals = { ...state.generals };
   let newTreasures = { ...state.treasures };
   let newFactions = { ...state.factions };
@@ -1092,7 +1098,33 @@ export function applyBattleResultToState(
       ) {
         duelCaptiveLoserIds.push(tu.id);
       }
-      newUnits[tu.id] = { ...worldUnit, strength, ap: 0 };
+      let updatedArmyCorps = worldUnit.armyCorps;
+      if (worldUnit.armyCorps && worldUnit.armyCorps.divisions.length > 0) {
+        const prevTotal = worldUnit.armyCorps.divisions.reduce((s, d) => s + Math.max(0, d.soldiers), 0);
+        const scaledDivs = worldUnit.armyCorps.divisions.map((div) => {
+          const share = prevTotal > 0 ? Math.max(0, div.soldiers) / prevTotal : 1 / worldUnit.armyCorps!.divisions.length;
+          return {
+            ...div,
+            soldiers: Math.round(strength * share),
+          };
+        });
+        const diff = strength - scaledDivs.reduce((s, d) => s + d.soldiers, 0);
+        const cmdIdx = Math.max(0, scaledDivs.findIndex((d) => d.slot === 'commander'));
+        scaledDivs[cmdIdx] = {
+          ...scaledDivs[cmdIdx],
+          soldiers: Math.max(1, scaledDivs[cmdIdx].soldiers + diff),
+        };
+        updatedArmyCorps = {
+          ...worldUnit.armyCorps,
+          divisions: scaledDivs,
+        };
+      }
+      newUnits[tu.id] = {
+        ...worldUnit,
+        strength,
+        ap: 0,
+        ...(updatedArmyCorps ? { armyCorps: updatedArmyCorps } : {}),
+      };
       summary.survivorUpdates.push({ unitId: tu.id, name: tu.name, strength });
       if (tu.retreated) summary.retreatedUnitNames.push(tu.name);
     }
@@ -1213,6 +1245,12 @@ export function applyBattleResultToState(
       const interim: GameState = {
         ...state,
         units: newUnits,
+        caravans: newCaravans,
+        supplyConvoys: newSupplyConvoys,
+        relations: newRelations,
+        lockedEngagements: newLockedEngagements,
+        pendingCityCaptures: newPendingCityCaptures,
+        pendingConsortOffers: newPendingConsortOffersFromCapture,
         generals: newGenerals,
         treasures: newTreasures,
         factions: newFactions,
@@ -1223,11 +1261,25 @@ export function applyBattleResultToState(
       const cap = captureCity(interim, opts.siegeCityId, winnerId);
       if (cap.ok) {
         newUnits = { ...cap.state.units };
+        newCaravans = { ...cap.state.caravans };
+        newSupplyConvoys = { ...(cap.state.supplyConvoys ?? {}) };
+        newRelations = { ...(cap.state.relations ?? {}) };
+        newLockedEngagements = { ...(cap.state.lockedEngagements ?? {}) };
+        newPendingCityCaptures = [...(cap.state.pendingCityCaptures ?? [])];
+        newPendingConsortOffersFromCapture = [...(cap.state.pendingConsortOffers ?? [])];
         newGenerals = { ...cap.state.generals };
         newTreasures = { ...cap.state.treasures };
         newFactions = { ...cap.state.factions };
         newCities = { ...cap.state.cities };
         newTiles = { ...cap.state.tiles };
+        const winnerF = newFactions[winnerId];
+        if (winnerF) {
+          const cpGain = winnerF.culture !== city.culture ? 40 : 25;
+          newFactions[winnerId] = {
+            ...winnerF,
+            culturePoints: (winnerF.culturePoints ?? 0) + cpGain,
+          };
+        }
         summary.capturedCityName = city.name;
         summary.notes.push(`攻陷「${city.name}」，都市改屬${summary.winnerName}`);
         const initiator =
@@ -1239,6 +1291,70 @@ export function applyBattleResultToState(
         }
       }
     }
+  } else if (opts.siegeCityId && newCities[opts.siegeCityId] && battle.phase !== 'attacker_won') {
+    const city = newCities[opts.siegeCityId];
+    const defLoss = battle.phase === 'defender_won' ? 8 : 12;
+    const oldDef = city.defense;
+    const newDef = Math.max(10, oldDef - defLoss);
+    const popLossRatio = battle.phase === 'defender_won' ? 0.05 : 0.07;
+    const minPop = Math.min(city.population, 5000);
+    const nextPop = Math.max(minPop, Math.round(city.population * (1 - popLossRatio)));
+    const popLoss = city.population - nextPop;
+    if (newDef < oldDef || popLoss > 0) {
+      newCities[city.id] = { ...city, defense: newDef, population: nextPop };
+      summary.notes.push(
+        `「${city.name}」守城受損，城防 -${oldDef - newDef}（剩 ${newDef}）、人口 -${popLoss.toLocaleString()}`
+      );
+      const rec = reconcileCityScaleOnPopulationDrop(
+        { ...state, cities: newCities, tiles: newTiles, logs: newLogs },
+        city.id
+      );
+      if (rec.downgraded) {
+        newCities = { ...rec.state.cities };
+        newTiles = { ...rec.state.tiles };
+        summary.notes.push(
+          `「${city.name}」規模降至 Lv.${rec.newScale}${
+            rec.demolishedCount > 0 ? `，外圈 ${rec.demolishedCount} 座設施荒廢拆除` : ''
+          }`
+        );
+      }
+    }
+  } else if (!opts.siegeCityId) {
+    // 城池附近發生野戰：戰火波及 3 格內都市，人口減少 2.5%
+    const participantPos = Object.keys(battle.units)
+      .map((id) => state.units[id])
+      .find((u): u is Unit => Boolean(u));
+    if (participantPos) {
+      for (const c of Object.values(newCities)) {
+        if (hexDistance(c, participantPos) > 3) continue;
+        const minPop = Math.min(c.population, 5000);
+        const nextPop = Math.max(minPop, Math.round(c.population * 0.975));
+        const popLoss = c.population - nextPop;
+        if (popLoss > 0) {
+          newCities[c.id] = { ...c, population: nextPop };
+          summary.notes.push(`戰火波及「${c.name}」，人口 -${popLoss.toLocaleString()}`);
+          const rec = reconcileCityScaleOnPopulationDrop(
+            { ...state, cities: newCities, tiles: newTiles, logs: newLogs },
+            c.id
+          );
+          if (rec.downgraded) {
+            newCities = { ...rec.state.cities };
+            newTiles = { ...rec.state.tiles };
+            summary.notes.push(
+              `「${c.name}」規模降至 Lv.${rec.newScale}${
+                rec.demolishedCount > 0 ? `，外圈 ${rec.demolishedCount} 座設施荒廢拆除` : ''
+              }`
+            );
+          }
+        }
+      }
+    }
+  }
+  if (!summary.capturedCityName && winnerId && newFactions[winnerId]) {
+    newFactions[winnerId] = {
+      ...newFactions[winnerId],
+      culturePoints: (newFactions[winnerId].culturePoints ?? 0) + 10,
+    };
   }
 
   // 5. 編年史
@@ -1358,7 +1474,7 @@ export function applyBattleResultToState(
     }
   }
 
-  let finalPendingConsortOffers = [...(state.pendingConsortOffers ?? [])];
+  let finalPendingConsortOffers = [...newPendingConsortOffersFromCapture];
   let finalGeneralSpouses = { ...(state.generalSpouses ?? {}) };
   if (winnerId && capturedMetasForConsorts.length > 0) {
     const consortRes = collectBattleCapturedConsorts(
@@ -1385,6 +1501,11 @@ export function applyBattleResultToState(
     state: {
       ...state,
       units: finalUnits,
+      caravans: newCaravans,
+      supplyConvoys: newSupplyConvoys,
+      relations: newRelations,
+      lockedEngagements: newLockedEngagements,
+      pendingCityCaptures: newPendingCityCaptures,
       generals: newGenerals,
       treasures: newTreasures,
       factions: newFactions,

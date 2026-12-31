@@ -167,7 +167,7 @@ describe('Unit Movement & Work Corps Construction', () => {
       ...state,
       units: {
         ...state.units,
-        [worker.id]: { ...worker, col: farTile.col, row: farTile.row, ap: 4 },
+        [worker.id]: { ...worker, col: farTile.col, row: farTile.row, ap: 6 },
       },
     };
 
@@ -216,7 +216,7 @@ describe('Unit Movement & Work Corps Construction', () => {
       ...state,
       units: {
         ...state.units,
-        [worker.id]: { ...worker, col: testTile.col, row: testTile.row, ap: 4 },
+        [worker.id]: { ...worker, col: testTile.col, row: testTile.row, ap: 6 },
       },
     };
 
@@ -458,9 +458,19 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
       builtHorse.state.tiles[hexKey(steppeTile.col, steppeTile.row)].improvement
     ).toBe('horse_breeding');
 
-    // Simulate trade absorbing European & Chinese culture
+    // Simulate unlocking European knight via faction culture tree
     const boostedState = {
       ...builtHorse.state,
+      factions: {
+        ...builtHorse.state.factions,
+        mongol: {
+          ...builtHorse.state.factions.mongol,
+          unlockedCultureNodes: [
+            ...(builtHorse.state.factions.mongol.unlockedCultureNodes ?? []),
+            'european_knight_node' as const,
+          ],
+        },
+      },
       cities: {
         ...builtHorse.state.cities,
         karakorum: {
@@ -1116,7 +1126,7 @@ describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factio
     ]);
     expect(regularPreview.valid).toBe(true);
     expect(regularPreview.newRoadCount).toBeGreaterThanOrEqual(7);
-    expect(regularPreview.goldPerHex).toBe(50);
+    expect(regularPreview.goldPerHex).toBe(150);
 
     // Give subutai the '開拓' trait and make him the work corps leader ->
     // 15% discount (42g / 12f per hex) + faster speed, applied automatically
@@ -1142,8 +1152,8 @@ describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factio
       state.units[worker.id]
     );
     expect(pioneerPreview.valid).toBe(true);
-    expect(pioneerPreview.goldPerHex).toBe(42);
-    expect(pioneerPreview.foodPerHex).toBe(12);
+    expect(pioneerPreview.goldPerHex).toBe(105);
+    expect(pioneerPreview.foodPerHex).toBe(55);
     expect(pioneerPreview.goldCost).toBeLessThan(regularPreview.goldCost);
 
     // Assign plan (no supervision general anymore) -> immediately starts paving in current turn

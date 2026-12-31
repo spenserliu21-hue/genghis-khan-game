@@ -2,6 +2,7 @@ import { CUSTOM_PORTRAITS } from '../data/assets';
 import { CULTURES, SEASON_LABELS } from '../data/cultures';
 import { HISTORICAL_GENERALS_400 } from '../data/generals400';
 import { createMarketState, SPECIALTIES } from '../data/trade';
+import { buildMigratedCultureNodes, INITIAL_CULTURE_POINTS } from '../engine/cultureTree';
 import { normalizeRelations } from '../engine/gameEngine';
 import { ensureCityWarehouse } from '../engine/militaryLogistics';
 import { defaultMonthForSeason, HALF_MONTH_LABELS } from './calendar';
@@ -106,6 +107,8 @@ export function migrateGameState(raw: GameState): GameState {
       warehouse: ensureCityWarehouse({ ...city, culture }),
       militaryJobs: city.militaryJobs ?? {},
       militaryDoneThisTurn: city.militaryDoneThisTurn ?? {},
+      constructionJob: city.constructionJob ?? null,
+      researchJob: city.researchJob ?? null,
       cultureLevels: {
         ...baseLevels,
         ...city.cultureLevels,
@@ -254,6 +257,14 @@ export function migrateGameState(raw: GameState): GameState {
           crossCultureCaravanTrips:
             typeof f.crossCultureCaravanTrips === 'number' ? f.crossCultureCaravanTrips : 0,
           peaceSeasons: typeof f.peaceSeasons === 'number' ? f.peaceSeasons : 0,
+          culturePoints:
+            typeof f.culturePoints === 'number' ? f.culturePoints : INITIAL_CULTURE_POINTS,
+          unlockedCultureNodes: Array.isArray(f.unlockedCultureNodes)
+            ? f.unlockedCultureNodes
+            : buildMigratedCultureNodes(
+                migrateLegacyCulture(id, f.culture) ?? f.culture,
+                Object.values(cities).filter((c) => c.factionId === id)
+              ),
         },
       ]),
     ),
@@ -294,7 +305,9 @@ export function migrateGameState(raw: GameState): GameState {
     ),
     treasures: raw.treasures ?? {},
     caravans: raw.caravans ?? {},
-    market: raw.market ?? createMarketState(raw.season, raw.turn),
+    market: raw.market
+      ? { ...raw.market, grainEvent: raw.market.grainEvent ?? null }
+      : createMarketState(raw.season, raw.turn),
     // Phase 3C-1：舊存檔缺外交關係層時補預設值（全數中立、關係值 0）；
     // 已有關係者以預設值為底疊加保留（normalizeRelations）。
     relations: normalizeRelations(raw.relations, Object.keys(raw.factions ?? {})),

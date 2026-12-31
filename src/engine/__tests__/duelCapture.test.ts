@@ -237,10 +237,10 @@ function worldDuelSetup(): { state: GameState; attacker: Unit; defender: Unit } 
     (u) => u.factionId === 'mongol' && u.type === 'mongol_light_cav'
   )!;
   const songLeader = findIdleGeneralsAtCity(recA.state, 'chengdu')[0]!;
-  const recD = recruitUnit(recA.state, 'chengdu', 'chinese_crossbow', songLeader.id);
+  const recD = recruitUnit(recA.state, 'chengdu', 'chinese_heavy_inf', songLeader.id);
   expect(recD.ok).toBe(true);
   const defender = Object.values(recD.state.units).find(
-    (u) => u.factionId === 'song' && u.type === 'chinese_crossbow'
+    (u) => u.factionId === 'song' && u.type === 'chinese_heavy_inf'
   )!;
   return { state: recD.state, attacker, defender };
 }

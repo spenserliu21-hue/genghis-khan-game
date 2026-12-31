@@ -243,7 +243,9 @@ describe('尋訪武將 searchGenerals', () => {
     const executor = activeMongolAt(state, 'karakorum');
     const first = searchGenerals(state, { cityId: 'karakorum', executorGeneralId: executor.id, seed: 1 });
     expect(first.ok).toBe(true);
-    const after = endTurn(first.state);
+    let after = first.state;
+    // 推進 6 個半月回合至換季（每城每季限 1 次尋訪）
+    for (let i = 0; i < 6; i++) after = endTurn(after);
     expect(after.cities.karakorum.searchedThisTurn).toBe(false);
     const again = searchGenerals(after, { cityId: 'karakorum', executorGeneralId: executor.id, seed: 1 });
     expect(again.ok).toBe(true);

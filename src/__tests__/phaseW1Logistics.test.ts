@@ -10,14 +10,18 @@ import {
   isGeneralBusy,
   upgradeCityScale,
 } from '../engine/gameEngine';
+import { SEASONAL_GRAIN_EVENTS } from '../data/trade';
+import { SEASONAL_ENCOUNTERS } from '../engine/seasonalEncounters';
 import {
   advanceMilitaryProductionTurn,
   advanceSupplyConvoys,
   cancelMilitaryJob,
   cancelSupplyConvoy,
   dispatchSupplyConvoy,
+  ensureCityMarketStock,
   ensureCityWarehouse,
   executeMilitaryOrder,
+  getCityGrainPriceInfo,
   getCityMarketCatalog,
   getConvoyCapacity,
   interceptSupplyConvoy,
@@ -362,5 +366,148 @@ describe('Phase W1 — 腹地擴張、城市倉庫、六線軍務、市集商貿
     expect(migrated.cities.karakorum.warehouse!.soldiers).toBeGreaterThan(0);
     // 確保 endTurn 可正常推進所有新系統
     expect(() => endTurn(migrated)).not.toThrow();
+  });
+
+  it('6. 四季糧價與買賣價差生效，且秋買冬賣有利潤', () => {
+    const base = createInitialGameState('mongol', 'style_a');
+    const prices = (['autumn', 'summer', 'spring', 'winter'] as const).map((season) => {
+      const s: GameState = {
+        ...base,
+        season,
+        market: { ...base.market, grainEvent: null },
+      };
+      const info = getCityGrainPriceInfo(s, 'karakorum');
+      expect(info.sellPrice).toBeLessThan(info.buyPrice);
+      return info;
+    });
+    const [autumn, summer, spring, winter] = prices;
+    expect(autumn.buyPrice).toBeLessThan(summer.buyPrice);
+    expect(summer.buyPrice).toBeLessThan(spring.buyPrice);
+    expect(spring.buyPrice).toBeLessThan(winter.buyPrice);
+    expect(winter.sellPrice).toBeGreaterThan(autumn.buyPrice);
+  });
+
+  it('7. 天災／豐收糧市事件影響糧價與存貨；賣出不足 1 金被拒絕', () => {
+    const base = richMongol();
+    const locust = SEASONAL_GRAIN_EVENTS.summer.find((e) => e.id === 'summer_locust')!;
+    const bumper = SEASONAL_GRAIN_EVENTS.autumn.find((e) => e.id === 'autumn_bumper')!;
+    const clearCache = (s: GameState): GameState => ({
+      ...s,
+      cities: {
+        ...s.cities,
+        karakorum: { ...s.cities.karakorum, marketStock: undefined },
+      },
+    });
+
+    const neutralState = clearCache({
+      ...base,
+      season: 'summer',
+      market: { ...base.market, grainEvent: null },
+    });
+    const locustState = clearCache({
+      ...base,
+      season: 'summer',
+      market: { ...base.market, grainEvent: locust },
+    });
+    const bumperState = clearCache({
+      ...base,
+      season: 'autumn',
+      market: { ...base.market, grainEvent: bumper },
+    });
+
+    const neutralPrice = getCityGrainPriceInfo(neutralState, 'karakorum');
+    const locustPrice = getCityGrainPriceInfo(locustState, 'karakorum');
+    const bumperPrice = getCityGrainPriceInfo(bumperState, 'karakorum');
+    expect(locustPrice.buyPrice).toBeGreaterThan(neutralPrice.buyPrice);
+    expect(locustPrice.factors.some((f) => f.label === '蝗災肆虐')).toBe(true);
+    expect(ensureCityMarketStock(locustState, 'karakorum').food).toBeLessThan(
+      ensureCityMarketStock(neutralState, 'karakorum').food
+    );
+    expect(bumperPrice.buyPrice).toBeLessThan(neutralPrice.buyPrice);
+    expect(ensureCityMarketStock(bumperState, 'karakorum').food).toBeGreaterThan(
+      ensureCityMarketStock(neutralState, 'karakorum').food
+    );
+
+    const foodBefore = bumperState.factions.mongol.food;
+    const tinySell = tradeCityMarket(bumperState, 'karakorum', {
+      action: 'sell',
+      kind: 'food',
+      quantity: 1,
+    });
+    expect(tinySell.ok).toBe(false);
+    expect(tinySell.state.factions.mongol.food).toBe(foodBefore);
+  });
+
+  it('8. SE-01/02/07/08 連動 foodPrice 修正且同來源去重，並連動戰亂行情', () => {
+    const base = richMongol();
+    const enc = (id: string) => SEASONAL_ENCOUNTERS.find((e) => e.id === id)!;
+    const basePrice = getCityGrainPriceInfo(
+      { ...base, season: 'summer', market: { ...base.market, grainEvent: null } },
+      'karakorum'
+    ).buyPrice;
+
+    const r1 = enc('SE-01').apply(base, 'mongol', 'karakorum', null, () => 0.5).state;
+    const r2 = enc('SE-02').apply(base, 'mongol', 'karakorum', null, () => 0.5).state;
+    const r7 = enc('SE-07').apply(base, 'mongol', 'karakorum', null, () => 0.5).state;
+    const r8 = enc('SE-08').apply(base, 'mongol', 'karakorum', null, () => 0.5).state;
+
+    expect(r1.factions.mongol.modifiers?.some((m) => m.kind === 'foodPrice' && m.source === 'SE-01' && m.value === -0.2)).toBe(true);
+    expect(r2.factions.mongol.modifiers?.some((m) => m.kind === 'foodPrice' && m.source === 'SE-02' && m.value === 0.35)).toBe(true);
+    expect(r7.factions.mongol.modifiers?.some((m) => m.kind === 'foodPrice' && m.source === 'SE-07' && m.value === 0.2)).toBe(true);
+    expect(r8.factions.mongol.modifiers?.some((m) => m.kind === 'foodPrice' && m.source === 'SE-08' && m.value === 0.25)).toBe(true);
+
+    // 同來源去重：兩筆 SE-02 不會疊加成 +70%
+    const dupState: GameState = {
+      ...base,
+      season: 'summer',
+      market: { ...base.market, grainEvent: null },
+      factions: {
+        ...base.factions,
+        mongol: {
+          ...base.factions.mongol,
+          modifiers: [
+            { kind: 'foodPrice', value: 0.35, untilTurn: base.turn + 6, source: 'SE-02' },
+            { kind: 'foodPrice', value: 0.35, untilTurn: base.turn + 6, source: 'SE-02' },
+          ],
+        },
+      },
+    };
+    const dupInfo = getCityGrainPriceInfo(dupState, 'karakorum');
+    expect(dupInfo.factors.filter((f) => f.label === '草原白災')).toHaveLength(1);
+    expect(dupInfo.buyPrice).toBeGreaterThan(basePrice);
+
+    // 交戰中 (+12%) 與敵軍壓境 <= 3 格 (+25%)
+    const warKey = ['jin', 'mongol'].sort().join('|');
+    const atWar: GameState = {
+      ...base,
+      season: 'summer',
+      market: { ...base.market, grainEvent: null },
+      relations: { ...base.relations, [warKey]: { value: -50, status: 'war' } },
+    };
+    const warInfo = getCityGrainPriceInfo(atWar, 'karakorum');
+    expect(warInfo.factors.some((f) => f.label === '戰時軍需徵糧' && f.multiplier === 1.12)).toBe(true);
+
+    const kCity = atWar.cities.karakorum;
+    const besieged: GameState = {
+      ...atWar,
+      units: {
+        ...atWar.units,
+        test_jin_sieger: {
+          id: 'test_jin_sieger',
+          name: '金軍先鋒',
+          type: 'mongol_light_cav',
+          factionId: 'jin',
+          homeCityId: 'zhongdu',
+          col: kCity.col + 2,
+          row: kCity.row,
+          ap: 6,
+          maxAp: 6,
+          strength: 2000,
+        },
+      },
+    };
+    const siegeInfo = getCityGrainPriceInfo(besieged, 'karakorum');
+    expect(siegeInfo.factors.some((f) => f.label === '敵軍壓境搶糧' && f.multiplier === 1.25)).toBe(true);
+    expect(siegeInfo.buyPrice).toBeGreaterThan(warInfo.buyPrice);
   });
 });
