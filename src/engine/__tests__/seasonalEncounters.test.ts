@@ -496,15 +496,14 @@ describe('SE-04 異國工匠投效', () => {
     expect(enc('SE-04').chance!(state, 'mongol', caravan.id, rngVal(0.25))).toBe(false);
   });
 
-  it('效果：出發城工藝 +4、建築 +3；30% 機率獲贈特產金 +200', () => {
+  it('效果：勢力文化點 +35；30% 機率獲贈特產金 +200', () => {
     const { state, caravan } = craftsmanSetup(mongolState());
-    const before = state.cities['karakorum'].cultureLevels;
+    const cpBefore = state.factions['mongol'].culturePoints ?? 0;
     const res = enc('SE-04').apply(state, 'mongol', caravan.id, null, rngVal(0.2));
-    expect(res.state.cities['karakorum'].cultureLevels.craft).toBe(before.craft + 4);
-    expect(res.state.cities['karakorum'].cultureLevels.architecture).toBe(before.architecture + 3);
+    expect(res.state.factions['mongol'].culturePoints).toBe(cpBefore + 35);
     expect(res.state.factions['mongol'].gold).toBe(1050 + 200);
     const res2 = enc('SE-04').apply(state, 'mongol', caravan.id, null, rngVal(0.5));
-    expect(res2.state.cities['karakorum'].cultureLevels.craft).toBe(before.craft + 4);
+    expect(res2.state.factions['mongol'].culturePoints).toBe(cpBefore + 35);
     expect(res2.state.factions['mongol'].gold).toBe(1050);
   });
 
@@ -612,14 +611,14 @@ describe('SE-06 名醫學者過訪', () => {
     expect(enc('SE-06').chance!(s, 'mongol', 'karakorum', rngVal(0.25))).toBe(false);
   });
 
-  it('效果：民忠 +6、學術 +4；駐城高齡將領 deathYear +1（rng<0.5）或 +2（rng≥0.5）', () => {
+  it('效果：民忠 +6、勢力文化點 +20；駐城高齡將領 deathYear +1（rng<0.5）或 +2（rng≥0.5）', () => {
     const s = scholarSetup(mongolState());
-    const before = s.cities['karakorum'].cultureLevels;
+    const cpBefore = s.factions['mongol'].culturePoints ?? 0;
     const res = enc('SE-06').apply(s, 'mongol', 'karakorum', null, rngVal(0.2));
     expect(res.state.cities['karakorum'].loyalty).toBe(
       Math.min(100, s.cities['karakorum'].loyalty + 6)
     );
-    expect(res.state.cities['karakorum'].cultureLevels.scholarship).toBe(before.scholarship + 4);
+    expect(res.state.factions['mongol'].culturePoints).toBe(cpBefore + 20);
     expect(res.state.generals['jebe'].deathYear).toBe(1251);
     const res2 = enc('SE-06').apply(s, 'mongol', 'karakorum', null, rngVal(0.7));
     expect(res2.state.generals['jebe'].deathYear).toBe(1252);
@@ -634,16 +633,15 @@ describe('SE-06 名醫學者過訪', () => {
     expect(res.notes.join('')).toContain('架空長壽');
   });
 
-  it('駐城無高齡將領時只加民忠與學術', () => {
+  it('駐城無高齡將領時只加民忠與勢力文化點', () => {
     const s = placeNearCity(mongolState(), 'karakorum', [[1, 0]], {
       improvement: 'academy',
       ownerFactionId: 'mongol',
     });
+    const cpBefore = s.factions['mongol'].culturePoints ?? 0;
     const res = enc('SE-06').apply(s, 'mongol', 'karakorum', null, rngVal(0.2));
     expect(res.notes.join('')).not.toContain('延壽');
-    expect(res.state.cities['karakorum'].cultureLevels.scholarship).toBe(
-      s.cities['karakorum'].cultureLevels.scholarship + 4
-    );
+    expect(res.state.factions['mongol'].culturePoints).toBe(cpBefore + 20);
   });
 });
 
@@ -755,11 +753,12 @@ describe('SE-08 邊境疫病', () => {
         }
         return s;
       }
-      const before = mongolState().cities['karakorum'].cultureLevels.scholarship;
+      const baseCp = setup(false).factions['mongol'].culturePoints ?? 0;
       const normal = endTurn(setup(false));
-      expect(normal.cities['karakorum'].cultureLevels.scholarship).toBe(before + 2);
       const halved = endTurn(setup(true));
-      expect(halved.cities['karakorum'].cultureLevels.scholarship).toBe(before + 1);
+      expect((normal.factions['mongol'].culturePoints ?? 0) - baseCp).toBeGreaterThan(
+        (halved.factions['mongol'].culturePoints ?? 0) - baseCp
+      );
     },
     20000
   );
@@ -1040,16 +1039,12 @@ describe('SE-12 王室大婚／慶典', () => {
     };
     const beforeKara = s.cities['karakorum'];
     const beforeKeru = s.cities['kerulen'];
+    const cpBefore = s.factions['mongol'].culturePoints ?? 0;
     const res = enc('SE-12').apply(s, 'mongol', undefined, null, rngVal(0.5));
     expect(res.state.factions['mongol'].gold).toBe(1050 - 150);
     expect(res.state.cities['karakorum'].loyalty).toBe(Math.min(100, beforeKara.loyalty + 8));
     expect(res.state.cities['kerulen'].loyalty).toBe(Math.min(100, beforeKeru.loyalty + 8));
-    expect(res.state.cities['karakorum'].cultureLevels.tactics).toBe(
-      Math.min(100, beforeKara.cultureLevels.tactics + 3)
-    );
-    expect(res.state.cities['kerulen'].cultureLevels.tactics).toBe(
-      Math.min(100, beforeKeru.cultureLevels.tactics + 3)
-    );
+    expect(res.state.factions['mongol'].culturePoints).toBe(cpBefore + 25);
     // 國庫不足時不舉行。
     const poor = patchFaction(s, 'mongol', { gold: 100 });
     const res2 = enc('SE-12').apply(poor, 'mongol', undefined, null, rngVal(0.5));
@@ -1097,13 +1092,11 @@ describe('SE-12 王室大婚／慶典', () => {
       expect(after.encounterCounters![royalDebutCounterKey('mongol')]).toBe(2);
       // 次季（春季）評估：以不命中機率種子排除 SE-05／SE-11 干擾，只剩 SE-12。
       const karaLoyalty = after.cities['karakorum'].loyalty;
-      const karaTactics = after.cities['karakorum'].cultureLevels.tactics;
+      const cpBefore = after.factions['mongol'].culturePoints ?? 0;
       const gold = after.factions['mongol'].gold;
       const ev = evaluateSeasonalEncounters(after, missSeed());
       expect(ev.state.cities['karakorum'].loyalty).toBe(Math.min(100, karaLoyalty + 8));
-      expect(ev.state.cities['karakorum'].cultureLevels.tactics).toBe(
-        Math.min(100, karaTactics + 3)
-      );
+      expect(ev.state.factions['mongol'].culturePoints).toBe(cpBefore + 25);
       expect(ev.state.factions['mongol'].gold).toBe(gold - 150);
     },
     20000

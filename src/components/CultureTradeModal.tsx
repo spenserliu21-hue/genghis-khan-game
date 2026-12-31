@@ -13,15 +13,25 @@ import { CULTURAL_UNIT_ORDER, CULTURES, SEASON_LABELS, UNIT_COSTS } from '../dat
 import {
   COMMODITY_CATEGORY_LABELS,
   COMMODITY_CATEGORY_ORDER,
-  CULTURE_AXIS_LABELS,
-  CULTURE_AXIS_ORDER,
   SPECIAL_BUILDING_UNLOCKS,
   SPECIALTIES,
   SPECIALTY_ORDER,
   type SpecialImprovementType,
 } from '../data/trade';
-import { getFactionCultureLevels } from '../engine/gameEngine';
-import { isBuildingUnlockedForFaction, isUnitUnlockedForFaction } from '../engine/cultureTree';
+import {
+  CULTURE_DOMAIN_ORDER,
+  CULTURE_DOMAINS,
+  CULTURE_NODE_ORDER,
+} from '../data/cultureTree';
+import {
+  getDomainLevel,
+  getDomainNodes,
+  getDomainUnlockedCount,
+  getFactionCulturePoints,
+  getFactionUnlockedNodes,
+  isBuildingUnlockedForFaction,
+  isUnitUnlockedForFaction,
+} from '../engine/cultureTree';
 import type { CommodityCategory, GameState } from '../types/game';
 import { CommodityIcon } from './CommodityIcon';
 
@@ -30,6 +40,7 @@ interface CultureTradeModalProps {
   onClose: () => void;
   onFocusHex: (col: number, row: number) => void;
   onCancelCaravan: (caravanId: string) => void;
+  onOpenFactionCulture?: () => void;
 }
 
 const SPECIAL_BUILDING_ORDER: SpecialImprovementType[] = [
@@ -44,12 +55,14 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
   onClose,
   onFocusHex,
   onCancelCaravan,
+  onOpenFactionCulture,
 }) => {
   const [tab, setTab] = useState<'culture' | 'specialties' | 'caravans'>('culture');
   const [categoryFilter, setCategoryFilter] = useState<CommodityCategory | 'all'>('all');
 
   const playerFaction = state.factions[state.playerFactionId];
-  const factionCulture = getFactionCultureLevels(state, state.playerFactionId);
+  const factionCp = getFactionCulturePoints(state, state.playerFactionId);
+  const unlockedNodes = getFactionUnlockedNodes(state, state.playerFactionId);
   const playerCaravans = Object.values(state.caravans).filter(
     (c) => c.factionId === state.playerFactionId
   );
@@ -130,30 +143,52 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
                 <div className="panel-card-title">
                   <span>
                     <Sparkles size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                    {playerFaction?.name} — 八大文化領域（勢力最高水準）
+                    {playerFaction?.name} — 勢力文化典章（{unlockedNodes.size} / {CULTURE_NODE_ORDER.length}・{factionCp.toLocaleString()} CP）
                   </span>
-                  <span className="culture-pill">
-                    {playerFaction ? CULTURES[playerFaction.culture].shortName : ''}文化圈
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span className="culture-pill">
+                      {playerFaction ? CULTURES[playerFaction.culture].shortName : ''}文化圈
+                    </span>
+                    {onOpenFactionCulture && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          onClose();
+                          onOpenFactionCulture();
+                        }}
+                      >
+                        前往文化典章
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <p style={{ margin: 0, fontSize: 12, color: '#bba98b' }}>
-                  派往異文化都市的商隊返航後，會將對方擅長的技術與文化帶回母港，逐步解鎖其他文化圈的奇觀建築與精銳兵種！
+                  透過學堂興學研鑽、異域商隊往返、妃子宴會啟迪與重大事件累積文化點（CP），可於文化典章自由解鎖全歐亞精銳兵種與特殊建築。
                 </p>
                 <div className="culture-bars">
-                  {CULTURE_AXIS_ORDER.map((axis) => (
-                    <div key={axis} className="culture-bar-item">
-                      <div className="culture-bar-label">
-                        <span>{CULTURE_AXIS_LABELS[axis]}</span>
-                        <strong>{factionCulture[axis]}</strong>
+                  {CULTURE_DOMAIN_ORDER.map((domId) => {
+                    const dom = CULTURE_DOMAINS[domId];
+                    const lv = getDomainLevel(state, state.playerFactionId, domId);
+                    const unlocked = getDomainUnlockedCount(state, state.playerFactionId, domId);
+                    const total = getDomainNodes(domId).length;
+                    const passive =
+                      dom.tierPassives.find((p) => p.level === lv)?.label ?? '起步';
+                    return (
+                      <div key={domId} className="culture-bar-item">
+                        <div className="culture-bar-label">
+                          <span>{dom.shortName} Lv.{lv}（{unlocked}/{total}）</span>
+                          <strong style={{ fontSize: 11, color: dom.accentColor }}>{passive}</strong>
+                        </div>
+                        <div className="culture-bar-track">
+                          <div
+                            className="culture-bar-fill"
+                            style={{ width: `${Math.round((unlocked / Math.max(1, total)) * 100)}%`, background: dom.accentColor }}
+                          />
+                        </div>
                       </div>
-                      <div className="culture-bar-track">
-                        <div
-                          className="culture-bar-fill"
-                          style={{ width: `${factionCulture[axis]}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -281,8 +316,9 @@ export const CultureTradeModal: React.FC<CultureTradeModalProps> = ({
                       </div>
                       <div style={{ fontSize: 12, color: '#f0c067', marginTop: 3 }}>
                         <Package size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                        基準 {spec.baseValue} → 本季實價 <strong>{livePrice}</strong> ｜傳播：
-                        {spec.cultureBoosts.map((b) => CULTURE_AXIS_LABELS[b]).join('、')}
+                        基準 {spec.baseValue} → 本季實價 <strong>{livePrice}</strong> ｜類別：
+                        {COMMODITY_CATEGORY_LABELS[spec.category]}
+                        {spec.peakSeason ? ` · 旺季 ${SEASON_LABELS[spec.peakSeason]}` : ''}
                       </div>
                       <div style={{ fontSize: 11.5, color: '#bba98b' }}>
                         產地：

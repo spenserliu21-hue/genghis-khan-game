@@ -3,8 +3,6 @@ import { Trash2, Truck, X } from 'lucide-react';
 import { CULTURES } from '../data/cultures';
 import {
   CARAVAN_COST,
-  CULTURE_AXIS_LABELS,
-  CULTURE_AXIS_ORDER,
   SPECIALTIES,
 } from '../data/trade';
 import { estimateCaravanTrade, getCityAvailableCargos } from '../engine/gameEngine';
@@ -91,11 +89,7 @@ export const CaravanDispatchModal: React.FC<CaravanDispatchModalProps> = ({
         ? '目前無可抵達的陸海商路'
         : null;
 
-  const gainsText = est
-    ? CULTURE_AXIS_ORDER.filter((ax) => (est.cultureGains[ax] ?? 0) > 0)
-        .map((ax) => `${CULTURE_AXIS_LABELS[ax]} +${est.cultureGains[ax]}`)
-        .join('・')
-    : '';
+  const cpReward = est ? est.estimatedCpReward ?? (est.isCrossCulture ? 20 : 8) : 0;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -214,7 +208,7 @@ export const CaravanDispatchModal: React.FC<CaravanDispatchModalProps> = ({
               </div>
               <div>
                 預估單趟收益：<strong style={{ color: '#ffe078' }}>+{est.estimatedGoldPerTrip} 金</strong>
-                {gainsText ? ` ｜ 回程文化傳播：${gainsText}` : ''}
+                {` ｜ 回程文化收益：勢力文化點 +${cpReward}`}
               </div>
             </div>
           )}

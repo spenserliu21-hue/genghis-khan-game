@@ -1123,7 +1123,10 @@ export interface CaravanTradeEstimate {
   estimatedOneWayTurns: number;
   estimatedGoldPerTrip: number;
   isCrossCulture: boolean;
+  /** @deprecated 舊 8 軸已停用，保留空物件供相容。 */
   cultureGains: Partial<CultureLevels>;
+  /** 商隊返航預期發放的勢力文化點（跨文化 20、同文化 8）。 */
+  estimatedCpReward?: number;
   cargoSpecialtyId: SpecialtyId;
   marketMultiplier: number;
   demandFactor: number;

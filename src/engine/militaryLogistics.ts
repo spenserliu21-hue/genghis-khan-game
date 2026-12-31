@@ -320,7 +320,6 @@ export function previewMilitaryOrder(
 
   const wh = ensureCityWarehouse(city);
   const stats = getEffectiveStatsLocal(state, gen);
-  const cl = city.cultureLevels;
   const cultureBonuses = getFactionCultureBonuses(state, city.factionId);
 
   if (kind === 'conscript') {
@@ -384,7 +383,10 @@ export function previewMilitaryOrder(
       stats.politics +
       (hasTrait(gen, '奔襲') || hasTrait(gen, '突擊') ? 20 : 0);
     const baseCap =
-      350 + city.pastoral * 10 + (cl.pasture ?? 0) * 8 + pastureCount * 220;
+      450 +
+      city.scale * 160 +
+      pastureCount * 280 +
+      (city.culture === 'mongol' || city.culture === 'islamic' ? 300 : 0);
     const capMult = (hasHorseSpec ? 1.4 : 1.0) * cultureBonuses.horseCapMult;
     const expectedOutput = Math.round(
       (baseCap * capMult * clamp(0.55 + ability / 260, 0.55, 1.2)) / 20
@@ -424,8 +426,7 @@ export function previewMilitaryOrder(
     const hasIvory = hasWarehouseSpecialty(city, ['southeast_ivory']);
     const cultureOk =
       cultureBonuses.canRecruitElephantsGlobal ||
-      ELEPHANT_CULTURES.has(city.culture) ||
-      ((cl.pasture ?? 0) >= 60 && (cl.tactics ?? 0) >= 55);
+      ELEPHANT_CULTURES.has(city.culture);
     if (!cultureOk && !hasIvory) {
       return baseDeny(
         '需解鎖「馴象牧場」文化典章，或為印度／東南亞文化圈／持有「東南亞象牙」。'
@@ -481,7 +482,7 @@ export function previewMilitaryOrder(
       durationTurns = Math.max(1, durationTurns - cultureBonuses.militaryJobTurnReduction);
     }
     const cultureMult =
-      (0.8 + ((cl.weapons ?? 50) + (cl.craft ?? 50)) / 250) * cultureBonuses.craftOutputMult;
+      (1.0 + (city.scale - 1) * 0.08) * cultureBonuses.craftOutputMult;
     const expectedOutput =
       Math.round(((1500 + ability * 8) * cultureMult * (spec ? 1.25 : 1)) / 50) * 50;
     const goldCost = 220;
@@ -527,7 +528,7 @@ export function previewMilitaryOrder(
       durationTurns = Math.max(1, durationTurns - cultureBonuses.militaryJobTurnReduction);
     }
     const cultureMult =
-      (0.8 + ((cl.architecture ?? 50) + (cl.craft ?? 50)) / 250) * cultureBonuses.craftOutputMult;
+      (1.0 + (city.scale - 1) * 0.08) * cultureBonuses.craftOutputMult;
     const expectedOutput = Math.max(
       10,
       Math.round((10 + ability * 0.08) * cultureMult * (spec ? 1.25 : 1))
@@ -581,7 +582,7 @@ export function previewMilitaryOrder(
     durationTurns = Math.max(1, durationTurns - cultureBonuses.militaryJobTurnReduction);
   }
   const cultureMult =
-    (0.8 + ((cl.craft ?? 50) + (cl.commerce ?? 50)) / 250) * cultureBonuses.craftOutputMult;
+    (1.0 + (city.scale - 1) * 0.08) * cultureBonuses.craftOutputMult;
   const expectedOutput = Math.max(
     8,
     Math.round((8 + ability * 0.065) * cultureMult * (spec ? 1.25 : 1))

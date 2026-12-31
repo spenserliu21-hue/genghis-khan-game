@@ -14,12 +14,13 @@ import {
   X,
 } from 'lucide-react';
 import { CULTURES, UNIT_COSTS } from '../data/cultures';
-import { CULTURE_AXIS_ORDER, SPECIALTIES } from '../data/trade';
+import { SPECIALTIES } from '../data/trade';
+import { CULTURE_NODE_ORDER } from '../data/cultureTree';
+import { getFactionCulturePoints, getFactionUnlockedNodes } from '../engine/cultureTree';
 import {
   calculateCityPreview,
   getEffectiveGeneralStats,
   getFactionAvailableTreasures,
-  getFactionCultureLevels,
   getRelation,
   isGeneralBusy,
   REWARD_GOLD_COST,
@@ -79,7 +80,7 @@ type FactionSortKey =
   | 'food'
   | 'goldIncome'
   | 'foodIncome'
-  | 'avgCulture'
+  | 'cultureNodes'
   | 'prestige'
   | 'relation';
 
@@ -315,16 +316,14 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
       ).length;
       const units = Object.values(state.units).filter((u) => u.factionId === f.id).length;
       const caravans = Object.values(state.caravans).filter((c) => c.factionId === f.id).length;
-      const cLevels = getFactionCultureLevels(state, f.id);
-      const avgCulture = Math.round(
-        CULTURE_AXIS_ORDER.reduce((s, ax) => s + (cLevels[ax] ?? 0), 0) / CULTURE_AXIS_ORDER.length
-      );
+      const unlockedCount = getFactionUnlockedNodes(state, f.id).size;
+      const culturePoints = getFactionCulturePoints(state, f.id);
       // Phase 3C-1：與玩家的關係值／狀態（玩家本國記 null）。
       const relation =
         f.id === state.playerFactionId
           ? null
           : getRelation(state, state.playerFactionId, f.id);
-      return { f, cityCount: fCities.length, population, generals, units, caravans, goldIncome, foodIncome, avgCulture, relation };
+      return { f, cityCount: fCities.length, population, generals, units, caravans, goldIncome, foodIncome, unlockedCount, culturePoints, relation };
     });
 
     const mult = factionSortDir === 'asc' ? 1 : -1;
@@ -352,8 +351,8 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
           return (a.goldIncome - b.goldIncome) * mult;
         case 'foodIncome':
           return (a.foodIncome - b.foodIncome) * mult;
-        case 'avgCulture':
-          return (a.avgCulture - b.avgCulture) * mult;
+        case 'cultureNodes':
+          return ((a.unlockedCount - b.unlockedCount) || (a.culturePoints - b.culturePoints)) * mult;
         case 'prestige':
           return ((a.f.prestige ?? 50) - (b.f.prestige ?? 50)) * mult;
       }
@@ -860,8 +859,8 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                     <th className={`num th-sortable ${factionSortKey === 'foodIncome' ? 'is-sorted' : ''}`} onClick={() => toggleSort(factionSortKey, factionSortDir, 'foodIncome', setFactionSortKey, setFactionSortDir)}>
                       季糧收 {renderSortIcon(factionSortKey === 'foodIncome', factionSortDir)}
                     </th>
-                    <th className={`num th-sortable ${factionSortKey === 'avgCulture' ? 'is-sorted' : ''}`} onClick={() => toggleSort(factionSortKey, factionSortDir, 'avgCulture', setFactionSortKey, setFactionSortDir)}>
-                      均文化 {renderSortIcon(factionSortKey === 'avgCulture', factionSortDir)}
+                    <th className={`num th-sortable ${factionSortKey === 'cultureNodes' ? 'is-sorted' : ''}`} onClick={() => toggleSort(factionSortKey, factionSortDir, 'cultureNodes', setFactionSortKey, setFactionSortDir)}>
+                      文化典章 {renderSortIcon(factionSortKey === 'cultureNodes', factionSortDir)}
                     </th>
                     <th className={`num th-sortable ${factionSortKey === 'prestige' ? 'is-sorted' : ''}`} onClick={() => toggleSort(factionSortKey, factionSortDir, 'prestige', setFactionSortKey, setFactionSortDir)}>
                       聲望 {renderSortIcon(factionSortKey === 'prestige', factionSortDir)}
@@ -903,7 +902,12 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                       <td className="num">{r.f.food.toLocaleString()}</td>
                       <td className="num" style={{ color: '#f3cb6c' }}>+{r.goldIncome}</td>
                       <td className="num" style={{ color: '#9cd177' }}>+{r.foodIncome}</td>
-                      <td className="num" style={{ color: '#a8d5ff' }}>{r.avgCulture}</td>
+                      <td className="num" style={{ color: '#a8d5ff' }}>
+                        {r.unlockedCount}/{CULTURE_NODE_ORDER.length}
+                        <span style={{ fontSize: 10.5, color: '#c8b693', marginLeft: 4 }}>
+                          ({r.culturePoints.toLocaleString()})
+                        </span>
+                      </td>
                       <td className="num" style={{ color: '#e5c97a' }}>{r.f.prestige ?? 50}</td>
                       <td className="num">
                         {r.cityCount === 0 ? (

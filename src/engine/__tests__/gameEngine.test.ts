@@ -382,16 +382,14 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     expect(crossCultureEst.reachable).toBe(true);
     expect(crossCultureEst.isCrossCulture).toBe(true);
     expect(crossCultureEst.estimatedGoldPerTrip).toBeGreaterThan(sameCultureEst.estimatedGoldPerTrip);
-    expect(crossCultureEst.cultureGains.agriculture).toBeGreaterThan(0);
-    expect(crossCultureEst.cultureGains.craft).toBeGreaterThan(0);
+    expect(crossCultureEst.estimatedCpReward).toBe(20);
 
     const disp = dispatchCaravan(state, 'karakorum', 'zhongdu');
     expect(disp.ok).toBe(true);
     const caravanId = Object.keys(disp.state.caravans)[0];
     expect(caravanId).toBeDefined();
 
-    const startAgri = disp.state.cities.karakorum.cultureLevels.agriculture;
-    const startCraft = disp.state.cities.karakorum.cultureLevels.craft;
+    const startCp = disp.state.factions.mongol.culturePoints ?? 0;
 
     // Advance turns until at least 1 round trip finishes
     let sim = disp.state;
@@ -402,8 +400,7 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
 
     expect(sim.caravans[caravanId].tripsCompleted).toBeGreaterThanOrEqual(1);
     expect(sim.caravans[caravanId].totalGoldEarned).toBeGreaterThan(0);
-    expect(sim.cities.karakorum.cultureLevels.agriculture).toBeGreaterThan(startAgri);
-    expect(sim.cities.karakorum.cultureLevels.craft).toBeGreaterThan(startCraft);
+    expect(sim.factions.mongol.culturePoints ?? 0).toBeGreaterThan(startCp);
 
     const cancelled = cancelCaravan(sim, caravanId);
     expect(cancelled.ok).toBe(true);
@@ -951,9 +948,10 @@ describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factio
     state = applyCheatAction(state, { type: 'add_resources', gold: 10000, food: 5000 }).state;
     expect(state.factions.mongol.gold).toBe(goldBefore + 10000);
 
-    // max_culture
+    // max_culture（M1 清理後：解鎖全部 28 節點並補 9,999 CP）
     state = applyCheatAction(state, { type: 'max_culture' }).state;
-    expect(state.cities.karakorum.cultureLevels.architecture).toBe(100);
+    expect(state.factions.mongol.unlockedCultureNodes).toHaveLength(28);
+    expect(state.factions.mongol.culturePoints).toBeGreaterThanOrEqual(9999);
     const warshipLeader = findIdleGeneralsAtCity(state, 'karakorum')[0]!;
     expect(canRecruitUnit(state, 'karakorum', 'warship', warshipLeader.id).allowed).toBe(true);
 

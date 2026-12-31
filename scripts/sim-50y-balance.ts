@@ -2,11 +2,11 @@
  * 13 勢力全 AI 50 年（1,200 回合，半月制）平衡模擬核心。
  * 用於在 Sprint 1 修復 H1／M6 之前，建立客觀可量化的數值基準線。
  */
-import { CULTURE_AXIS_ORDER } from '../src/data/trade';
+import { CULTURE_NODE_ORDER } from '../src/data/cultureTree';
+import { getFactionCulturePoints, getFactionUnlockedNodes } from '../src/engine/cultureTree';
 import {
   createInitialGameState,
   endTurn,
-  getFactionCultureLevels,
 } from '../src/engine/gameEngine';
 import { resolvePendingBattle } from '../src/engine/tacticalBattleSession';
 import type { GameState, LifespanMode } from '../src/types/game';
@@ -27,7 +27,8 @@ export interface FactionSnapshot {
   armyCorpsCount: number;
   caravans: number;
   activeGenerals: number;
-  avgCulture: number;
+  unlockedNodes: number;
+  culturePoints: number;
   wars: number;
   allies: number;
   vassals: number;
@@ -120,10 +121,8 @@ function captureSnapshot(state: GameState, yearOffset: number): YearSnapshot {
     const fCaravans = caravansAll.filter((c) => c.factionId === f.id).length;
     const fGens = generalsAll.filter((g) => g.factionId === f.id && g.status === 'active').length;
 
-    const cLevels = getFactionCultureLevels(state, f.id);
-    const avgCulture = Math.round(
-      CULTURE_AXIS_ORDER.reduce((s, ax) => s + (cLevels[ax] ?? 0), 0) / CULTURE_AXIS_ORDER.length
-    );
+    const unlockedNodes = getFactionUnlockedNodes(state, f.id).size;
+    const culturePoints = getFactionCulturePoints(state, f.id);
 
     let wars = 0;
     let allies = 0;
@@ -167,7 +166,8 @@ function captureSnapshot(state: GameState, yearOffset: number): YearSnapshot {
       armyCorpsCount: fCorps,
       caravans: fCaravans,
       activeGenerals: fGens,
-      avgCulture,
+      unlockedNodes,
+      culturePoints,
       wars,
       allies,
       vassals,
@@ -505,7 +505,7 @@ export function formatSimReportMarkdown(
     lines.push(`## 四、${snap.year} 年（+${snap.yearOffset}y，第 ${snap.turn} 回合）13 勢力明細`);
     lines.push('');
     lines.push(
-      '| 勢力 | 城數 | 人口 | 國庫金 | 國庫糧 | 庫存兵 | 馬/弓/械 | 野戰隊(兵) | 軍團 | 商隊 | 現役將 | 均文化 | 戰/盟/附 |'
+      '| 勢力 | 城數 | 人口 | 國庫金 | 國庫糧 | 庫存兵 | 馬/弓/械 | 野戰隊(兵) | 軍團 | 商隊 | 現役將 | 典章(CP) | 戰/盟/附 |'
     );
     lines.push(
       '| --- | ---: | ---: | ---: | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | :---: |'
@@ -513,7 +513,7 @@ export function formatSimReportMarkdown(
     for (const f of snap.factions) {
       const label = f.eliminated ? `${f.name} *(滅)*` : f.name;
       lines.push(
-        `| ${label} | ${f.cities} | ${fmtK(f.population)} | ${fmtK(f.gold)} | ${fmtK(f.food)} | ${fmtK(f.warehouseSoldiers)} | ${fmtK(f.warehouseHorses)}/${fmtK(f.warehouseBows)}/${f.warehouseSiege} | ${f.fieldUnits}(${fmtK(f.fieldSoldiers)}) | ${f.armyCorpsCount} | ${f.caravans} | ${f.activeGenerals} | ${f.avgCulture} | ${f.wars}/${f.allies}/${f.vassals} |`
+        `| ${label} | ${f.cities} | ${fmtK(f.population)} | ${fmtK(f.gold)} | ${fmtK(f.food)} | ${fmtK(f.warehouseSoldiers)} | ${fmtK(f.warehouseHorses)}/${fmtK(f.warehouseBows)}/${f.warehouseSiege} | ${f.fieldUnits}(${fmtK(f.fieldSoldiers)}) | ${f.armyCorpsCount} | ${f.caravans} | ${f.activeGenerals} | ${f.unlockedNodes}/${CULTURE_NODE_ORDER.length}(${fmtK(f.culturePoints)}) | ${f.wars}/${f.allies}/${f.vassals} |`
       );
     }
     lines.push('');

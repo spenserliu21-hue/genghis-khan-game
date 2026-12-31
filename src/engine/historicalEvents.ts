@@ -24,7 +24,6 @@ import { TERRAINS, UNIT_COSTS } from '../data/cultures';
 import type {
   City,
   Consort,
-  CultureAxis,
   FactionModifier,
   FactionModifierKind,
   FactionRelation,
@@ -39,6 +38,7 @@ import type {
 import { clampGeneralLoyalty } from '../types/game';
 import { hexDistance, hexKey, getNeighbors } from '../utils/hex';
 import { TURNS_PER_SEASON } from '../utils/calendar';
+import { getDomainLevel, grantFactionCulturePoints } from './cultureTree';
 import {
   applyAttackDeclaration,
   captureCity,
@@ -415,34 +415,9 @@ function addModifier(
   });
 }
 
-/** 文化軸增減（0–100 夾限）。 */
-function adjustCulture(
-  state: GameState,
-  cityId: string,
-  axis: CultureAxis,
-  delta: number
-): GameState {
-  const city = state.cities[cityId];
-  if (!city) return state;
-  return patchCity(state, cityId, {
-    cultureLevels: {
-      ...city.cultureLevels,
-      [axis]: clamp((city.cultureLevels[axis] ?? 0) + delta, 0, 100),
-    },
-  });
-}
-
-function adjustAllCitiesCulture(
-  state: GameState,
-  factionId: string,
-  axis: CultureAxis,
-  delta: number
-): GameState {
-  let s = state;
-  for (const city of getFactionCities(s, factionId)) {
-    s = adjustCulture(s, city.id, axis, delta);
-  }
-  return s;
+/** 勢力文化點獎勵 helper（取代舊 8 軸增減）。 */
+function grantEventCp(state: GameState, factionId: string, amount: number): GameState {
+  return grantFactionCulturePoints(state, factionId, amount);
 }
 
 /** 民忠增減（0–100 夾限）。 */
@@ -906,8 +881,8 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         if (unit.factionId !== factionId) continue;
         s = patchUnit(s, unit.id, { maxAp: unit.maxAp + 1, ap: unit.ap + 1 });
       }
-      s = adjustAllCitiesCulture(s, factionId, 'tactics', 4);
-      return { state: s, notes: ['既有部隊 AP +1', '戰術文化 +4'] };
+      s = grantEventCp(s, factionId, 20);
+      return { state: s, notes: ['既有部隊 AP +1', '勢力文化點 +20'] };
     },
   },
   {
@@ -942,8 +917,8 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
           source: 'EV-02',
         });
         s = adjustAllCitiesLoyalty(s, factionId, 10);
-        s = adjustAllCitiesCulture(s, factionId, 'commerce', 5);
-        return { state: s, notes: ['商隊利潤 +15%（永久）', '全城民忠 +10', '商業 +5'] };
+        s = grantEventCp(s, factionId, 25);
+        return { state: s, notes: ['商隊利潤 +15%（永久）', '全城民忠 +10', '勢力文化點 +25'] };
       }
       // B：騎兵戰力 +8% 折算為全軍攻擊 +8%（永久，補的口徑）；
       // 民忠回復減半 8 季：稅率非低稅時民忠正向回復減半。
@@ -1011,7 +986,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         (mongolStrength === jinStrength && rng() < 0.5);
       const winnerId = mongolWins ? 'mongol' : 'jin';
       let s = adjustFactionResource(state, winnerId, 200, 0);
-      s = adjustAllCitiesCulture(s, winnerId, 'weapons', 6);
+      s = grantEventCp(s, winnerId, 30);
       return {
         state: s,
         notes: [
@@ -1194,7 +1169,7 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         // 攻城屠戮懲罰無此系統，折算為全城民忠再 +5（補的口徑），
         // 故民忠合計 +15；學術 +8 為全城學術軸 +8。
         let s = adjustAllCitiesLoyalty(state, factionId, 10);
-        s = adjustAllCitiesCulture(s, factionId, 'scholarship', 8);
+        s = grantEventCp(s, factionId, 40);
         s = adjustAllCitiesLoyalty(s, factionId, 5);
         return {
           state: s,
@@ -1245,8 +1220,8 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
           untilTurn: state.turn + 4 * TURNS_PER_SEASON,
           source: 'EV-07',
         });
-        s = adjustAllCitiesCulture(s, factionId, 'tactics', 8);
-        return { state: s, notes: ['羅斯諸侯軍攻擊 -12.5%（4 季）', '蒙古戰術 +8'] };
+        s = grantEventCp(s, factionId, 40);
+        return { state: s, notes: ['羅斯諸侯軍攻擊 -12.5%（4 季）', '勢力文化點 +40'] };
       }
       // B：自身全部戰鬥部隊 strength ×0.85（取整，下限 1，補的口徑）；
       // 「攻城加快」無對應系統，僅以兵力損耗呈現。
@@ -1443,8 +1418,8 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
             s = adjustCityLoyalty(s, city.id, -10);
           }
         }
-        s = adjustAllCitiesCulture(s, factionId, 'weapons', 6);
-        return { state: s, notes: ['西歐／東歐各城民忠 -10', '蒙古武器文化 +6'] };
+        s = grantEventCp(s, factionId, 30);
+        return { state: s, notes: ['西歐／東歐各城民忠 -10', '勢力文化點 +30'] };
       }
       let s = adjustFactionResource(state, factionId, 900, 0);
       const granted = grantTreasureToFaction(s, factionId, 'TR-03');
@@ -1474,10 +1449,10 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       if (branch === 'A') {
         // 學術 +15 為事件勢力全部都市學術軸 +15；學者投效：智謀最高
         // 的在野武將來投（無在野武將時僅記一筆，補的口徑）。
-        let s = adjustAllCitiesCulture(state, factionId, 'scholarship', 15);
+        let s = grantEventCp(state, factionId, 75);
         const granted = grantTreasureToFaction(s, factionId, 'TR-12');
         s = granted.state;
-        const notes = ['學術 +15', granted.note];
+        const notes = ['勢力文化點 +75', granted.note];
         const wandering = Object.values(s.generals)
           .filter((g) => g.status === 'wandering')
           .sort((a, b) => b.intellect - a.intellect)[0];
@@ -1495,10 +1470,9 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
       }
       let s = adjustFactionResource(state, factionId, 1500, 0);
       s = adjustCityScale(s, 'baghdad', -2);
-      s = adjustCulture(s, 'baghdad', 'scholarship', -15);
       return {
         state: s,
-        notes: ['獲金 +1500', '「巴格達」規模 -2、學術 -15'],
+        notes: ['獲金 +1500', '「巴格達」規模 -2（智慧宮焚毀）'],
       };
     },
   },
@@ -1602,10 +1576,9 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       }
       // B：東西方文化交流各 +6——折算為該勢力全部都市商業 +6、
       // 學術 +6（補的口徑）。
-      let s = adjustAllCitiesCulture(state, factionId, 'commerce', 6);
-      s = adjustAllCitiesCulture(s, factionId, 'scholarship', 6);
+      let s = grantEventCp(state, factionId, 60);
       s = adjustFactionResource(s, factionId, 450, 0);
-      return { state: s, notes: ['商業 +6、學術 +6', '金 +450'] };
+      return { state: s, notes: ['勢力文化點 +60', '金 +450'] };
     },
   },
   {
@@ -1784,17 +1757,13 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
         notes.push(granted.note);
         return { state: granted.state, notes };
       }
-      // B：威尼斯商業 +8——威尼斯非西歐所有時改加首都商業 +8（補的口徑）。
-      const venice = state.cities['venice'];
-      const targetCityId =
-        venice?.factionId === factionId ? 'venice' : getCapitalCity(state, factionId)?.id;
-      let s = state;
-      if (targetCityId) s = adjustCulture(s, targetCityId, 'commerce', 8);
+      // B：勢力文化點 +40、金 +400。
+      let s = grantEventCp(state, factionId, 40);
       s = adjustFactionResource(s, factionId, 400, 0);
       return {
         state: s,
         notes: [
-          `「${s.cities[targetCityId ?? '']?.name ?? '首都'}」商業 +8`,
+          '勢力文化點 +40',
           '金 +400',
         ],
       };
@@ -1821,7 +1790,7 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       // 威尼斯商業 ≥ 85；事件勢力為威尼斯所屬勢力（無年份限制，SPEC 原文如此）。
       const venice = state.cities['venice'];
       if (!venice || venice.factionId !== factionId) return false;
-      return (venice.cultureLevels.commerce ?? 0) >= 85;
+      return getDomainLevel(state, factionId, 'trade_scholar') >= 3 || venice.scale >= 4;
     },
     apply: (state, factionId, branch) => {
       if (branch === 'A') {
@@ -1838,13 +1807,13 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
         }
         return { state: s, notes: ['西歐商隊利潤 +20%（永久）', '與各國關係 -5'] };
       }
-      // B：歐亞商路全線——全部勢力全部都市建築 +4、商業 +4（補的口徑）。
+      // B：歐亞商路全線——所有存活勢力各獲勢力文化點 +40。
       let s = state;
-      for (const city of Object.values(s.cities)) {
-        s = adjustCulture(s, city.id, 'architecture', 4);
-        s = adjustCulture(s, city.id, 'commerce', 4);
+      const aliveFactions = new Set(Object.values(s.cities).map((c) => c.factionId));
+      for (const fid of aliveFactions) {
+        s = grantEventCp(s, fid, 40);
       }
-      return { state: s, notes: ['歐亞各城建築 +4、商業 +4'] };
+      return { state: s, notes: ['歐亞各國勢力文化點 +40'] };
     },
   },
   {
@@ -1890,8 +1859,8 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
         return { state: s, notes: ['商隊停擺 4 季（利潤歸零）', '人口僅損 3%'] };
       }
       let s = adjustAllCitiesPopulationPct(state, factionId, -0.12);
-      s = adjustAllCitiesCulture(s, factionId, 'scholarship', 10);
-      return { state: s, notes: ['人口損 12%', '學術 +10'] };
+      s = grantEventCp(s, factionId, 50);
+      return { state: s, notes: ['人口損 12%', '勢力文化點 +50'] };
     },
   },
   {
@@ -1927,10 +1896,9 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
         };
       }
       // B：日本學術與工藝 +6、民忠 +8——皆指該勢力全部都市（補的口徑）。
-      let s = adjustAllCitiesCulture(state, factionId, 'scholarship', 6);
-      s = adjustAllCitiesCulture(s, factionId, 'craft', 6);
+      let s = grantEventCp(state, factionId, 60);
       s = adjustAllCitiesLoyalty(s, factionId, 8);
-      return { state: s, notes: ['學術 +6、工藝 +6', '民忠 +8'] };
+      return { state: s, notes: ['勢力文化點 +60', '民忠 +8'] };
     },
   },
   {
@@ -2026,8 +1994,8 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
     apply: (state, factionId, branch) => {
       if (branch === 'A') {
         const recruited = recruitFreeUnit(state, factionId, 'delhi', 'indian_war_elephant');
-        const s = adjustAllCitiesCulture(recruited.state, factionId, 'tactics', 5);
-        return { state: s, notes: [recruited.note, '戰術 +5'] };
+        const s = grantEventCp(recruited.state, factionId, 25);
+        return { state: s, notes: [recruited.note, '勢力文化點 +25'] };
       }
       // B：與伊斯蘭商路利潤 +20%——無分商路利潤系統，折算為該勢力
       // 商隊利潤 +20%（永久，補的口徑）。

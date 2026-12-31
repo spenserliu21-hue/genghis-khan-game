@@ -28,8 +28,6 @@ import {
 import { CommodityIcon } from './CommodityIcon';
 import {
   CARAVAN_COST,
-  CULTURE_AXIS_LABELS,
-  CULTURE_AXIS_ORDER,
   SPECIALTIES,
 } from '../data/trade';
 import {
@@ -70,7 +68,6 @@ import {
 import type {
   BuildActionType,
   GameState,
-  InvestFocus,
   SpecialtyId,
   TaxRate,
   UnitType,
@@ -87,7 +84,6 @@ interface InspectorPanelProps {
   onFocusHex: (col: number, row: number) => void;
   onBuildAction: (unitId: string, action: BuildActionType, customCityName?: string) => void;
   onRecruitUnit: (cityId: string, unitType: UnitType, executorGeneralId?: string) => void;
-  onInvestCity: (cityId: string, focus: InvestFocus, executorGeneralId: string) => void;
   onDisbandUnit?: (unitId: string) => void;
   /** 部隊進城並解散（當部隊站在己方城市格上時顯示快捷按鈕） */
   onEnterFriendlyCity?: (unitId: string, cityId: string) => void;
@@ -1952,12 +1948,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     預估單趟收益：<strong style={{ color: '#f5cd70' }}>金 +{tradeEstimate.estimatedGoldPerTrip}</strong>
                     （行情 {tradeEstimate.marketMultiplier.toFixed(2)}x · 供需 {tradeEstimate.demandFactor.toFixed(2)}x）
                     <br />
-                    文化傳播：
-                    {Object.keys(tradeEstimate.cultureGains).length > 0
-                      ? CULTURE_AXIS_ORDER.filter((a) => (tradeEstimate.cultureGains[a] ?? 0) > 0)
-                          .map((a) => `${CULTURE_AXIS_LABELS[a]}+${tradeEstimate.cultureGains[a]}`)
-                          .join('、')
-                      : '無額外文化領先項'}
+                    回程文化收益：勢力文化點 +{tradeEstimate.estimatedCpReward ?? (tradeEstimate.isCrossCulture ? 20 : 8)}
                   </>
                 ) : (
                   <span style={{ color: '#e48f82' }}>兩城之間無可通行陸路</span>

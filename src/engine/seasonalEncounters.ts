@@ -28,7 +28,8 @@
  * 呼叫），ESM 循環引用安全（與 historicalEvents 同模式）。
  */
 import { CULTURES, IMPROVEMENT_LABELS } from '../data/cultures';
-import { CULTURE_AXIS_LABELS, CULTURE_AXIS_ORDER } from '../data/trade';
+import { CULTURE_AXIS_ORDER } from '../data/trade';
+import { grantFactionCulturePoints } from './cultureTree';
 import type {
   Caravan,
   City,
@@ -289,6 +290,9 @@ export function getFactionWarships(state: GameState, factionId: string): Unit[] 
  * `strengths` 為自由文字、非軸資料，故以基礎等級最高軸為「第一特長軸」，
  * 平手時取 CULTURE_AXIS_ORDER 在前者。
  */
+/**
+ * @deprecated 舊 8 軸文化已由勢力文化典章取代；僅保留供相容測試。
+ */
 export function getCulturePrimaryAxis(cultureId: CultureId): CultureAxis {
   const levels =
     CULTURES[cultureId]?.baseCultureLevels ?? CULTURES.mongol.baseCultureLevels;
@@ -417,22 +421,7 @@ function addModifier(
   });
 }
 
-/** 單城文化軸增減（0–100 夾限）。 */
-function adjustCityCulture(
-  state: GameState,
-  cityId: string,
-  axis: CultureAxis,
-  delta: number
-): GameState {
-  const city = state.cities[cityId];
-  if (!city) return state;
-  return patchCity(state, cityId, {
-    cultureLevels: {
-      ...city.cultureLevels,
-      [axis]: clamp((city.cultureLevels[axis] ?? 0) + delta, 0, 100),
-    },
-  });
-}
+/** 單城文化軸 helper 已由 grantFactionCulturePoints 取代。 */
 
 /** 單城人口百分比增減（下限 1000，沿用 adjustCityPopulationPct 口徑）。 */
 function adjustCityPopulationPct(
@@ -658,9 +647,8 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
       const caravan = targetId ? state.caravans[targetId] : undefined;
       const home = caravan ? state.cities[caravan.homeCityId] : undefined;
       if (!caravan || !home) return { state, notes: ['商隊或出發城不存在，奇遇未生效'] };
-      let s = adjustCityCulture(state, home.id, 'craft', 4);
-      s = adjustCityCulture(s, home.id, 'architecture', 3);
-      const notes = ['工藝 +4、建築 +3'];
+      let s = grantFactionCulturePoints(state, factionId, 35);
+      const notes = ['勢力文化點 +35'];
       if (rng() < SE04_GIFT_CHANCE) {
         s = adjustFactionResource(s, factionId, SE04_GIFT_GOLD, 0);
         notes.push(`獲贈特產變賣（金 +${SE04_GIFT_GOLD}）`);
@@ -716,12 +704,9 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
       if (!city) return { state, notes: ['都市不存在，奇遇未生效'] };
       let s = patchCity(state, city.id, {
         loyalty: clamp(city.loyalty + 6, 0, 100),
-        cultureLevels: {
-          ...city.cultureLevels,
-          scholarship: clamp(city.cultureLevels.scholarship + 4, 0, 100),
-        },
       });
-      const notes = ['民忠 +6、學術 +4'];
+      s = grantFactionCulturePoints(s, factionId, 20);
+      const notes = ['民忠 +6、勢力文化點 +20'];
       const elders = Object.values(s.generals).filter(
         (g) =>
           g.factionId === factionId &&
@@ -973,20 +958,16 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
         return { state, notes: ['國庫不足，慶典未舉行'] };
       }
       let s = adjustFactionResource(state, factionId, -SE12_CELEBRATION_COST, 0);
-      const axis = getCulturePrimaryAxis(faction.culture);
       for (const city of getFactionCities(s, factionId)) {
         s = patchCity(s, city.id, {
           loyalty: clamp(city.loyalty + 8, 0, 100),
-          cultureLevels: {
-            ...city.cultureLevels,
-            [axis]: clamp(city.cultureLevels[axis] + 3, 0, 100),
-          },
         });
       }
+      s = grantFactionCulturePoints(s, factionId, 25);
       return {
         state: s,
         notes: [
-          `金 -${SE12_CELEBRATION_COST}、全城民忠 +8、${CULTURE_AXIS_LABELS[axis]} +3`,
+          `金 -${SE12_CELEBRATION_COST}、全城民忠 +8、勢力文化點 +25`,
         ],
       };
     },

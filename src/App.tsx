@@ -2035,7 +2035,6 @@ export const App: React.FC = () => {
                   }}
                   onBuildAction={handleBuildAction}
                   onRecruitUnit={handleRecruitUnit}
-                  onInvestCity={handleInvestCity}
                   onDisbandUnit={handleDisbandUnit}
                   onEnterFriendlyCity={handleEnterFriendlyCity}
                   onReplaceUnitLeader={handleReplaceUnitLeader}
@@ -2230,6 +2229,7 @@ export const App: React.FC = () => {
             focusHex(col, row);
           }}
           onCancelCaravan={handleCancelCaravan}
+          onOpenFactionCulture={() => setShowFactionCultureModal(true)}
         />
       )}
 

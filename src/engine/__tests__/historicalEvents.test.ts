@@ -483,10 +483,17 @@ describe('觸發條件', () => {
     expect(ev('EV-16').condition(constantinople, 'europe')).toBe(true);
   });
 
-  it('EV-17：威尼斯商業 ≥85 成立；84 不成立；威尼斯非己有不成立', () => {
-    const s = patchCityCulture(mongolState(), 'venice', 'commerce', 85);
+  it('EV-17：商貿領域 ≥ Lv.3 或威尼斯規模 ≥ 4 成立；皆未達或非己有不成立', () => {
+    const base = mongolState();
+    const s = patchCity(base, 'venice', { scale: 4 });
     expect(ev('EV-17').condition(s, 'europe')).toBe(true);
-    const low = patchCityCulture(mongolState(), 'venice', 'commerce', 84);
+    const low = {
+      ...patchCity(base, 'venice', { scale: 2 }),
+      factions: {
+        ...base.factions,
+        europe: { ...base.factions.europe, unlockedCultureNodes: [] },
+      },
+    };
     expect(ev('EV-17').condition(low, 'europe')).toBe(false);
     expect(ev('EV-17').condition(s, 'mongol')).toBe(false);
   });
@@ -581,8 +588,8 @@ describe('分支效果', () => {
     const unitAfter = resB.state.units[unitBefore.id];
     expect(unitAfter.maxAp).toBe(unitBefore.maxAp + 1);
     expect(unitAfter.ap).toBe(unitBefore.ap + 1);
-    const tacticsBefore = s.cities['karakorum'].cultureLevels.tactics;
-    expect(resB.state.cities['karakorum'].cultureLevels.tactics).toBe(tacticsBefore + 4);
+    const cpBefore = s.factions['mongol'].culturePoints ?? 0;
+    expect(resB.state.factions['mongol'].culturePoints).toBe(cpBefore + 20);
   });
 
   it('EV-02 A：商隊利潤 +15%（永久）、全城民忠 +10、商業 +5；B：攻擊 +8%（永久）、民忠回復減半記 8 季', () => {
@@ -592,8 +599,8 @@ describe('分支效果', () => {
     expect(resA.state.cities['karakorum'].loyalty).toBe(
       Math.min(100, s.cities['karakorum'].loyalty + 10)
     );
-    expect(resA.state.cities['karakorum'].cultureLevels.commerce).toBe(
-      s.cities['karakorum'].cultureLevels.commerce + 5
+    expect(resA.state.factions['mongol'].culturePoints).toBe(
+      (s.factions['mongol'].culturePoints ?? 0) + 25
     );
     const resB = ev('EV-02').apply(s, 'mongol', 'B', rngVal(0.5));
     expect(getActiveFactionModifierValue(resB.state, 'mongol', 'attack')).toBeCloseTo(0.08);
@@ -615,8 +622,8 @@ describe('分支效果', () => {
     }).state;
     const resB = ev('EV-03').apply(strong, 'mongol', 'B', rngVal(0.5));
     expect(resB.state.factions['mongol'].gold).toBe(strong.factions['mongol'].gold + 200);
-    expect(resB.state.cities['karakorum'].cultureLevels.weapons).toBe(
-      strong.cities['karakorum'].cultureLevels.weapons + 6
+    expect(resB.state.factions['mongol'].culturePoints).toBe(
+      (strong.factions['mongol'].culturePoints ?? 0) + 30
     );
   });
 
@@ -705,8 +712,8 @@ describe('分支效果', () => {
     expect(resA.state.cities['karakorum'].loyalty).toBe(
       Math.min(100, loyaltyBefore + 15)
     );
-    expect(resA.state.cities['karakorum'].cultureLevels.scholarship).toBe(
-      s.cities['karakorum'].cultureLevels.scholarship + 8
+    expect(resA.state.factions['mongol'].culturePoints).toBe(
+      (s.factions['mongol'].culturePoints ?? 0) + 40
     );
     const resB = ev('EV-06').apply(s, 'mongol', 'B', rngVal(0.5));
     expect(resB.state.factions['mongol'].gold).toBe(s.factions['mongol'].gold + 200);
@@ -724,8 +731,8 @@ describe('分支效果', () => {
     const s = withYear(mongolState(), 1223);
     const resA = ev('EV-07').apply(s, 'mongol', 'A', rngVal(0.5));
     expect(getActiveFactionModifierValue(resA.state, 'east_europe', 'attack')).toBeCloseTo(-0.125);
-    expect(resA.state.cities['karakorum'].cultureLevels.tactics).toBe(
-      s.cities['karakorum'].cultureLevels.tactics + 8
+    expect(resA.state.factions['mongol'].culturePoints).toBe(
+      (s.factions['mongol'].culturePoints ?? 0) + 40
     );
     const withUnit = spawnUnit(s, {
       factionId: 'mongol',
@@ -814,8 +821,8 @@ describe('分支效果', () => {
     const parisBefore = s.cities['paris'].loyalty;
     const resA = ev('EV-10').apply(s, 'mongol', 'A', rngVal(0.5));
     expect(resA.state.cities['paris'].loyalty).toBe(Math.max(0, parisBefore - 10));
-    expect(resA.state.cities['karakorum'].cultureLevels.weapons).toBe(
-      s.cities['karakorum'].cultureLevels.weapons + 6
+    expect(resA.state.factions['mongol'].culturePoints).toBe(
+      (s.factions['mongol'].culturePoints ?? 0) + 30
     );
     const resB = ev('EV-10').apply(s, 'mongol', 'B', rngVal(0.5));
     expect(resB.state.factions['mongol'].gold).toBe(s.factions['mongol'].gold + 900);
@@ -835,8 +842,8 @@ describe('分支效果', () => {
   it('EV-11 A：學術 +15、得星盤（TR-12）、學者投效；B：金 +1500、巴格達規模 -2、學術 -15', () => {
     const s = withYear(mongolState(), 1256);
     const resA = ev('EV-11').apply(s, 'mongol', 'A', rngVal(0.5));
-    expect(resA.state.cities['karakorum'].cultureLevels.scholarship).toBe(
-      s.cities['karakorum'].cultureLevels.scholarship + 15
+    expect(resA.state.factions['mongol'].culturePoints).toBe(
+      (s.factions['mongol'].culturePoints ?? 0) + 75
     );
     expect(resA.state.treasures['TR-12']).toBeDefined();
     // 在野學者來投：先放一位在野武將再測。
@@ -854,9 +861,6 @@ describe('分支效果', () => {
     expect(resB.state.factions['mongol'].gold).toBe(s.factions['mongol'].gold + 1500);
     expect(resB.state.cities['baghdad'].scale).toBe(
       Math.max(1, s.cities['baghdad'].scale - 2)
-    );
-    expect(resB.state.cities['baghdad'].cultureLevels.scholarship).toBe(
-      Math.max(0, s.cities['baghdad'].cultureLevels.scholarship - 15)
     );
   });
 
@@ -878,11 +882,8 @@ describe('分支效果（續）', () => {
     const resA = ev('EV-13').apply(s, 'europe', 'A', rngVal(0.5));
     expect(getActiveFactionModifierValue(resA.state, 'europe', 'caravanProfit')).toBeCloseTo(0.12);
     const resB = ev('EV-13').apply(s, 'europe', 'B', rngVal(0.5));
-    expect(resB.state.cities['venice'].cultureLevels.commerce).toBe(
-      s.cities['venice'].cultureLevels.commerce + 6
-    );
-    expect(resB.state.cities['venice'].cultureLevels.scholarship).toBe(
-      s.cities['venice'].cultureLevels.scholarship + 6
+    expect(resB.state.factions['europe'].culturePoints).toBe(
+      (s.factions['europe'].culturePoints ?? 0) + 60
     );
     expect(resB.state.factions['europe'].gold).toBe(s.factions['europe'].gold + 450);
     expect(resB.state.treasures['TR-13']).toBeDefined();
@@ -947,8 +948,8 @@ describe('分支效果（續）', () => {
     expect(ship).toBeDefined();
     expect(ship!.homeCityId).toBe('venice');
     const resB = ev('EV-16').apply(s, 'europe', 'B', rngVal(0.5));
-    expect(resB.state.cities['venice'].cultureLevels.commerce).toBe(
-      s.cities['venice'].cultureLevels.commerce + 8
+    expect(resB.state.factions['europe'].culturePoints).toBe(
+      (s.factions['europe'].culturePoints ?? 0) + 40
     );
     expect(resB.state.factions['europe'].gold).toBe(s.factions['europe'].gold + 400);
   });
@@ -961,11 +962,8 @@ describe('分支效果（續）', () => {
       getRelation(s, 'europe', 'mongol').value - 5
     );
     const resB = ev('EV-17').apply(s, 'europe', 'B', rngVal(0.5));
-    expect(resB.state.cities['karakorum'].cultureLevels.architecture).toBe(
-      s.cities['karakorum'].cultureLevels.architecture + 4
-    );
-    expect(resB.state.cities['karakorum'].cultureLevels.commerce).toBe(
-      s.cities['karakorum'].cultureLevels.commerce + 4
+    expect(resB.state.factions['mongol'].culturePoints).toBe(
+      (s.factions['mongol'].culturePoints ?? 0) + 40
     );
   });
 
@@ -981,8 +979,8 @@ describe('分支效果（續）', () => {
     expect(resB.state.cities['karakorum'].population).toBe(
       Math.max(1000, Math.floor(karakorumPop * 0.88))
     );
-    expect(resB.state.cities['karakorum'].cultureLevels.scholarship).toBe(
-      s.cities['karakorum'].cultureLevels.scholarship + 10
+    expect(resB.state.factions['mongol'].culturePoints).toBe(
+      (s.factions['mongol'].culturePoints ?? 0) + 50
     );
   });
 
@@ -997,11 +995,8 @@ describe('分支效果（續）', () => {
       Math.min(100, s.cities['kyoto'].defense + 12)
     );
     const resB = ev('EV-19').apply(s, 'kamakura', 'B', rngVal(0.5));
-    expect(resB.state.cities['kamakura'].cultureLevels.scholarship).toBe(
-      s.cities['kamakura'].cultureLevels.scholarship + 6
-    );
-    expect(resB.state.cities['kamakura'].cultureLevels.craft).toBe(
-      s.cities['kamakura'].cultureLevels.craft + 6
+    expect(resB.state.factions['kamakura'].culturePoints).toBe(
+      (s.factions['kamakura'].culturePoints ?? 0) + 60
     );
     expect(resB.state.cities['kamakura'].loyalty).toBe(
       Math.min(100, s.cities['kamakura'].loyalty + 8)
@@ -1032,8 +1027,8 @@ describe('分支效果（續）', () => {
     );
     expect(elephant).toBeDefined();
     expect(elephant!.generalId).toBeTruthy();
-    expect(resA.state.cities['delhi'].cultureLevels.tactics).toBe(
-      s.cities['delhi'].cultureLevels.tactics + 5
+    expect(resA.state.factions['delhi'].culturePoints).toBe(
+      (s.factions['delhi'].culturePoints ?? 0) + 25
     );
     const resB = ev('EV-21').apply(s, 'delhi', 'B', rngVal(0.5));
     expect(resB.state.factions['delhi'].gold).toBe(s.factions['delhi'].gold + 500);

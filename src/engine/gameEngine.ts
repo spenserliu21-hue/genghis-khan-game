@@ -536,6 +536,7 @@ export function createInitialGameState(
 /**
  * Computes a faction's peak knowledge across all owned cities for each culture axis.
  */
+/** @deprecated 舊 8 軸文化已由勢力文化典章（28 節點／CP）取代，僅保留供舊測試相容。 */
 export function getFactionCultureLevels(state: GameState, factionId: string): CultureLevels {
   const faction = state.factions[factionId];
   const fallback = faction ? CULTURES[faction.culture].baseCultureLevels : CULTURES.mongol.baseCultureLevels;
@@ -550,6 +551,7 @@ export function getFactionCultureLevels(state: GameState, factionId: string): Cu
   return peak;
 }
 
+/** @deprecated 舊 8 軸文化門檻已由勢力文化典章（28 節點／CP）取代，僅保留供舊測試相容。 */
 export function meetsCultureRequirement(
   levels: CultureLevels,
   req?: Partial<CultureLevels>
@@ -3539,6 +3541,7 @@ function pickAiConstructionTarget(state: GameState, city: City): CityConstructio
   return null;
 }
 
+/** @deprecated 都市內政已改為多回合督建與興學研鑽；此函式僅保留相容，不再修改舊 8 軸，改發 +6 勢力文化點。 */
 export function investCity(
   state: GameState,
   cityId: string,
@@ -3579,7 +3582,6 @@ export function investCity(
     ...city,
     investedThisTurn: true,
     loyalty: clamp(city.loyalty + 2, 0, 100),
-    cultureLevels: { ...city.cultureLevels },
   };
 
   let govBonusGrowth = 0;
@@ -3593,22 +3595,18 @@ export function investCity(
   switch (focus) {
     case 'agriculture':
       updatedCity.agriculture = clamp(city.agriculture + growth, 0, 100);
-      updatedCity.cultureLevels.agriculture = clamp(city.cultureLevels.agriculture + 3, 0, 100);
       focusLabel = '開墾水利（農業）';
       break;
     case 'pasture':
       updatedCity.pastoral = clamp(city.pastoral + growth, 0, 100);
-      updatedCity.cultureLevels.pasture = clamp(city.cultureLevels.pasture + 3, 0, 100);
       focusLabel = '擴充牧苑（牧畜）';
       break;
     case 'commerce':
       updatedCity.commerce = clamp(city.commerce + growth, 0, 100);
-      updatedCity.cultureLevels.commerce = clamp(city.cultureLevels.commerce + 3, 0, 100);
       focusLabel = '振興市集（商業）';
       break;
     case 'defense':
       updatedCity.defense = clamp(city.defense + growth, 0, 100);
-      updatedCity.cultureLevels.architecture = clamp(city.cultureLevels.architecture + 3, 0, 100);
       focusLabel = '修繕城防（防禦）';
       break;
   }
@@ -3622,6 +3620,7 @@ export function investCity(
         [faction.id]: {
           ...faction,
           gold: faction.gold - cost,
+          culturePoints: (faction.culturePoints ?? 0) + 6,
         },
       },
       cities: {
@@ -4324,23 +4323,6 @@ export function upgradeCityScale(state: GameState, cityId: string): ActionResult
 
 // --- Phase 2: Caravan Trade & Culture Diffusion ---
 
-function computeCultureDiffusion(homeCity: City, targetCity: City): Partial<CultureLevels> {
-  const gains: Partial<CultureLevels> = {};
-  for (const axis of CULTURE_AXIS_ORDER) {
-    const diff = targetCity.cultureLevels[axis] - homeCity.cultureLevels[axis];
-    if (diff > 0) {
-      gains[axis] = clamp(Math.ceil(diff * 0.18), 2, 7);
-    }
-  }
-  const targetSpec = SPECIALTIES[targetCity.specialtyId];
-  if (targetSpec) {
-    for (const axis of targetSpec.cultureBoosts) {
-      gains[axis] = clamp((gains[axis] ?? 0) + 2, 1, 8);
-    }
-  }
-  return gains;
-}
-
 export function getCityAvailableCargos(state: GameState, cityId: string): SpecialtyId[] {
   const city = state.cities[cityId];
   if (!city) return [];
@@ -4449,7 +4431,8 @@ export function estimateCaravanTrade(
   const baseValue = cargoSpec.baseValue + targetSpec.baseValue * 0.6;
   const crossMult = isCrossCulture ? 1.5 : 1.0;
   const distMult = 1 + Math.min(1.4, dist * 0.012);
-  const commerceMult = 1 + (home.commerce + home.cultureLevels.commerce) / 400;
+  const homePreview = calculateCityPreview(state, home.id);
+  const commerceMult = 1 + home.scale * 0.05 + Math.min(0.25, homePreview.nearbyMarkets * 0.05);
   const caravanseraiMult = hasCaravanserai ? 1.15 : 1.0;
 
   const marketMultiplier = state.market?.priceMultipliers[chosenCargo] ?? 1.0;
@@ -4466,7 +4449,7 @@ export function estimateCaravanTrade(
       demandFactor
   );
   const estimatedOneWayTurns = Math.max(1, Math.ceil(totalPathCost / CARAVAN_COST.baseSpeed));
-  const cultureGains = computeCultureDiffusion(home, target);
+  const estimatedCpReward = isCrossCulture ? 20 : 8;
 
   return {
     reachable: true,
@@ -4474,7 +4457,8 @@ export function estimateCaravanTrade(
     estimatedOneWayTurns,
     estimatedGoldPerTrip,
     isCrossCulture,
-    cultureGains,
+    cultureGains: {},
+    estimatedCpReward,
     cargoSpecialtyId: chosenCargo,
     marketMultiplier,
     demandFactor,
@@ -4677,7 +4661,7 @@ function advanceCaravans(state: GameState): GameState {
       totalGoldEarned += legGold;
 
       if (dir === 'outbound') {
-        pendingCultureGain = computeCultureDiffusion(home, target);
+        pendingCultureGain = {};
         cargoSpecialtyId = target.specialtyId;
         dir = 'returning';
         const retPath = findBestPath(
@@ -4715,40 +4699,13 @@ function advanceCaravans(state: GameState): GameState {
               : (curFaction.crossCultureCaravanTrips ?? 0),
           };
         }
-        const updatedHomeLevels: CultureLevels = { ...home.cultureLevels };
-        const gainedSummary: string[] = [];
-
-        for (const axis of CULTURE_AXIS_ORDER) {
-          const add = pendingCultureGain[axis] ?? 0;
-          if (add > 0) {
-            const nextVal = clamp((updatedHomeLevels[axis] ?? 0) + add, 0, 100);
-            if (nextVal > updatedHomeLevels[axis]) {
-              updatedHomeLevels[axis] = nextVal;
-              gainedSummary.push(`${CULTURE_AXIS_LABELS[axis]}+${add}`);
-            }
-          }
-        }
-
         newCities[home.id] = {
           ...home,
           commerce: clamp(home.commerce + 1, 0, 100),
-          cultureLevels: updatedHomeLevels,
         };
 
-        // Subtle +1 knowledge spillover to other cities in the same faction
-        for (const otherCity of Object.values(newCities)) {
-          if (otherCity.factionId !== faction.id || otherCity.id === home.id) continue;
-          const nextLevels = { ...otherCity.cultureLevels };
-          for (const axis of CULTURE_AXIS_ORDER) {
-            if ((pendingCultureGain[axis] ?? 0) > 0) {
-              nextLevels[axis] = clamp((nextLevels[axis] ?? 0) + 1, 0, 100);
-            }
-          }
-          newCities[otherCity.id] = { ...otherCity, cultureLevels: nextLevels };
-        }
-
         if (faction.id === state.playerFactionId) {
-          const diffText = `｜文化點 +${cpReward}` + (gainedSummary.length > 0 ? `（${gainedSummary.join('、')}）` : '');
+          const diffText = `｜勢力文化點 +${cpReward}`;
           logs = appendLog(
             logs,
             createLog(
@@ -9191,17 +9148,6 @@ export function endTurn(state: GameState): GameState {
       investedThisTurn: previewCal.isNewSeason ? false : city.investedThisTurn,
       emergencyLevyThisTurn: previewCal.isNewSeason ? false : city.emergencyLevyThisTurn,
       searchedThisTurn: previewCal.isNewSeason ? false : city.searchedThisTurn,
-      cultureLevels: shouldEvaluateSeasonal
-        ? {
-            ...city.cultureLevels,
-            scholarship: clamp((city.cultureLevels.scholarship ?? 0) + academyBonus, 0, 100),
-            commerce: clamp(
-              (city.cultureLevels.commerce ?? 0) + (preview.roadConnected ? 1 : 0),
-              0,
-              100
-            ),
-          }
-        : city.cultureLevels,
     };
   }
 
@@ -10653,23 +10599,6 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
     }
 
     case 'max_culture': {
-      const newCities = { ...state.cities };
-      for (const city of Object.values(state.cities)) {
-        if (city.factionId !== faction.id) continue;
-        newCities[city.id] = {
-          ...city,
-          cultureLevels: {
-            agriculture: 100,
-            pasture: 100,
-            weapons: 100,
-            tactics: 100,
-            commerce: 100,
-            architecture: 100,
-            scholarship: 100,
-            craft: 100,
-          },
-        };
-      }
       return {
         ok: true,
         state: {
@@ -10682,13 +10611,12 @@ export function applyCheatAction(state: GameState, action: CheatAction): ActionR
               unlockedCultureNodes: [...CULTURE_NODE_ORDER],
             },
           },
-          cities: newCities,
           logs: appendLog(
             state.logs,
             createLog(
               state.year,
               state.season,
-              '[測試密技] 我方所有都市八大文化等級已全滿（100），解鎖全部 18 兵種與 4 大特色建築。',
+              `[測試密技] 已解鎖全部 ${CULTURE_NODE_ORDER.length} 項勢力文化典章並補充文化點至 9,999。`,
               'milestone'
             )
           ),

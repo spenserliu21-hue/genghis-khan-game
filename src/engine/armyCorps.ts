@@ -6,6 +6,10 @@
  * 大地圖移動力採木桶效應（取最慢部曲 AP），支援水軍護航／配發運兵船渡海與 7–9 月颱風季風險。
  */
 import { CULTURAL_UNIT_ORDER, UNIT_COSTS } from '../data/cultures';
+import {
+  STARTER_CULTURE_NODES_BY_CULTURE,
+  UNIT_TO_CULTURE_NODE,
+} from '../data/cultureTree';
 import type {
   ArmyCorps,
   ArmyDivision,
@@ -154,14 +158,11 @@ export function meetsUnitUnlock(
   if (state) {
     return isUnitUnlockedForFaction(state, city.factionId, unitType);
   }
-  const req = UNIT_COSTS[unitType]?.unlockReq;
-  if (!req) return true;
-  for (const [axis, need] of Object.entries(req)) {
-    if (typeof need === 'number' && (city.cultureLevels[axis as keyof City['cultureLevels']] ?? 0) < need) {
-      return false;
-    }
-  }
-  return true;
+  if (unitType === 'worker' || unitType === 'scout') return true;
+  const nodeId = UNIT_TO_CULTURE_NODE[unitType];
+  if (!nodeId) return true;
+  const starters = STARTER_CULTURE_NODES_BY_CULTURE[city.culture] ?? [];
+  return starters.includes(nodeId);
 }
 
 /** 單部曲最大可統兵數（1,000–5,000，主帥享 +10% 上限最高 5,500）。 */
