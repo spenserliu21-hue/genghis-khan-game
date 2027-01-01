@@ -35,11 +35,13 @@ import {
   canDemolishImprovement,
   canPerformBuildAction,
   canRecruitUnit,
+  DEMOLISH_CITY_IMPROVEMENT_GOLD_COST,
   estimateCaravanTrade,
   findIdleGeneralsAtCity,
   getCityAvailableCargos,
   getCityConstructionLabel,
   getCityUpgradeRequirement,
+  getDemolishableImprovements,
   getEffectiveGeneralStats,
   getGeneralDuty,
   GENERAL_DUTY_LABELS,
@@ -68,6 +70,7 @@ import {
 import type {
   BuildActionType,
   GameState,
+  ImprovementType,
   SpecialtyId,
   TaxRate,
   UnitType,
@@ -92,6 +95,11 @@ interface InspectorPanelProps {
   /** 開啟戰術戰場（對鄰接敵軍開戰，Phase 3B-18） */
   onOpenBattle?: (unitId: string, targetUnitId: string) => void;
   onDemolishImprovement?: (unitId: string) => void;
+  /** 都市金 40 拆除（直接拆腹地內最近的一座該類設施，不需派工作隊） */
+  onDemolishCityImprovement?: (
+    cityId: string,
+    improvementType: Exclude<ImprovementType, 'none'>
+  ) => void;
   onSetTaxRate: (cityId: string, taxRate: TaxRate) => void;
   onUpgradeCity: (cityId: string) => void;
   onDispatchCaravan: (
@@ -144,6 +152,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onFocusHex,
   onBuildAction,
   onDemolishImprovement,
+  onDemolishCityImprovement,
   onRecruitUnit,
   onDisbandUnit,
   onEnterFriendlyCity,
@@ -194,6 +203,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [investExecutorId, setInvestExecutorId] = useState<string>('');
   const [confirmDisbandUnitId, setConfirmDisbandUnitId] = useState<string | null>(null);
   const [confirmDemolishId, setConfirmDemolishId] = useState<string | null>(null);
+  /** 都市金 40 拆除的二次確認鍵（`${cityId}:${improvementType}`） */
+  const [confirmCityDemolishKey, setConfirmCityDemolishKey] = useState<string | null>(null);
   const [searchResult, setSearchResult] = useState<
     | { found: true; generalId: string; name: string; title: string; chance: number }
     | { found: false; chance: number }
@@ -210,6 +221,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     setCombatExecutorId('');
     setInvestExecutorId('');
     setConfirmDisbandUnitId(null);
+    setConfirmCityDemolishKey(null);
     setSearchResult(null);
   }, [tileCity?.id]);
 
@@ -1104,6 +1116,72 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </>
               )}
             </div>
+
+            {/* 都市金 40 拆除：直接拆腹地內最近的一座該類設施，不需派工作隊；免費拆除仍走工作隊（扣 AP 1）。 */}
+            {isPlayerCity && onDemolishCityImprovement && (() => {
+              const options = getDemolishableImprovements(cityPreview);
+              if (options.length === 0) return null;
+              const playerGold = state.factions[tileCity.factionId]?.gold ?? 0;
+              const cannotAfford = playerGold < DEMOLISH_CITY_IMPROVEMENT_GOLD_COST;
+              return (
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: '#d8c298',
+                    background: 'rgba(201,166,75,0.08)',
+                    border: '1px solid rgba(201,166,75,0.25)',
+                    borderRadius: 7,
+                    padding: '6px 8px',
+                    marginTop: 6,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ fontSize: 11, color: '#bba98b' }}>
+                    拆除設施（金 {DEMOLISH_CITY_IMPROVEMENT_GOLD_COST}／座 · 直接拆最近的一座，不需派工作隊）
+                  </div>
+                  {options.map((opt) => {
+                    const key = `${tileCity.id}:${opt.type}`;
+                    const confirming = confirmCityDemolishKey === key;
+                    return (
+                      <div key={opt.type} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span>
+                          {opt.label} × {opt.count}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={cannotAfford}
+                          title={
+                            cannotAfford
+                              ? `資金不足（拆除設施需金 ${DEMOLISH_CITY_IMPROVEMENT_GOLD_COST}，現有金 ${playerGold}）`
+                              : `拆除最近的一座${opt.label}（金 ${DEMOLISH_CITY_IMPROVEMENT_GOLD_COST}）`
+                          }
+                          onClick={() => {
+                            if (confirming) {
+                              setConfirmCityDemolishKey(null);
+                              onDemolishCityImprovement(tileCity.id, opt.type);
+                            } else {
+                              setConfirmCityDemolishKey(key);
+                            }
+                          }}
+                        >
+                          {confirming
+                            ? `確認拆除${opt.label}？（金 ${DEMOLISH_CITY_IMPROVEMENT_GOLD_COST}）`
+                            : `拆除（金 ${DEMOLISH_CITY_IMPROVEMENT_GOLD_COST}）`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {cannotAfford && (
+                    <div style={{ fontSize: 11, color: '#f5a599' }}>
+                      資金不足：拆除設施需金 {DEMOLISH_CITY_IMPROVEMENT_GOLD_COST}，現有金 {playerGold}。
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {(tileCity.constructionJob || tileCity.researchJob) && (
               <div

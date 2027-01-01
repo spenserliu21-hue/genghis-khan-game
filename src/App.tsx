@@ -41,6 +41,7 @@ import {
   captureCity,
   consumeCitySabotage,
   createInitialGameState,
+  demolishCityImprovement,
   demolishImprovement,
   disbandUnit,
   discoverNewGeneral,
@@ -120,6 +121,7 @@ import type {
   GameState,
   General,
   GeneralGender,
+  ImprovementType,
   InvestFocus,
   MapFloatingEffect,
   MapStyleId,
@@ -1315,6 +1317,27 @@ export const App: React.FC = () => {
     });
   };
 
+  /** 都市金 40 拆除：直接拆腹地內最近的一座該類設施（不需派工作隊，金 40／座）。 */
+  const handleDemolishCityImprovement = (
+    cityId: string,
+    improvementType: Exclude<ImprovementType, 'none'>
+  ) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const city = prev.cities[cityId];
+      const label = IMPROVEMENT_LABELS[improvementType];
+      const res = demolishCityImprovement(prev, cityId, improvementType);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else {
+        playSfx('demolish', soundEnabled);
+        if (city) pushMapEffect(city.col, city.row, `拆除${label}`, '#f0a695');
+        notify(`已拆除${label}（金 40），此格可改建其他設施。`, 'info');
+      }
+      return res.state;
+    });
+  };
+
   const handleReplaceUnitLeader = (unitId: string, generalId: string) => {
     setGameState((prev) => {
       if (!prev) return prev;
@@ -2040,6 +2063,7 @@ export const App: React.FC = () => {
                   onReplaceUnitLeader={handleReplaceUnitLeader}
                   onOpenBattle={handleOpenBattle}
                   onDemolishImprovement={handleDemolishImprovement}
+                  onDemolishCityImprovement={handleDemolishCityImprovement}
                   onSetTaxRate={handleSetTaxRate}
                   onUpgradeCity={handleUpgradeCity}
                   onDispatchCaravan={handleDispatchCaravan}

@@ -1118,6 +1118,14 @@ export interface CityIncomePreview {
   nearbyMarkets: number;
   nearbyAcademies: number;
   nearbySpecialCount: number;
+  /** 腹地內絲路驛站數（供都市「金 40 拆除」選項使用；舊存檔沿用 0）。 */
+  nearbyCaravanserais?: number;
+  /** 腹地內大運河水利數（同上）。 */
+  nearbyCanals?: number;
+  /** 腹地內皇家牧馬場數（同上）。 */
+  nearbyHorseBreedings?: number;
+  /** 腹地內石造要塞數（同上）。 */
+  nearbyCitadels?: number;
   farmBonus: number;
   pastureBonus: number;
   commerceBonus: number;

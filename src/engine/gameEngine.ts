@@ -751,6 +751,10 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
       nearbyMarkets: 0,
       nearbyAcademies: 0,
       nearbySpecialCount: 0,
+      nearbyCaravanserais: 0,
+      nearbyCanals: 0,
+      nearbyHorseBreedings: 0,
+      nearbyCitadels: 0,
       farmBonus: 0,
       pastureBonus: 0,
       commerceBonus: 0,
@@ -951,6 +955,10 @@ export function calculateCityPreview(state: GameState, cityId: string): CityInco
     nearbyMarkets,
     nearbyAcademies,
     nearbySpecialCount,
+    nearbyCaravanserais,
+    nearbyCanals,
+    nearbyHorseBreedings,
+    nearbyCitadels,
     farmBonus,
     pastureBonus,
     commerceBonus,
@@ -3098,6 +3106,37 @@ export function cancelCityConstruction(state: GameState, cityId: string): Action
 }
 
 export const DEMOLISH_CITY_IMPROVEMENT_GOLD_COST = 40;
+
+export interface DemolishableImprovementOption {
+  type: Exclude<ImprovementType, 'none'>;
+  label: string;
+  count: number;
+}
+
+/**
+ * 都市 UI「金 40 拆除」選項：依腹地預覽列出每種現有設施與數量。
+ * 只有數量 > 0 的種類才列出；順序固定為農／牧／村／市／學／驛站／運河／牧馬場／要塞。
+ * 這裡不含任何費用或規則判斷——費用（金 40）與「無指定格時拆最近的」
+ * 都在 demolishCityImprovement。
+ */
+export function getDemolishableImprovements(
+  preview: CityIncomePreview
+): DemolishableImprovementOption[] {
+  const entries: Array<[Exclude<ImprovementType, 'none'>, number]> = [
+    ['farm', preview.nearbyFarms],
+    ['pasture', preview.nearbyPastures],
+    ['village', preview.nearbyVillages],
+    ['market', preview.nearbyMarkets],
+    ['academy', preview.nearbyAcademies],
+    ['caravanserai', preview.nearbyCaravanserais ?? 0],
+    ['irrigation_canal', preview.nearbyCanals ?? 0],
+    ['horse_breeding', preview.nearbyHorseBreedings ?? 0],
+    ['citadel', preview.nearbyCitadels ?? 0],
+  ];
+  return entries
+    .filter(([, count]) => count > 0)
+    .map(([type, count]) => ({ type, label: IMPROVEMENT_LABELS[type], count }));
+}
 
 export function demolishCityImprovement(
   state: GameState,

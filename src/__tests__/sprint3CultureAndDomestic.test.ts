@@ -35,6 +35,7 @@ import {
   endTurn,
   getCityAvailableCargos,
   getCityBuildableSlotCounts,
+  getDemolishableImprovements,
   getRoadConnectedSpecialties,
   previewCityResearch,
   reconcileCityScaleOnPopulationDrop,
@@ -45,7 +46,7 @@ import {
 } from '../engine/gameEngine';
 import { formArmyCorps, getAiFoodMinThreshold, tryFormAiArmyCorps } from '../engine/armyCorps';
 import { ensureCityMarketStock, ensureCityWarehouse, getCityGrainPriceInfo, tradeCityMarket } from '../engine/militaryLogistics';
-import { BUILD_ACTIONS } from '../data/cultures';
+import { BUILD_ACTIONS, IMPROVEMENT_LABELS } from '../data/cultures';
 import {
   answerBanquetQuiz,
   commitBanquetToGameState,
@@ -63,7 +64,7 @@ import { applyEncounterChoice } from '../engine/seasonalEncounters';
 import { applyBattleResultToState, createBattleSession } from '../engine/tacticalBattleSession';
 import { migrateGameState } from '../utils/storage';
 import { getNeighbors, hexDistance, hexKey } from '../utils/hex';
-import type { GameState } from '../types/game';
+import type { CityIncomePreview, GameState, ImprovementType } from '../types/game';
 
 function withGold(state: GameState, factionId: string, gold: number): GameState {
   return {
@@ -1102,5 +1103,151 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
     // 2000 × 6% = 120，剩 1880；舊制因無城直接 continue，完全不扣。
     expect(after.units.test_cityless_unit.strength).toBe(1880);
     expect(after.logs.some((l) => l.text.includes('斷糧逃兵'))).toBe(true);
+  });
+});
+
+describe('都市金 40 拆除 UI 入口', () => {
+  /** 在指定都市腹地內找一格空格（無都市、無設施、指定距離）。 */
+  function findEmptyTileAt(
+    state: GameState,
+    cityId: string,
+    dist: number,
+    exclude: string[] = []
+  ): string {
+    const city = state.cities[cityId];
+    return Object.keys(state.tiles).find(
+      (k) =>
+        !exclude.includes(k) &&
+        !state.tiles[k].cityId &&
+        state.tiles[k].improvement === 'none' &&
+        hexDistance(city, { col: state.tiles[k].col, row: state.tiles[k].row }) === dist
+    )!;
+  }
+
+  function withImprovements(
+    state: GameState,
+    placements: Array<{ key: string; improvement: Exclude<ImprovementType, 'none'> }>
+  ): GameState {
+    const tiles = { ...state.tiles };
+    for (const p of placements) {
+      tiles[p.key] = { ...tiles[p.key], improvement: p.improvement };
+    }
+    return { ...state, tiles };
+  }
+
+  it('getDemolishableImprovements 只列出數量 > 0 的種類，順序固定、標籤正確', () => {
+    const preview: CityIncomePreview = {
+      goldIncome: 0,
+      foodIncome: 0,
+      popGrowth: 0,
+      roadConnected: false,
+      connectedCityCount: 0,
+      nearbyFarms: 2,
+      nearbyPastures: 0,
+      nearbyVillages: 1,
+      nearbyMarkets: 0,
+      nearbyAcademies: 3,
+      nearbySpecialCount: 2,
+      nearbyCaravanserais: 1,
+      nearbyCanals: 0,
+      nearbyHorseBreedings: 1,
+      nearbyCitadels: 0,
+      farmBonus: 0,
+      pastureBonus: 0,
+      commerceBonus: 0,
+      roadBonus: 0,
+      specialBonusGold: 0,
+      specialBonusFood: 0,
+    };
+    expect(getDemolishableImprovements(preview)).toEqual([
+      { type: 'farm', label: '農田', count: 2 },
+      { type: 'village', label: '村落', count: 1 },
+      { type: 'academy', label: '學堂', count: 3 },
+      { type: 'caravanserai', label: '絲路驛站', count: 1 },
+      { type: 'horse_breeding', label: '皇家牧馬場', count: 1 },
+    ]);
+    const empty: CityIncomePreview = { ...preview, nearbyFarms: 0, nearbyVillages: 0, nearbyAcademies: 0, nearbyCaravanserais: 0, nearbyHorseBreedings: 0, nearbySpecialCount: 0 };
+    expect(getDemolishableImprovements(empty)).toEqual([]);
+  });
+
+  it('calculateCityPreview 回傳四種特殊設施的分項數量（供拆除選項使用）', () => {
+    const state = withGold(createInitialGameState('mongol'), 'mongol', 5000);
+    const before = calculateCityPreview(state, 'karakorum');
+    const k1 = findEmptyTileAt(state, 'karakorum', 1);
+    const k2 = findEmptyTileAt(state, 'karakorum', 2, [k1]);
+    const k3 = findEmptyTileAt(state, 'karakorum', 2, [k1, k2]);
+    const k4 = findEmptyTileAt(state, 'karakorum', 2, [k1, k2, k3]);
+    const placed = withImprovements(state, [
+      { key: k1, improvement: 'caravanserai' },
+      { key: k2, improvement: 'irrigation_canal' },
+      { key: k3, improvement: 'horse_breeding' },
+      { key: k4, improvement: 'citadel' },
+    ]);
+    const after = calculateCityPreview(placed, 'karakorum');
+    expect(after.nearbyCaravanserais).toBe((before.nearbyCaravanserais ?? 0) + 1);
+    expect(after.nearbyCanals).toBe((before.nearbyCanals ?? 0) + 1);
+    expect(after.nearbyHorseBreedings).toBe((before.nearbyHorseBreedings ?? 0) + 1);
+    expect(after.nearbyCitadels).toBe((before.nearbyCitadels ?? 0) + 1);
+    const types = getDemolishableImprovements(after).map((o) => o.type);
+    expect(types).toContain('caravanserai');
+    expect(types).toContain('irrigation_canal');
+    expect(types).toContain('horse_breeding');
+    expect(types).toContain('citadel');
+  });
+
+  it('UI 路徑：照預覽選項呼叫（不帶 tileKey），拆最近的一座、扣金 40', () => {
+    const state = withGold(createInitialGameState('mongol'), 'mongol', 5000);
+    const nearKey = findEmptyTileAt(state, 'karakorum', 1);
+    const farKey = findEmptyTileAt(state, 'karakorum', 2, [nearKey]);
+    const withFarms = withImprovements(state, [
+      { key: nearKey, improvement: 'farm' },
+      { key: farKey, improvement: 'farm' },
+    ]);
+    // UI 做的事：從預覽取選項，按類型呼叫，不指定格子。
+    const options = getDemolishableImprovements(calculateCityPreview(withFarms, 'karakorum'));
+    const farmOpt = options.find((o) => o.type === 'farm')!;
+    expect(farmOpt.count).toBeGreaterThanOrEqual(2);
+    const goldBefore = withFarms.factions.mongol.gold;
+    const dem = demolishCityImprovement(withFarms, 'karakorum', farmOpt.type);
+    expect(dem.ok).toBe(true);
+    expect(dem.state.tiles[nearKey].improvement).toBe('none');
+    expect(dem.state.tiles[farKey].improvement).toBe('farm');
+    expect(dem.state.factions.mongol.gold).toBe(goldBefore - DEMOLISH_CITY_IMPROVEMENT_GOLD_COST);
+  });
+
+  it('UI 路徑：金不足（39 金）時拒絕，設施與金錢都不動', () => {
+    const state = withGold(
+      createInitialGameState('mongol'),
+      'mongol',
+      DEMOLISH_CITY_IMPROVEMENT_GOLD_COST - 1
+    );
+    const nearKey = findEmptyTileAt(state, 'karakorum', 1);
+    const withFarm = withImprovements(state, [{ key: nearKey, improvement: 'farm' }]);
+    const dem = demolishCityImprovement(withFarm, 'karakorum', 'farm');
+    expect(dem.ok).toBe(false);
+    expect(dem.error).toContain('40');
+    expect(dem.state.tiles[nearKey].improvement).toBe('farm');
+    expect(dem.state.factions.mongol.gold).toBe(DEMOLISH_CITY_IMPROVEMENT_GOLD_COST - 1);
+  });
+
+  it('UI 路徑：腹地內沒有該類設施時拒絕並報出設施名稱', () => {
+    const state = withGold(createInitialGameState('mongol'), 'mongol', 5000);
+    const options = getDemolishableImprovements(calculateCityPreview(state, 'karakorum'));
+    const allTypes: Array<Exclude<ImprovementType, 'none'>> = [
+      'farm',
+      'pasture',
+      'village',
+      'market',
+      'academy',
+      'caravanserai',
+      'irrigation_canal',
+      'horse_breeding',
+      'citadel',
+    ];
+    const missing = allTypes.find((t) => !options.some((o) => o.type === t));
+    expect(missing).toBeDefined();
+    const dem = demolishCityImprovement(state, 'karakorum', missing!);
+    expect(dem.ok).toBe(false);
+    expect(dem.error).toContain(IMPROVEMENT_LABELS[missing!]);
   });
 });
