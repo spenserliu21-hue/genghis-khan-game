@@ -582,3 +582,17 @@ npm run dev
 - SPEC 同步：§1.2 事件表總數 22→24（補 EV-23 列——程式早有 EV-23，SPEC 表漏列，順手補上——與 EV-24 列）、§1.2.1 逐條備註補 EV-23／EV-24、§4.7 劇場範圍 34→37 則（24＋13）。
 - 測試：全套 996 項通過（66 檔；基準 993＋新增 3：EV-24 條件／雙分支、EV-24 endTurn 整合（1236 年春，史實／長壽兩模式）、1230 卒年回歸（1229 冬末→1230 春年度生命週期，12 位馬里武將皆不死亡；松迪亞塔與蘇馬巴亦在世））。`eventTheatre.test.ts` 計數 36→37（23→24 歷史事件）同步更新。`npx tsc -b` 0 錯誤；`npm run build` 通過（僅既有 chunk 過大警告）。
 - 此 commit 不出 bundle（搭下一版 final bundle）。
+
+### 工作隊配發運兵船渡海（2027-01-01，使用者定案；基底 cfb36dd）
+
+- 動機：工作隊原為陸上單位、永遠進不了海洋格，島上無法築新城（軍團可配運兵船渡海，工作隊無此機制）。
+- 引擎（`src/engine/armyCorps.ts`）：新增 `WORKER_TRANSPORT_SHIPS = 1` 與 `issueWorkerTransportShips`——工作隊位於己方港口都市格上時配發運兵船 1 艘、得 `canCrossOcean`；耗該城倉庫戰艦 1 艘（與軍團運兵船同一庫存，配發時即耗用、不歸還）；非港口／非都市格／非己方都市／戰艦不足／已配發／非工作隊皆拒絕並給原因。新增 `processWorkerSeaRisk`——7–9 月颱風季，配發運兵船的工作隊位於海洋格時每回合 12% 機率葬身大海（帶隊武將具「水戰」特技或水戰適性 S／A 時降為 3%，與軍團同一口徑；決定性雜湊與軍團同一寫法）；工作隊無兵力可損，遇險即整隊滅失；`endTurn` 於軍團維護後呼叫。
+- AI（`src/engine/gameEngine.ts`）：新增 `isValidNewCityTile`（築城格地形層檢查，供跨海選址）與 `aiWorkerOverseasFoundingStep`——金 ≥920、糧 ≥540 才考慮；已在可築城格直接築城（走既有 `buildImprovement`）；否則以「假設可渡海的到達集合（AP 不限）減去陸路到達集合（AP 不限）」找 15 格內的海外可築城格；未配船且站在己方港口城時配發運兵船，配船後每回合朝最近海外目標貪心移動，抵達即築城；本回合有動作即跳過鋪路。接進 `runAiTurn` 第 4 節與委任城市 AI 工作隊迴圈（同一函式，玩家與委任 AI 共用）。
+- UI：`InspectorPanel` 工作隊卡片加「配發運兵船（渡海）」按鈕（戰艦 1 艘，條件不符顯示原因並停用；已配發顯示「已配發運兵船，可渡海」與颱風季提醒）；`App.tsx` 新增 `handleIssueWorkerShips`（沿用 `handleBuildAction` 的 notify＋音效＋地圖特效口徑）。
+- SPEC 同步：§4.2 工作隊渡海規則、§5.2 第 7 項里程碑。
+- 測試：新增 `workerTransportShips.test.ts` 13 項（無船不能進海、港口配船扣船、非港口／非都市格／非己方港口／戰艦不足／重複配船／非工作隊拒絕、有船進海登島築城、颱風季滅失與專家豁免及非颱風季無風險、AI 港口配船渡海登島築城、AI 無海外目標不動作、`isValidNewCityTile`、`moveUnit` 進海）。島格採動態搜尋（陸路到不了、配船到得了、可築城），不寫死座標。
+- 實作過程修掉一處真 bug：陸路到達集合未把 `canCrossOcean` 歸零，已配船的工作隊再算一次時海外目標為空、AI 會停住（`aiWorkerOverseasFoundingStep` 與測試輔助皆改為 `canCrossOcean: false`；測試先抓到，AI 多回合測試由停住改為登島築城）。
+- 效能修正：兩次可達集合原以 ap 999 跑全圖（24,000 格），多季 endTurn 測試（`gameEngine.test.ts`「applies secret playtest cheat actions cleanly」）由約 18 秒拖到 23.1 秒、超過 20 秒逾時；改為 ap 40 截斷（15 格內最貴地形丘陵 2 費亦只需 30 費），該測試回落至 5.9 秒，全套恢復全綠。
+- 限制：AI 工作隊須先站在港口城上才會配船，不會自行走到港口。
+- 驗證：`npx tsc -b` 0 錯誤；全套測試 1009 項通過（67 檔；基準 996＋新增 13）；`npm run build` 通過（僅既有 chunk 過大警告）。
+- 此 commit 不出 bundle（搭下一版 final bundle）。

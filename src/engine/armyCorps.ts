@@ -898,6 +898,89 @@ export function processArmyCorpsTurnMaintenance(
   return { ...state, units: nextUnits, logs: nextLogs };
 }
 
+/** 工作隊配發運兵船所需戰艦數（固定 1 艘，與軍團運兵船共用港口倉庫戰艦庫存）。 */
+export const WORKER_TRANSPORT_SHIPS = 1;
+
+/**
+ * 工作隊於港口都市配發運兵船渡海（讓島上能建新城）。
+ * 規則：僅工作隊、僅位於港口都市格上、未配發者；耗該城倉庫戰艦 1 艘（與軍團運兵船同一庫存），
+ * 配發後工作隊得 canCrossOcean，可進海洋格；船隻於配發時即耗用，不歸還。
+ */
+export function issueWorkerTransportShips(state: GameState, workerId: string): ActionResult {
+  const unit = state.units[workerId];
+  if (!unit) return { state, ok: false, error: '找不到指定工作隊。' };
+  if (unit.type !== 'worker') return { state, ok: false, error: '僅工作隊可配發運兵船渡海。' };
+  if (unit.canCrossOcean) return { state, ok: false, error: '此工作隊已配發運兵船，可渡海。' };
+  const tile = state.tiles[hexKey(unit.col, unit.row)];
+  const city = tile?.cityId ? state.cities[tile.cityId] : undefined;
+  if (!city) return { state, ok: false, error: '須位於都市格上才能配發運兵船。' };
+  if (city.factionId !== unit.factionId) return { state, ok: false, error: '僅可在己方港口都市配發運兵船。' };
+  if (!isPortOrRiverCity(state, city.id)) return { state, ok: false, error: '僅限港口都市配發運兵船渡海。' };
+  const wh = ensureCityWarehouse(city);
+  if (wh.warships < WORKER_TRANSPORT_SHIPS) {
+    return { state, ok: false, error: '港口倉庫戰艦不足（需 1 艘）。' };
+  }
+  const nextWh = { ...wh, warships: wh.warships - WORKER_TRANSPORT_SHIPS };
+  const factionName = state.factions[unit.factionId]?.name ?? '';
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cities: { ...state.cities, [city.id]: { ...city, warehouse: nextWh } },
+      units: { ...state.units, [unit.id]: { ...unit, canCrossOcean: true } },
+      logs: appendLog(
+        state.logs,
+        makeLog(
+          state.year,
+          state.season,
+          `「${factionName}」於「${city.name}」為工作隊「${unit.name}」配發運兵船 1 艘，可渡海。`,
+          'milestone'
+        )
+      ),
+    },
+  };
+}
+
+/**
+ * 每回合工作隊海上風險：7–9 月颱風季，配發運兵船的工作隊位於海洋格時，
+ * 每回合 12% 機率葬身大海（帶隊武將具水戰特技或水戰適性 S／A 時降為 3%，與軍團同一口徑）。
+ * 工作隊無兵力可損，遇險即整隊滅失（船隻隨之沉沒）；不在颱風季或不在海上時無風險。
+ * 決定性雜湊（turn＋unit.id）與軍團同一寫法，測試可重現。
+ */
+export function processWorkerSeaRisk(state: GameState, seedOffset = 0): GameState {
+  const month = state.month ?? 1;
+  if (month < 7 || month > 9) return state;
+  let nextUnits = { ...state.units };
+  let nextLogs = state.logs;
+  let changed = false;
+  for (const unit of Object.values(state.units)) {
+    if (unit.type !== 'worker' || !unit.canCrossOcean) continue;
+    const tile = state.tiles[hexKey(unit.col, unit.row)];
+    if (tile?.terrain !== 'ocean') continue;
+    const gen = unit.generalId ? state.generals[unit.generalId] : undefined;
+    const hasNavalExpert = Boolean(
+      gen && (gen.traits.includes('水戰') || gen.aptitudes.naval === 'S' || gen.aptitudes.naval === 'A')
+    );
+    const risk = hasNavalExpert ? 0.03 : 0.12;
+    const hash = Math.abs(
+      state.turn * 997 +
+        seedOffset * 131 +
+        unit.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0) * 17, 0)
+    );
+    const roll = ((hash * 1664525 + 1013904223) >>> 0) / 4294967296;
+    if (roll < risk) {
+      delete nextUnits[unit.id];
+      nextLogs = appendLog(
+        nextLogs,
+        makeLog(state.year, state.season, `海上暴風！工作隊「${unit.name}」於颱風季航行遇險，葬身大海！`, 'info')
+      );
+      changed = true;
+    }
+  }
+  if (!changed) return state;
+  return { ...state, units: nextUnits, logs: nextLogs };
+}
+
 /** AI 自動組建正規軍團（1 主帥＋選配軍師＋1～2 部曲）。 */
 
 /** 依勢力城市規模計算 AI 低糧煞車門檻（小國最低 800，每城 500）。 */

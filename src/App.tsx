@@ -90,6 +90,7 @@ import {
   type StrategyParams,
   type StrategyResult,
 } from './engine/gameEngine';
+import { issueWorkerTransportShips } from './engine/armyCorps';
 import {
   commitBanquetToGameState,
   type BanquetSession,
@@ -1205,6 +1206,22 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleIssueWorkerShips = (unitId: string) => {
+    setGameState((prev) => {
+      if (!prev) return prev;
+      const unit = prev.units[unitId];
+      const res = issueWorkerTransportShips(prev, unitId);
+      if (!res.ok && res.error) {
+        notify(res.error, 'error');
+      } else if (unit) {
+        playSfx('build', soundEnabled);
+        pushMapEffect(unit.col, unit.row, '已配發運兵船', '#a8d5ff');
+        notify('工作隊已配發運兵船，可以渡海。', 'info');
+      }
+      return res.state;
+    });
+  };
+
   const handleRecruitUnit = (
     cityId: string,
     unitType: UnitType,
@@ -2057,6 +2074,7 @@ export const App: React.FC = () => {
                     focusHex(col, row);
                   }}
                   onBuildAction={handleBuildAction}
+                  onIssueWorkerShips={handleIssueWorkerShips}
                   onRecruitUnit={handleRecruitUnit}
                   onDisbandUnit={handleDisbandUnit}
                   onEnterFriendlyCity={handleEnterFriendlyCity}

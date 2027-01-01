@@ -64,6 +64,10 @@ import {
   canStartCityBanquet,
 } from '../engine/banquetEngine';
 import {
+  ensureCityWarehouse,
+  isPortOrRiverCity,
+} from '../engine/militaryLogistics';
+import {
   findBattleOpponents,
   getBattleKindForTarget,
 } from '../engine/tacticalBattleSession';
@@ -87,6 +91,8 @@ interface InspectorPanelProps {
   onSelectUnit: (unitId: string | null) => void;
   onFocusHex: (col: number, row: number) => void;
   onBuildAction: (unitId: string, action: BuildActionType, customCityName?: string) => void;
+  /** 工作隊配發運兵船渡海（港口都市、耗倉庫戰艦 1 艘；島上築城用） */
+  onIssueWorkerShips?: (unitId: string) => void;
   onRecruitUnit: (cityId: string, unitType: UnitType, executorGeneralId?: string) => void;
   onDisbandUnit?: (unitId: string) => void;
   /** 部隊進城並解散（當部隊站在己方城市格上時顯示快捷按鈕） */
@@ -152,6 +158,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onSelectUnit,
   onFocusHex,
   onBuildAction,
+  onIssueWorkerShips,
   onDemolishImprovement,
   onDemolishCityImprovement,
   onRecruitUnit,
@@ -963,6 +970,42 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     );
                   })}
                 </div>
+                {onIssueWorkerShips &&
+                  activeUnit.factionId === state.playerFactionId &&
+                  (() => {
+                    if (activeUnit.canCrossOcean) {
+                      return (
+                        <div style={{ fontSize: 11.5, color: '#a8d5ff', marginTop: 6, lineHeight: 1.5 }}>
+                          已配發運兵船，可渡海（7–9 月颱風季航行有葬身大海的風險）。
+                        </div>
+                      );
+                    }
+                    const unitTile = state.tiles[`${activeUnit.col},${activeUnit.row}`];
+                    const city = unitTile?.cityId ? state.cities[unitTile.cityId] : undefined;
+                    const isPort = city ? isPortOrRiverCity(state, city.id) : false;
+                    const ships = city ? ensureCityWarehouse(city).warships : 0;
+                    const reason = !city
+                      ? '須位於都市格上才能配發運兵船'
+                      : !isPort
+                        ? '僅限港口都市配發運兵船渡海'
+                        : ships < 1
+                          ? '港口倉庫戰艦不足（需 1 艘）'
+                          : undefined;
+                    return (
+                      <button
+                        type="button"
+                        className="build-btn"
+                        style={{ width: '100%', marginTop: 6 }}
+                        disabled={Boolean(reason)}
+                        title="在港口都市配發運兵船 1 艘，工作隊即可渡海、前往島上築造新都市；船隻於配發時即耗用。"
+                        onClick={() => onIssueWorkerShips(activeUnit.id)}
+                      >
+                        <span className="build-btn-title">配發運兵船（渡海）</span>
+                        <span className="build-btn-cost">戰艦 1 艘</span>
+                        {reason && <span className="build-btn-reason">{reason}</span>}
+                      </button>
+                    );
+                  })()}
               </>
               );
             })()}

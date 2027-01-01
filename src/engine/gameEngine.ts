@@ -117,6 +117,7 @@ import {
   executeMilitaryOrder,
   getCityGrainPriceInfo,
   interceptSupplyConvoy,
+  isPortOrRiverCity,
   tradeCityMarket,
 } from './militaryLogistics';
 import {
@@ -124,8 +125,10 @@ import {
   formArmyCorps,
   getAiFoodMinThreshold,
   getDivisionMaxSoldiers,
+  issueWorkerTransportShips,
   meetsUnitUnlock,
   processArmyCorpsTurnMaintenance,
+  processWorkerSeaRisk,
   returnArmyCorpsToCity,
   tryFormAiArmyCorps,
 } from './armyCorps';
@@ -2297,6 +2300,112 @@ export function buildImprovement(
   }
   const tomb = maybeTriggerTombTreasure(builtState, faction.id, unit, seedOverride);
   return { ok: true, state: tomb.state };
+}
+
+/**
+ * 築城格的地形層檢查（與 canPerformBuildAction 的 new_city 格位條件一致，
+ * 但不檢查工作隊當下位置／行動力／金糧，供 AI 跨海築城選址時對假設格位逐格判斷）。
+ */
+export function isValidNewCityTile(state: GameState, factionId: string, col: number, row: number): boolean {
+  const tile = state.tiles[hexKey(col, row)];
+  if (!tile) return false;
+  if (!BUILD_ACTIONS.new_city.allowedTerrains.includes(tile.terrain)) return false;
+  if (tile.cityId) return false;
+  if (tile.ownerFactionId && tile.ownerFactionId !== factionId) return false;
+  for (const city of Object.values(state.cities)) {
+    if (hexDistance({ col, row }, { col: city.col, row: city.row }) < 3) return false;
+  }
+  return true;
+}
+
+/** AI 跨海築城的財力門檻：築城金 420／糧 240，另留 500 金／300 糧緩衝（與鋪路迴圈同一口徑）。 */
+const AI_OVERSEAS_FOUND_GOLD_MIN = 920;
+const AI_OVERSEAS_FOUND_FOOD_MIN = 540;
+/** AI 跨海築城只考慮 15 格內的海外目標，避免工作隊橫渡半個世界。 */
+const AI_OVERSEAS_FOUND_MAX_DIST = 15;
+
+/**
+ * AI 工作隊跨海築城（單一工作隊、單一回合的行為；玩家與委任 AI 共用同一函式）。
+ * 流程：已在可築城格 → 直接築城；未配船且站在港口城 → 若 15 格內有「假設可渡海才到得了」
+ * 的可築城格，配發運兵船後朝最近目標移動；已配船 → 每回合朝最近海外目標貪心移動，抵達即築城。
+ * 「海外」以可達集合差分判定：假設可渡海的到達集合（AP 不限）減去陸路到達集合（AP 不限），
+ * 剩下的才是非渡海到不了的格；只看這些格，本土築城行為不受影響。
+ */
+export function aiWorkerOverseasFoundingStep(state: GameState, factionId: string, workerId: string): GameState {
+  let working = state;
+  const worker = working.units[workerId];
+  if (!worker || worker.type !== 'worker' || worker.factionId !== factionId) return working;
+  const faction = working.factions[factionId];
+  if (!faction || faction.gold < AI_OVERSEAS_FOUND_GOLD_MIN || faction.food < AI_OVERSEAS_FOUND_FOOD_MIN) {
+    return working;
+  }
+
+  const tryFoundHere = (w: GameState): GameState | null => {
+    const cur = w.units[workerId];
+    if (!cur) return null;
+    if (!canPerformBuildAction(w, cur.id, 'new_city').allowed) return null;
+    const res = buildImprovement(w, cur.id, 'new_city');
+    return res.ok ? res.state : null;
+  };
+
+  // 1. 已站在可築城格：直接築城。
+  const founded = tryFoundHere(working);
+  if (founded) return founded;
+
+  // 2. 找海外可築城目標（只看 15 格內、渡海才到得了的格）。
+  // 可達集合以 ap 40 截斷：15 格內最貴地形（丘陵 2 費）亦只需 30 費，40 費綽綽有餘；
+  // 全圖 ap 999 的洪水填充每回合每工作隊跑兩次，會把多季 endTurn 測試拖過 20 秒逾時。
+  const hypo = getReachableHexes(working, { ...worker, canCrossOcean: true, ap: 40 });
+  const land = getReachableHexes(working, { ...worker, canCrossOcean: false, ap: 40 });
+  const targets: Array<{ col: number; row: number }> = [];
+  for (const key of hypo.keys()) {
+    if (land.has(key)) continue;
+    const { col, row } = parseHexKey(key);
+    if (hexDistance(worker, { col, row }) > AI_OVERSEAS_FOUND_MAX_DIST) continue;
+    if (isValidNewCityTile(working, factionId, col, row)) targets.push({ col, row });
+  }
+  if (targets.length === 0) return working;
+  targets.sort((a, b) => hexDistance(worker, a) - hexDistance(worker, b));
+  const target = targets[0];
+
+  // 3. 未配船：須站在港口城才能配發（否則本回合不動，等下回合走到港口再說）。
+  if (!worker.canCrossOcean) {
+    const tile = working.tiles[hexKey(worker.col, worker.row)];
+    const city = tile?.cityId ? working.cities[tile.cityId] : undefined;
+    if (!city || !isPortOrRiverCity(working, city.id)) return working;
+    const issued = issueWorkerTransportShips(working, worker.id);
+    if (!issued.ok) return working;
+    working = issued.state;
+  }
+
+  // 4. 朝目標移動（貪心：本回合可達格中離目標最近者）；抵達即築城。
+  const cur = working.units[workerId];
+  if (!cur) return working;
+  if (cur.col === target.col && cur.row === target.row) {
+    return tryFoundHere(working) ?? working;
+  }
+  const reachable = getReachableHexes(working, cur);
+  let bestKey: string | null = null;
+  let bestD = Infinity;
+  for (const key of reachable.keys()) {
+    if (key === hexKey(cur.col, cur.row)) continue;
+    const { col, row } = parseHexKey(key);
+    const d = hexDistance({ col, row }, target);
+    if (d < bestD) {
+      bestD = d;
+      bestKey = key;
+    }
+  }
+  if (!bestKey) return working;
+  const { col, row } = parseHexKey(bestKey);
+  const moved = moveUnitInternal(working, cur.id, col, row);
+  if (!moved.ok) return working;
+  working = moved.state;
+  const after = working.units[workerId];
+  if (after && after.col === target.col && after.row === target.row) {
+    return tryFoundHere(working) ?? working;
+  }
+  return working;
 }
 
 /**
@@ -5434,6 +5543,17 @@ function runDelegatedCityAi(state: GameState, cityId: string): GameState {
     if (!fCur || fCur.gold < 500 || fCur.food < 300) break;
     const cRef = working.cities[cityId];
     if (!cRef) break;
+    // 4a. 跨海築城：工作隊配船渡海、在島上築新城（本回合有動作即跳過鋪路）。
+    const beforeWorker = working.units[worker.id];
+    working = aiWorkerOverseasFoundingStep(working, faction.id, worker.id);
+    const afterWorker = working.units[worker.id];
+    if (
+      !afterWorker ||
+      afterWorker.col !== beforeWorker?.col ||
+      afterWorker.row !== beforeWorker?.row
+    ) {
+      continue;
+    }
     const needsCityRoad = findRoadConnectedCities(working, cRef).length < 2;
     const curTile = working.tiles[hexKey(worker.col, worker.row)];
     const curTileValuable = Boolean(
@@ -5851,6 +5971,17 @@ function runAiTurn(state: GameState): GameState {
     for (const worker of currentWorkers) {
       const fCur = working.factions[faction.id];
       if (!fCur || fCur.gold < 500 || fCur.food < 300) break;
+      // 4a. 跨海築城：工作隊配船渡海、在島上築新城（本回合有動作即跳過鋪路）。
+      const beforeWorker = working.units[worker.id];
+      working = aiWorkerOverseasFoundingStep(working, faction.id, worker.id);
+      const afterWorker = working.units[worker.id];
+      if (
+        !afterWorker ||
+        afterWorker.col !== beforeWorker?.col ||
+        afterWorker.row !== beforeWorker?.row
+      ) {
+        continue;
+      }
       const curTile = working.tiles[hexKey(worker.col, worker.row)];
       const nearUnderLinked = underLinkedCities.some((c) => hexDistance(worker, c) <= 3);
       if (
@@ -9538,6 +9669,7 @@ export function endTurn(state: GameState): GameState {
   nextState = tickCityDomesticJobs(nextState);
   nextState = advanceSupplyConvoys(nextState);
   nextState = processArmyCorpsTurnMaintenance(nextState);
+  nextState = processWorkerSeaRisk(nextState);
   nextState = processWarProgressionTurn(nextState);
 
   // 5a. 草原白災（SE-02）：季末 AP 回滿（步驟 5）之後，野外部隊 AP -1
