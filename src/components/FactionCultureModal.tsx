@@ -5,7 +5,6 @@ import {
   CULTURE_DOMAINS,
   CULTURE_NODES,
   CULTURE_NODE_ORDER,
-  CULTURE_TIER_LABELS,
 } from '../data/cultureTree';
 import {
   CULTURE_DECREE_COST,
@@ -19,7 +18,7 @@ import {
   getFactionCulturePoints,
   getFactionUnlockedNodes,
 } from '../engine/cultureTree';
-import type { CultureDomainId, CultureNodeId, CultureNodeTier, GameState } from '../types/game';
+import type { CultureNodeId, CultureNodeTier, GameState } from '../types/game';
 
 interface FactionCultureModalProps {
   state: GameState;
@@ -28,13 +27,17 @@ interface FactionCultureModalProps {
   onClose: () => void;
 }
 
-const TIER_ORDER: CultureNodeTier[] = ['basic', 'featured', 'ultimate'];
+const TIER_SHORT: Record<CultureNodeTier, string> = {
+  basic: '基礎',
+  featured: '特色',
+  ultimate: '終極',
+};
 
 /**
- * 勢力文化典章（Sprint 3）— 帝國金箔風格自由解鎖文化樹視窗
- * - 4 大領域（農牧民生 / 軍武戰術 / 工巧築城 / 商貿學術）
- * - 27 個節點（基礎 60 / 特色 120 / 終極 200 CP），全勢力開放自由解鎖
- * - 領域等級 Lv.1–Lv.5 即時被動增益進度條與終極開啟條件
+ * 勢力文化典章（設計三 · 拼圖陣列）— 一頁一目了然，不下拉
+ * - 29 個節點排成一盤（6 欄 × 5 列），顏色就是領域（綠農牧、紅軍武、藍工巧、金商貿）
+ * - 已啟動的按下、點數夠的發光、未達條件的暗色；點選一項，下方顯示效果與解鎖按鈕
+ * - 全勢力共享、自由解鎖；馬里開局自帶毒箭弓手（與其他勢力起手一樣，只是預先解鎖）
  */
 export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
   state,
@@ -44,7 +47,7 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
 }) => {
   const factionId = state.playerFactionId;
   const faction = state.factions[factionId];
-  const [activeDomain, setActiveDomain] = useState<CultureDomainId>('war_tactics');
+  const [selectedId, setSelectedId] = useState<CultureNodeId | null>(null);
 
   const unlockedSet = useMemo(
     () => getFactionUnlockedNodes(state, factionId),
@@ -55,11 +58,6 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
     () => getFactionCultureBonuses(state, factionId),
     [state, factionId]
   );
-
-  const domainDef = CULTURE_DOMAINS[activeDomain];
-  const domainLv = getDomainLevel(state, factionId, activeDomain);
-  const domainUnlockedCount = getDomainUnlockedCount(state, factionId, activeDomain);
-  const domainNodeIds = getDomainNodes(activeDomain);
 
   if (!faction) return null;
 
@@ -74,8 +72,17 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
     { label: `傷兵康復 +${bonuses.woundedRecoveryBonusPct}%`, color: '#98daf0' },
   ];
 
-  const domainCurrentPassive =
-    domainDef.tierPassives.find((p) => p.level === domainLv)?.label ?? '起步';
+  // 預設選取：第一個可解鎖的節點，否則第一個節點。
+  const defaultId =
+    CULTURE_NODE_ORDER.find(
+      (id) => !unlockedSet.has(id) && canUnlockCultureNode(state, factionId, id).ok
+    ) ?? CULTURE_NODE_ORDER[0];
+  const selected = CULTURE_NODES[selectedId ?? defaultId];
+  const selectedDomain = CULTURE_DOMAINS[selected.domain];
+  const selectedUnlocked = unlockedSet.has(selected.id);
+  const selectedCost = getCultureNodeCost(state, factionId, selected.id);
+  const selectedCheck = canUnlockCultureNode(state, factionId, selected.id);
+  const selectedCanBuy = !selectedUnlocked && selectedCheck.ok;
 
   return (
     <div className="modal-backdrop fc-backdrop" onClick={onClose}>
@@ -117,188 +124,187 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
           </div>
         </div>
 
-        {/* 4 Domain Tabs */}
-        <div className="fc-tabs">
-          {CULTURE_DOMAIN_ORDER.map((domId) => {
-            const def = CULTURE_DOMAINS[domId];
-            const lv = getDomainLevel(state, factionId, domId);
-            const cnt = getDomainUnlockedCount(state, factionId, domId);
-            const total = getDomainNodes(domId).length;
-            const pct = Math.min(100, Math.round((cnt / Math.max(1, total)) * 100));
-            const isSelected = activeDomain === domId;
-            const hasAffordable = getDomainNodes(domId).some(
-              (nid) => canUnlockCultureNode(state, factionId, nid).ok
-            );
-            return (
-              <button
-                key={domId}
-                type="button"
-                className={`fc-tab ${isSelected ? 'is-active' : ''}`}
-                style={
-                  {
-                    '--fc-accent': def.accentColor,
-                    '--fc-glow': def.glowColor,
-                  } as React.CSSProperties
-                }
-                onClick={() => setActiveDomain(domId)}
-              >
-                <div className="fc-tab-top">
-                  <span className="fc-tab-glyph">{def.glyph}</span>
-                  <span className="fc-tab-name">{def.name}</span>
-                  <span className="fc-lv-seal">Lv.{lv}</span>
-                  {hasAffordable && <span className="fc-dot-ready" title="此領域有可解鎖典章" />}
-                </div>
-                <div className="fc-tab-track">
-                  <div className="fc-tab-fill" style={{ width: `${pct}%` }} />
-                </div>
-                <div className="fc-tab-meta">
-                  已解鎖 {cnt} / {total}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Scrollable Content */}
         <div className="fc-body">
-          {/* Domain Hero Banner */}
-          <div
-            className="fc-hero"
-            style={
-              {
-                '--fc-accent': domainDef.accentColor,
-                '--fc-glow': domainDef.glowColor,
-              } as React.CSSProperties
-            }
-          >
-            <div className="fc-hero-top">
-              <div>
-                <div className="fc-hero-title">
-                  <span>{domainDef.glyph}</span>
-                  <strong>{domainDef.name}</strong>
-                  <span className="fc-hero-lv">Lv.{domainLv}</span>
-                  <span className="fc-hero-current">當前加成：{domainCurrentPassive}</span>
-                </div>
-                <div className="fc-hero-desc">{domainDef.description}</div>
-              </div>
-              <div className="fc-hero-count">
-                {domainUnlockedCount} / {domainNodeIds.length}
-              </div>
-            </div>
-
-            <div className="fc-milestone-track">
-              {domainDef.tierPassives.map((tp) => {
-                const reached = domainLv >= tp.level;
-                const isUltGate = tp.level === 3;
+          {/* Legend: color = domain, state */}
+          <div className="fc-legend">
+            <div className="fc-legend-domains">
+              <span className="fc-legend-label">顏色 = 領域：</span>
+              {CULTURE_DOMAIN_ORDER.map((domId) => {
+                const def = CULTURE_DOMAINS[domId];
                 return (
-                  <div
-                    key={tp.level}
-                    className={`fc-milestone ${reached ? 'is-reached' : ''} ${
-                      isUltGate ? 'is-gate' : ''
-                    }`}
-                  >
-                    <div className="fc-milestone-node">
-                      {reached ? <Check size={11} /> : tp.level}
-                    </div>
-                    <div className="fc-milestone-text">
-                      <strong>
-                        Lv.{tp.level}
-                        {tp.unlockCountNeeded > 0 ? `（${tp.unlockCountNeeded}項）` : ''}
-                      </strong>
-                      <span>{tp.label}</span>
-                    </div>
-                  </div>
+                  <span key={domId} className="fc-legend-domain">
+                    <span
+                      className="fc-legend-swatch"
+                      style={{ background: def.accentColor }}
+                    />
+                    {def.name}
+                  </span>
                 );
               })}
             </div>
+            <div className="fc-legend-states">
+              <span className="fc-legend-state">
+                <span className="fc-legend-box is-unlocked" /> 按下 = 已啟動
+              </span>
+              <span className="fc-legend-state">
+                <span className="fc-legend-box is-ready" /> 發光 = 可按
+              </span>
+              <span className="fc-legend-state">
+                <span className="fc-legend-box is-locked" /> 暗色 = 未達條件
+              </span>
+            </div>
           </div>
 
-          {/* 3-Tier Node Gallery */}
-          {TIER_ORDER.map((tier) => {
-            const tierNodes = domainNodeIds
-              .map((id) => CULTURE_NODES[id])
-              .filter((n) => n.tier === tier);
-            if (tierNodes.length === 0) return null;
-            return (
-              <div key={tier} className="fc-tier-section">
-                <div className="fc-tier-header">
-                  <span className={`fc-tier-pill tier-${tier}`}>
-                    {CULTURE_TIER_LABELS[tier]}
+          {/* Domain summary strip */}
+          <div className="fc-domain-strip">
+            {CULTURE_DOMAIN_ORDER.map((domId) => {
+              const def = CULTURE_DOMAINS[domId];
+              const lv = getDomainLevel(state, factionId, domId);
+              const cnt = getDomainUnlockedCount(state, factionId, domId);
+              const total = getDomainNodes(domId).length;
+              const pct = Math.min(100, Math.round((cnt / Math.max(1, total)) * 100));
+              const hasAffordable = getDomainNodes(domId).some(
+                (nid) => canUnlockCultureNode(state, factionId, nid).ok
+              );
+              const passive =
+                def.tierPassives.find((p) => p.level === lv)?.label ?? '起步';
+              return (
+                <div
+                  key={domId}
+                  className="fc-domain-chip"
+                  style={
+                    {
+                      '--fc-accent': def.accentColor,
+                      '--fc-glow': def.glowColor,
+                    } as React.CSSProperties
+                  }
+                >
+                  <span className="fc-domain-glyph">{def.glyph}</span>
+                  <span className="fc-domain-name">{def.name}</span>
+                  <span className="fc-lv-seal">Lv.{lv}</span>
+                  <span className="fc-domain-count">
+                    {cnt}/{total}
                   </span>
-                  <span className="fc-tier-note">
-                    {tier === 'basic'
-                      ? '基礎 80 文化點起 · 同領域遞增 +15%'
-                      : tier === 'featured'
-                        ? '特色 150 文化點起 · 同領域遞增 +15%'
-                        : '終極 260 文化點起 · 需本領域達 Lv.3（解鎖 2 項）'}
+                  <span className="fc-domain-passive">{passive}</span>
+                  <span className="fc-domain-track">
+                    <span className="fc-domain-fill" style={{ width: `${pct}%` }} />
                   </span>
+                  {hasAffordable && <span className="fc-dot-ready" title="此領域有可解鎖典章" />}
                 </div>
-                <div className="fc-node-grid">
-                  {tierNodes.map((node) => {
-                    const isUnlocked = unlockedSet.has(node.id);
-                    const cost = getCultureNodeCost(state, factionId, node.id);
-                    const check = canUnlockCultureNode(state, factionId, node.id);
-                    const canBuy = !isUnlocked && check.ok;
-                    return (
-                      <div
-                        key={node.id}
-                        className={`fc-node-card tier-${node.tier} ${
-                          isUnlocked ? 'is-unlocked' : canBuy ? 'is-ready' : 'is-locked'
-                        }`}
-                        style={
-                          {
-                            '--fc-accent': domainDef.accentColor,
-                            '--fc-glow': domainDef.glowColor,
-                          } as React.CSSProperties
-                        }
-                      >
-                        <div className="fc-node-top">
-                          <div className="fc-node-art">
-                            {node.artPath ? (
-                              <img
-                                src={node.artPath}
-                                alt={node.name}
-                                onError={(e) => {
-                                  (e.currentTarget as HTMLImageElement).style.display = 'none';
-                                }}
-                              />
-                            ) : null}
-                            <span className="fc-node-glyph">{node.iconGlyph}</span>
-                          </div>
-                          <div className="fc-node-head">
-                            <div className="fc-node-name">{node.name}</div>
-                            <div className="fc-node-short">{node.shortDesc}</div>
-                          </div>
-                          <div className="fc-node-cost">{cost} CP</div>
-                        </div>
-                        <div className="fc-node-desc">{node.effectText}</div>
-                        <div className="fc-node-footer">
-                          {isUnlocked ? (
-                            <span className="fc-status-unlocked">
-                              <Check size={13} /> 已通曉
-                            </span>
-                          ) : canBuy ? (
-                            <button
-                              type="button"
-                              className="fc-unlock-btn"
-                              onClick={() => onUnlockNode(node.id)}
-                            >
-                              <Sparkles size={13} />
-                              解鎖（{cost} 文化點）
-                            </button>
-                          ) : (
-                            <span className="fc-status-locked" title={check.reason}>
-                              <Lock size={12} /> {check.reason}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+              );
+            })}
+          </div>
+
+          {/* Mosaic grid: all nodes on one page */}
+          <div className="fc-mosaic">
+            {CULTURE_NODE_ORDER.map((id) => {
+              const node = CULTURE_NODES[id];
+              const domainDef = CULTURE_DOMAINS[node.domain];
+              const isUnlocked = unlockedSet.has(id);
+              const cost = getCultureNodeCost(state, factionId, id);
+              const check = canUnlockCultureNode(state, factionId, id);
+              const canBuy = !isUnlocked && check.ok;
+              const needLv3 =
+                !isUnlocked &&
+                node.tier === 'ultimate' &&
+                getDomainLevel(state, factionId, node.domain) < 3;
+              const isSelected = selected.id === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`fc-tile tier-${node.tier} ${isUnlocked ? 'is-unlocked' : canBuy ? 'is-ready' : 'is-locked'} ${isSelected ? 'is-selected' : ''}`}
+                  style={
+                    {
+                      '--fc-accent': domainDef.accentColor,
+                      '--fc-glow': domainDef.glowColor,
+                    } as React.CSSProperties
+                  }
+                  onClick={() => setSelectedId(id)}
+                  title={
+                    isUnlocked
+                      ? `${node.name}：已通曉`
+                      : canBuy
+                        ? `${node.name}：可解鎖（${cost} 文化點）`
+                        : `${node.name}：${check.reason ?? '未達條件'}`
+                  }
+                >
+                  <span className="fc-tile-bar" />
+                  <span className="fc-tile-glyph">{node.iconGlyph}</span>
+                  <span className="fc-tile-name">{node.name}</span>
+                  <span className="fc-tile-state">
+                    {isUnlocked
+                      ? '✓ 已通曉'
+                      : canBuy
+                        ? `${cost} CP · 可按`
+                        : `${cost} CP`}
+                  </span>
+                  <span className="fc-tile-tier">
+                    {needLv3 ? (
+                      <>
+                        <Lock size={10} /> 需 Lv.3
+                      </>
+                    ) : (
+                      TIER_SHORT[node.tier]
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Selected node detail */}
+          <div
+            className="fc-detail"
+            style={
+              {
+                '--fc-accent': selectedDomain.accentColor,
+                '--fc-glow': selectedDomain.glowColor,
+              } as React.CSSProperties
+            }
+          >
+            <div className="fc-detail-art">
+              {selected.artPath ? (
+                <img
+                  src={selected.artPath}
+                  alt={selected.name}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+              ) : null}
+              <span className="fc-detail-glyph">{selected.iconGlyph}</span>
+            </div>
+            <div className="fc-detail-main">
+              <div className="fc-detail-title">
+                <strong>{selected.name}</strong>
+                <span className="fc-detail-tier">{TIER_SHORT[selected.tier]}</span>
+                <span className="fc-detail-domain">{selectedDomain.name}</span>
+                <span className="fc-detail-short">{selected.shortDesc}</span>
               </div>
-            );
-          })}
+              <div className="fc-detail-desc">{selected.effectText}</div>
+            </div>
+            <div className="fc-detail-action">
+              {selectedUnlocked ? (
+                <span className="fc-status-unlocked">
+                  <Check size={13} /> 已通曉
+                </span>
+              ) : selectedCanBuy ? (
+                <button
+                  type="button"
+                  className="fc-unlock-btn"
+                  onClick={() => onUnlockNode(selected.id)}
+                >
+                  <Sparkles size={13} />
+                  解鎖（{selectedCost} 文化點）
+                </button>
+              ) : (
+                <span className="fc-status-locked" title={selectedCheck.reason}>
+                  <Lock size={12} /> {selectedCheck.reason}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Footer */}

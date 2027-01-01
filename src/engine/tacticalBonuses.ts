@@ -299,6 +299,8 @@ export function moveCostForUnit(
   if (cell.terrain === 'desert' && (hasTrait(unit, '沙行') || hasTreasure(unit, 'TR-09'))) {
     return 1;
   }
+  // 毒箭弓手：森林行軍免除移動懲罰（森林 2→1；草原基礎已為 1）。
+  if (unit.type === 'poison_archer' && cell.terrain === 'forest') return 1;
   if (
     unit.type === 'warship' &&
     cell.terrain === 'river' &&

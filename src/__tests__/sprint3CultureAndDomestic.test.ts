@@ -93,8 +93,8 @@ function findIdleGeneralInCity(state: GameState, cityId: string, minInt = 0, min
 }
 
 describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、道路特產、城防戰損、宴會啟迪', () => {
-  it('文化樹包含 28 節點（商貿 6 項 Lv.5 可達）、定價 80/150/260＋遞增成本，且 13 文化起手皆跨領域', () => {
-    expect(CULTURE_NODE_ORDER).toHaveLength(28);
+  it('文化樹包含 29 節點（商貿 6 項 Lv.5 可達）、定價 80/150/260＋遞增成本，且 13 文化起手皆跨領域', () => {
+    expect(CULTURE_NODE_ORDER).toHaveLength(29);
     expect(CULTURE_NODE_ORDER.filter((id) => CULTURE_NODES[id].domain === 'trade_scholar')).toHaveLength(6);
     expect(CULTURE_NODES.mongol_light_cav_node.cost).toBe(80);
     expect(CULTURE_NODES.irrigation_canal_node.cost).toBe(150);
@@ -106,9 +106,10 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
     expect(isUnitUnlockedForFaction(state, 'mongol', 'kamakura_samurai')).toBe(false);
 
     for (const [culture, starters] of Object.entries(STARTER_CULTURE_NODES_BY_CULTURE)) {
-      expect(starters.length, culture).toBe(2);
+      // 西非圈多一個毒箭弓手起手（馬里開局自帶，補零戰鬥兵種的缺口），其餘皆 2 個
+      expect(starters.length, culture).toBe(culture === 'west_african' ? 3 : 2);
       const domains = new Set(starters.map((id) => CULTURE_NODES[id].domain));
-      expect(domains.size, `${culture} starters must span 2 domains`).toBe(2);
+      expect(domains.size, `${culture} starters must span ${starters.length} domains`).toBe(starters.length);
     }
 
     // H3-A：常備兵上限嚴守 18%，常備軍制改減維持費 -25% 與徵兵成本 -15%

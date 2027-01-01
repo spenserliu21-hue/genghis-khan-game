@@ -111,6 +111,9 @@ export interface TacticalUnit extends TacticalCommander {
   isCommander: boolean;
   defending: boolean;
   retreated: boolean;
+  /** 毒箭中毒：毒箭弓手命中後掛上，持續 2 回合，每回合結束損失最大兵力 3%。 */
+  poisoned?: boolean;
+  poisonTurns?: number;
   /** 本回合是否已執行過行動（移動或攻擊／指令，每回合僅限一次）。 */
   actedThisTurn: boolean;
   /** 帶隊武將特技（Phase 3B-25）：戰場加成見 tacticalBonuses */
@@ -272,6 +275,7 @@ export function unitCategory(type: UnitType): TacticalUnitCategory {
       return 'cavalry';
     case 'chinese_crossbow':
     case 'genoese_crossbow':
+    case 'poison_archer':
       return 'archer';
     case 'chinese_heavy_inf':
     case 'kamakura_samurai':
@@ -553,6 +557,8 @@ function toTacticalUnit(input: TacticalUnitInput): TacticalUnit {
     isCommander: input.isCommander ?? false,
     defending: false,
     retreated: false,
+    poisoned: false,
+    poisonTurns: 0,
     actedThisTurn: false,
     traits,
     treasureIds,
@@ -837,6 +843,25 @@ export function applyDamageToUnit(
   return next;
 }
 
+/**
+ * 毒箭：毒箭弓手命中後目標中毒（士氣 -8，持續 2 回合，每回合結束損失最大兵力 3%）。
+ * 由戰術戰場的近戰／遠程齊射與世界地圖快速結算共用；目標已陣亡或已不在場上時不掛毒。
+ * 直接改寫傳入的戰場（呼叫端傳入的已是複製後的戰場）；回傳是否成功掛毒，供呼叫端寫戰報。
+ */
+export function applyPoisonOnHit(
+  battle: TacticalBattle,
+  attackerType: UnitType,
+  defenderId: string
+): boolean {
+  if (attackerType !== 'poison_archer') return false;
+  const target = battle.units[defenderId];
+  if (!target || target.hp <= 0 || target.retreated) return false;
+  target.poisoned = true;
+  target.poisonTurns = 2;
+  target.morale = clamp(target.morale - 8, 0, 100);
+  return true;
+}
+
 function spendAp(battle: TacticalBattle, unitId: string, cost: number): TacticalBattle {
   const next = cloneBattle(battle);
   next.units[unitId].ap = Math.max(0, next.units[unitId].ap - cost);
@@ -871,7 +896,11 @@ export function attackTacticalUnit(
   let next = spendAp(battle, attackerId, 2);
   next.units[attackerId].actedThisTurn = true;
   next = applyDamageToUnit(next, defenderId, breakdown.damage);
+  const poisoned = applyPoisonOnHit(next, attacker.type, defenderId);
   next.log = [...next.log, `${attacker.name} 正面進攻 ${defender.name}，造成 ${breakdown.damage} 傷害${formatBonusSuffix(breakdown.bonusSources)}`];
+  if (poisoned) {
+    next.log = [...next.log, `${defender.name} 中毒（士氣 -8，持續 2 回合）`];
+  }
   return { battle: checkVictory(next), ok: true, damage: breakdown.damage, events: next.log.slice(-1) };
 }
 
@@ -897,7 +926,11 @@ export function rangedVolley(
   let next = spendAp(battle, attackerId, 2);
   next.units[attackerId].actedThisTurn = true;
   next = applyDamageToUnit(next, defenderId, damage);
+  const poisoned = applyPoisonOnHit(next, attacker.type, defenderId);
   next.log = [...next.log, `${attacker.name} 遠程齊射 ${defender.name}，造成 ${damage} 傷害${formatBonusSuffix(breakdown.bonusSources)}`];
+  if (poisoned) {
+    next.log = [...next.log, `${defender.name} 中毒（士氣 -8，持續 2 回合）`];
+  }
   return { battle: checkVictory(next), ok: true, damage, events: next.log.slice(-1) };
 }
 
@@ -1315,6 +1348,16 @@ export function endTacticalRound(battle: TacticalBattle): TacticalBattle {
         cell.burningTurns = 0;
       }
     }
+  }
+  // 毒箭：中毒部隊每回合結束損失最大兵力 3%，持續 2 回合；毒死主將同樣進俘虜池。
+  for (const u of Object.values(next.units)) {
+    if (u.retreated || u.hp <= 0 || !u.poisoned || (u.poisonTurns ?? 0) <= 0) continue;
+    const poisonDamage = Math.max(1, Math.round(u.maxHp * 0.03));
+    u.hp = Math.max(0, u.hp - poisonDamage);
+    u.poisonTurns = (u.poisonTurns ?? 1) - 1;
+    if ((u.poisonTurns ?? 0) <= 0) u.poisoned = false;
+    next.log = [...next.log, `${u.name} 毒發，損失 ${poisonDamage} 兵力`];
+    if (u.hp <= 0 && u.isCommander) addCapturedCommander(next, u.id);
   }
   // 缺糧斷補給：該陣營單位士氣 -5（鐵壁 -25%，改為 -4，Phase 3B-25）。
   for (const u of Object.values(next.units)) {

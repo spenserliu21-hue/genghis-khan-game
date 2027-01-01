@@ -52,6 +52,7 @@ import { hexDistance } from '../utils/hex';
 import type { BonusPart } from './tacticalBonuses';
 import {
   applyDamageToUnit,
+  applyPoisonOnHit,
   calculateDamage,
   checkVictory,
   endTacticalRound,
@@ -177,6 +178,7 @@ function strikePhase(
     if (!breakdown) continue;
     const kind = attacker.category === 'archer' ? 'ranged' : 'melee';
     current = applyDamageToUnit(current, target.id, breakdown.damage);
+    const poisoned = applyPoisonOnHit(current, attacker.type, target.id);
     strikes.push({
       round: current.round,
       attackerId: attacker.id,
@@ -191,6 +193,9 @@ function strikePhase(
       ...current.log,
       `${attacker.name}${kind === 'ranged' ? ' 遠程齊射 ' : ' 進攻 '}${target.name}，造成 ${breakdown.damage} 傷害`,
     ];
+    if (poisoned) {
+      current.log = [...current.log, `${target.name} 中毒（士氣 -8，持續 2 回合）`];
+    }
     current = checkVictory(current);
   }
   return current;

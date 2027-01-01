@@ -755,6 +755,22 @@ export const UNIT_COSTS: Record<UnitType, UnitSpec> = {
     cultureTag: '伊斯蘭特色',
     description: '衝鋒與短弓兼備，裝備大馬士革彎刀的全地形均衡菁英。',
   },
+  poison_archer: {
+    type: 'poison_archer',
+    label: '毒箭弓手',
+    shortGlyph: '毒',
+    gold: 225,
+    food: 150,
+    maxAp: 6,
+    strength: 150,
+    attack: 150,
+    defense: 110,
+    range: 2,
+    siege: 20,
+    cultureTag: '西非特色',
+    description:
+      '毒箭：命中後目標中毒，士氣 -8；中毒部隊每回合結束損失最大兵力 3%（持續 2 回合）。森林行軍免除移動懲罰。',
+  },
   assassin_corps: {
     type: 'assassin_corps',
     label: '阿薩辛刺客隊',
@@ -865,4 +881,5 @@ export const CULTURAL_UNIT_ORDER: UnitType[] = [
   'european_knight',
   'siege_trebuchet',
   'warship',
+  'poison_archer',
 ];

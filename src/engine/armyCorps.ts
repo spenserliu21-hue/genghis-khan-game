@@ -58,6 +58,7 @@ export const ARMY_HALF_MONTH_AP: Record<UnitType, number> = {
   indian_war_elephant: 4,
   desert_camel: 5,
   islamic_mamluk: 5,
+  poison_archer: 4,
   assassin_corps: 5,
   european_pikeman: 4,
   genoese_crossbow: 4,
@@ -200,6 +201,7 @@ export function calcDivisionEquipmentCost(
       return { horses: n, elephants: 0, bows: n, siegeEngines: 0, warships: 0 };
     case 'chinese_crossbow':
     case 'genoese_crossbow':
+    case 'poison_archer':
       return { horses: 0, elephants: 0, bows: n, siegeEngines: 0, warships: 0 };
     case 'fire_bomb_squad':
       return {

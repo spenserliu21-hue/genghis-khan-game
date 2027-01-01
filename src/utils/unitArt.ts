@@ -5,8 +5,10 @@ import { assetUrl } from './assetPath';
  * 3D 地圖單位代表圖（方案 C · 戰棋底座雕像風，12 款細分兵種＋勢力色外框底座）。
  *
  * - 12 張透明去背 512×512 WebP 存於 `public/assets/units/<id>.webp`（底座皆對齊底部 y=496）；
- * - 覆蓋全部 18 種 `UnitType`（工作隊＋17 種武裝部隊）與跨城 `Caravan`（商隊）；
+ * - 覆蓋全部 19 種 `UnitType`（工作隊＋18 種武裝部隊）與跨城 `Caravan`（商隊）；
  * - 圖片尚未載入完成或處於 Node 測試環境時，回傳 null，呼叫端安全回退到原有 3D 幾何模型，絕不留空白。
+ * - 毒箭弓手暫用通用弓兵雕像（`archer`）；其彩繪立繪見 `public/assets/units/poison_archer.webp`，
+ *   由文化典章節點卡片使用。
  */
 
 export type UnitIconId =
@@ -66,6 +68,7 @@ const UNIT_TYPE_TO_ICON: Record<UnitType, UnitIconId> = {
   indian_war_elephant: 'elephant',
   desert_camel: 'camel',
   islamic_mamluk: 'cavalry',
+  poison_archer: 'archer',
   assassin_corps: 'assassin',
   european_pikeman: 'infantry',
   genoese_crossbow: 'archer',

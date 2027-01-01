@@ -550,7 +550,8 @@ export function getGrandUnitCategory(unitType: UnitType): GrandUnitCategory {
   if (
     unitType === 'mongol_horse_archer' ||
     unitType === 'chinese_crossbow' ||
-    unitType === 'genoese_crossbow'
+    unitType === 'genoese_crossbow' ||
+    unitType === 'poison_archer'
   ) {
     return 'archer';
   }

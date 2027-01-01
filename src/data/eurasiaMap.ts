@@ -418,7 +418,7 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'chengdu',
     name: '成都',
-    col: 176,
+    col: 170,
     row: 61,
     factionId: 'song',
     culture: 'south_chinese',
@@ -433,7 +433,7 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'xiangyang',
     name: '襄陽',
-    col: 186,
+    col: 184,
     row: 60,
     factionId: 'song',
     culture: 'south_chinese',
@@ -448,7 +448,7 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'linan',
     name: '臨安',
-    col: 192,
+    col: 194,
     row: 62,
     factionId: 'song',
     culture: 'south_chinese',
@@ -527,7 +527,7 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'baghdad',
     name: '巴格達',
-    col: 98,
+    col: 88,
     row: 63,
     factionId: 'khwarazm',
     culture: 'islamic',
@@ -847,8 +847,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'sarai',
     name: '薩萊',
-    col: 94,
-    row: 40,
+    col: 90,
+    row: 42,
     factionId: 'frontier',
     culture: 'mongol',
     scale: 1,

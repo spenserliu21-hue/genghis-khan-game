@@ -10,3 +10,6 @@ dist-electron/
 *.local
 .DS_Store
 Thumbs.db
+
+# 也忽略 node_modules 符號連結（尾斜線的寫法只擋目錄，擋不住連結）
+node_modules

@@ -1,7 +1,8 @@
 /**
- * 勢力級文化解鎖樹定義（27 節點、四大領域、全勢力開放自由解鎖）。
- * 定價：基礎 60 CP × 6、特色 120 CP × 15、終極 200 CP × 6（合計 3,360 CP）。
- * 開局起手（甲案）：每一文化圈開局即贈 1 項基礎＋1 項招牌特色節點（價值 180 CP）與 40 初始 CP。
+ * 勢力級文化解鎖樹定義（29 節點、四大領域、全勢力開放自由解鎖）。
+ * 定價：基礎 80 CP × 7、特色 150 CP × 16、終極 260 CP × 6（合計 4,520 CP）。
+ * 開局起手（甲案）：每一文化圈開局即贈 1 項基礎＋1 項招牌特色節點（價值 230 CP）與 40 初始 CP；
+ * 馬里另加毒箭弓手（西非特色，開局自帶的第三個起手）。
  */
 import type {
   CultureDomainId,
@@ -292,6 +293,20 @@ export const CULTURE_NODES: Record<CultureNodeId, CultureNodeDef> = {
     unlocksUnit: 'islamic_mamluk',
     legacyReq: { commerce: 65, pasture: 55, weapons: 55 },
   },
+  poison_archer_node: {
+    id: 'poison_archer_node',
+    domain: 'war_tactics',
+    tier: 'featured',
+    cost: 150,
+    name: '毒箭弓手',
+    shortDesc: '開放編組毒箭弓手',
+    effectText:
+      '全勢力都市可編組「毒箭弓手」（西非特色：箭簇塗毒，命中後目標中毒，士氣 -8；中毒部隊每回合結束損失最大兵力 3%，持續 2 回合；森林行軍免除移動懲罰）。馬里開局自帶。',
+    iconGlyph: '毒',
+    artPath: assetUrl('/assets/units/poison_archer.webp'),
+    unlocksUnit: 'poison_archer',
+    legacyReq: { tactics: 55, weapons: 50 },
+  },
   european_knight_node: {
     id: 'european_knight_node',
     domain: 'war_tactics',
@@ -520,6 +535,7 @@ export const CULTURE_NODE_ORDER: CultureNodeId[] = [
   'mongol_horse_archer_node',
   'kamakura_samurai_node',
   'islamic_mamluk_node',
+  'poison_archer_node',
   'european_knight_node',
   'chinese_crossbow_node',
   'genoese_crossbow_node',
@@ -565,8 +581,9 @@ export const STARTER_CULTURE_NODES_BY_CULTURE: Record<CultureId, CultureNodeId[]
   japanese: ['iron_forging', 'kamakura_samurai_node'],
   southeast: ['merchant_guild', 'elephant_taming'],
   korean: ['postal_relay', 'chinese_crossbow_node'],
-  // v10: 西非圈起手沿用既有節點（商業＋農耕，不同領域），不新增節點。
-  west_african: ['merchant_guild', 'crop_rotation'],
+  // v10: 西非圈起手為商業＋農耕（不同領域），另加毒箭弓手為第三個起手——
+  // 馬里是唯一開局零戰鬥兵種的勢力，毒箭弓手補上這個缺口；節點本身全勢力皆可解鎖。
+  west_african: ['merchant_guild', 'crop_rotation', 'poison_archer_node'],
 };
 
 export const AI_CULTURE_PRIORITY_BY_CULTURE: Record<CultureId, CultureNodeId[]> = {
@@ -583,5 +600,5 @@ export const AI_CULTURE_PRIORITY_BY_CULTURE: Record<CultureId, CultureNodeId[]> 
   japanese: ['warship_node', 'master_mason', 'merchant_guild', 'chinese_crossbow_node', 'standing_army'],
   southeast: ['irrigation_canal_node', 'warship_node', 'indian_war_elephant_node', 'crop_rotation', 'caravanserai_node'],
   korean: ['warship_node', 'master_mason', 'iron_forging', 'eurasian_academy', 'fire_bomb_squad_node'],
-  west_african: ['merchant_guild', 'caravanserai_node', 'crop_rotation', 'irrigation_canal_node', 'eurasian_academy'],
+  west_african: ['poison_archer_node', 'merchant_guild', 'caravanserai_node', 'crop_rotation', 'irrigation_canal_node', 'eurasian_academy'],
 };

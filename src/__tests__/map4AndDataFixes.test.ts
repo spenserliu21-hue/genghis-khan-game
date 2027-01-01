@@ -83,7 +83,7 @@ describe('地圖 4 升級、12 城座標修正與 20 位現役武將駐城防呆
       pyongyang: [202, 56],
       gyeongju: [206, 61],
       cairo: [72, 71],
-      baghdad: [98, 63],
+      baghdad: [88, 63],
       thanglong: [175, 79],
       angkor: [173, 85],
     };

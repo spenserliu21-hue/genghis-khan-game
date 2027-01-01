@@ -55,8 +55,9 @@ describe('Phase 3B-14 v10: Almohad + Mali (two new factions, West African circle
     expect(CULTURES.west_african.badgeColor).not.toBe(CULTURES.mongol.badgeColor);
     expect(CULTURES.west_african.newCityNames).toContain('廷巴克圖');
     expect(CULTURES.islamic.newCityNames).toContain('錫吉勒馬薩');
-    // 西非圈文化樹起手沿用既有節點（不同領域），AI 優先順序有西非行
-    expect(STARTER_CULTURE_NODES_BY_CULTURE.west_african).toEqual(['merchant_guild', 'crop_rotation']);
+    // 西非圈文化樹起手為商業＋農耕（不同領域）＋毒箭弓手（第三個起手，馬里開局自帶），AI 優先順序有西非行
+    expect(STARTER_CULTURE_NODES_BY_CULTURE.west_african).toEqual(['merchant_guild', 'crop_rotation', 'poison_archer_node']);
+    expect(AI_CULTURE_PRIORITY_BY_CULTURE.west_african[0]).toBe('poison_archer_node');
     expect(AI_CULTURE_PRIORITY_BY_CULTURE.west_african).toContain('merchant_guild');
     expect(AI_CULTURE_PRIORITY_BY_CULTURE.west_african).toContain('caravanserai_node');
   });

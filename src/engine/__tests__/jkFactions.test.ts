@@ -66,7 +66,7 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
     const expected: Record<string, { col: number; row: number; factionId: string }> = {
       thanglong: { col: 175, row: 79, factionId: 'southeast' },
       angkor: { col: 173, row: 85, factionId: 'southeast' },
-      sarai: { col: 94, row: 40, factionId: 'frontier' },
+      sarai: { col: 90, row: 42, factionId: 'frontier' },
       tbilisi: { col: 90, row: 52, factionId: 'frontier' },
     };
     for (const [id, want] of Object.entries(expected)) {

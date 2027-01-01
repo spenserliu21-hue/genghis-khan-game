@@ -640,3 +640,9 @@ npm run dev
 ### `endTurn` 回滾 Bug 修復（2027-01-01）
 - 根因（`src/engine/gameEngine.ts`）：`endTurn` 在跑完步驟 3d 歷史事件、3f 季節奇遇、城市規模降級與 3g AI 外交／策略後，組裝 `nextState` 時誤以 `...working` 展開並僅手動拷貝部分欄位，導致 `generals / tiles / treasures / caravans / supplyConvoys / lockedEngagements / pendingCityCaptures / pendingConsortOffers` 全數被回滾（50 年模擬中大金於 1231 年觸發 EV-09 B 滅國後，24 名現役武將因此卡在滅亡勢力中成為幽靈將領）。
 - 修法：改以 `...evaluatedState` 展開，完整保留上述步驟對全部狀態欄位的更新；同步補上 EV-09 B 滅金與城市降級拆設施於 `endTurn` 跨季後的保留迴歸測試。
+
+### 毒箭弓手（共享節點）＋文化典章設計三拼圖陣列＋五城座標修正（2027-01-01；基底 5cda315）
+- 毒箭弓手：新兵種 `poison_archer`（金 225／糧 150／AP 6／攻 150／防 110／射程 2／攻城 20，西非特色）與新節點 `poison_archer_node`（軍武戰術特色階 150 CP）；**共享節點——使用者改定「其他勢力可以看也可以解」，馬里只是開局自帶（第三個起手），不做專屬判定、不做專屬欄**。節點總數 28→29，兵種總數 18→19，馬里 AI 優先第一位。毒效果：命中掛毒（士氣 -8，持續 2 回合，每回合結束損失最大兵力 3%；毒死主將進俘虜池），實作於 `applyPoisonOnHit`（戰術近戰／遠程＋世界地圖快速結算共用，`endTacticalRound` 扣血）；大會戰只歸類為弓兵，不另做中毒。森林行軍免除移動懲罰（森林 2→1，走 `moveCostForUnit`）。兵種圖 `public/assets/units/poison_archer.webp`（512×512 彩繪立繪；3D 戰棋圖示暫用通用弓兵雕像）。
+- 文化典章 modal 改設計三拼圖陣列：`FactionCultureModal.tsx` 重寫，一頁 29 項（6 欄×5 列），顏色即領域，已啟動按下、點數夠發光、未達條件暗色，點選下方顯示效果與解鎖按鈕；`theme.css` 末尾新增 `fc-legend`／`fc-domain-strip`／`fc-mosaic`／`fc-tile`／`fc-detail` 樣式；舊分頁籤寫法移除（舊 CSS 類別留著）。設計圖定稿：`~/workspace/your_files/genghis-khan-game-design/文化典章設計三定稿29項.png`。
+- 五城座標修正（使用者報位置不對）：巴格達 (98,63)→(88,63)、臨安 (192,62)→(194,62)、成都 (176,61)→(170,61)、襄陽 (186,60)→(184,60)、薩萊 (94,40)→(90,42)；敦煌不動（整個蒙古／西夏區域同向西偏，單移會破壞相對位置）。附帶發現：成都搬到丘陵區後，開局鄰接設施由農田改為市集（(171,61)），SE-13 測試改跟著改（農田→市集）；北華平原烤地形誤判為沙漠的問題未動，是另一個專案。
+- 測試：新增 `src/engine/__tests__/poisonArcher.test.ts` 12 項（節點／起手／共享解鎖／中毒／毒發／毒死主將／森林免懲／城市座標）；另更新 7 檔既有測試（節點數 28→29、兵種數 18→19、起手數、臨安探測點、巴格達座標、SE-13 設施）。驗證：`npx tsc -b` 0 錯誤、全套測試 **1033/1033**（69 檔）、`npm run build` 通過（僅既有 chunk 警告）。SPEC §3.1 兵種表 18→19 並補毒箭弓手一列。

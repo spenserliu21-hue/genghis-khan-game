@@ -693,8 +693,8 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
 });
 
 describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factions', () => {
-  it('supports 18 unit types, 28 traits, 28 historical treasures, Tsushima maritime ferry & warship ocean crossing', () => {
-    expect(Object.keys(UNIT_COSTS)).toHaveLength(18);
+  it('supports 19 unit types, 28 traits, 28 historical treasures, Tsushima maritime ferry & warship ocean crossing', () => {
+    expect(Object.keys(UNIT_COSTS)).toHaveLength(19);
     expect(TRAIT_LIST).toHaveLength(28);
     expect(TREASURE_SEEDS).toHaveLength(28);
 
@@ -984,9 +984,9 @@ describe('Phase 3A: 13 Factions, 500 Generals, Lifecycle, Talent & Custom Factio
     state = applyCheatAction(state, { type: 'add_resources', gold: 10000, food: 5000 }).state;
     expect(state.factions.mongol.gold).toBe(goldBefore + 10000);
 
-    // max_culture（M1 清理後：解鎖全部 28 節點並補 9,999 CP）
+    // max_culture（M1 清理後：解鎖全部 29 節點並補 9,999 CP）
     state = applyCheatAction(state, { type: 'max_culture' }).state;
-    expect(state.factions.mongol.unlockedCultureNodes).toHaveLength(28);
+    expect(state.factions.mongol.unlockedCultureNodes).toHaveLength(29);
     expect(state.factions.mongol.culturePoints).toBeGreaterThanOrEqual(9999);
     const warshipLeader = findIdleGeneralsAtCity(state, 'karakorum')[0]!;
     expect(canRecruitUnit(state, 'karakorum', 'warship', warshipLeader.id).allowed).toBe(true);

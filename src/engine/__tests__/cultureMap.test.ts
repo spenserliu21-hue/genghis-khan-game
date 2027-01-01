@@ -8,20 +8,20 @@ describe('Phase 3B-11: Culture circles divided on the map (Voronoi by nearest ci
   it('returns the culture of the nearest city for any tile (deterministic, repeatable)', () => {
     const state = createInitialGameState('mongol');
     // 臨安附近 → 華南；哈拉和林附近 → 蒙古；開羅附近 → 埃及；巴黎附近 → 西歐
-    expect(getCultureAt(state.cities, 192, 62)).toBe('south_chinese');
+    expect(getCultureAt(state.cities, 194, 62)).toBe('south_chinese');
     expect(getCultureAt(state.cities, 166, 36)).toBe('mongol');
     expect(getCultureAt(state.cities, 69, 71)).toBe('egyptian');
     expect(getCultureAt(state.cities, 28, 45)).toBe('west_european');
     // 同一格重複查詢結果一致（確定性）
-    expect(getCultureAt(state.cities, 192, 62)).toBe(
-      getCultureAt(state.cities, 192, 62),
+    expect(getCultureAt(state.cities, 194, 62)).toBe(
+      getCultureAt(state.cities, 194, 62),
     );
     // 不同開局實例對同一格的判定一致
     const other = createInitialGameState('song');
-    expect(getCultureAt(other.cities, 192, 62)).toBe('south_chinese');
+    expect(getCultureAt(other.cities, 194, 62)).toBe('south_chinese');
     expect(getCultureAt(other.cities, 166, 36)).toBe('mongol');
     // getNearestCity 回傳最近的都市本身
-    expect(getNearestCity(state.cities, 192, 62)?.id).toBe('linan');
+    expect(getNearestCity(state.cities, 194, 62)?.id).toBe('linan');
     expect(getNearestCity(state.cities, 166, 36)?.id).toBe('karakorum');
   });
 

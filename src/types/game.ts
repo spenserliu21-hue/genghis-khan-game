@@ -99,6 +99,7 @@ export type UnitType =
   | 'indian_war_elephant'
   | 'desert_camel'
   | 'islamic_mamluk'
+  | 'poison_archer'
   | 'assassin_corps'
   | 'european_pikeman'
   | 'genoese_crossbow'
@@ -139,12 +140,13 @@ export type CultureNodeId =
   | 'horse_breeding_node'
   | 'elephant_taming'
   | 'crop_rotation'
-  // 軍武戰術 (10 nodes: 2 basic, 6 featured, 2 ultimate)
+  // 軍武戰術 (11 nodes: 2 basic, 7 featured, 2 ultimate)
   | 'chinese_heavy_inf_node'
   | 'european_pikeman_node'
   | 'mongol_horse_archer_node'
   | 'kamakura_samurai_node'
   | 'islamic_mamluk_node'
+  | 'poison_archer_node'
   | 'european_knight_node'
   | 'chinese_crossbow_node'
   | 'genoese_crossbow_node'

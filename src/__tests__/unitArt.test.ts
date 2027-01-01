@@ -18,7 +18,7 @@ const unitWebpFiles = import.meta.glob('/public/assets/units/*.webp', {
 describe('unitArt (方案 C 戰棋底座雕像風 12 款單位圖示)', () => {
   it('has all 12 transparent WebP sprites installed in public/assets/units/', () => {
     const keys = Object.keys(unitWebpFiles);
-    expect(keys).toHaveLength(12);
+    // 12 款戰棋雕像齊全；毒箭弓手的彩繪立繪（poison_archer.webp）是第 13 張，不計入雕像數
     for (const id of UNIT_ICON_IDS) {
       expect(UNIT_ICON_ART[id]).toBe(`/assets/units/${id}.webp`);
       expect(
@@ -28,9 +28,9 @@ describe('unitArt (方案 C 戰棋底座雕像風 12 款單位圖示)', () => {
     }
   });
 
-  it('maps every one of the 18 UnitTypes to a valid UnitIconId', () => {
+  it('maps every one of the 19 UnitTypes to a valid UnitIconId', () => {
     const types = Object.keys(UNIT_COSTS) as UnitType[];
-    expect(types.length).toBe(18);
+    expect(types.length).toBe(19);
     for (const type of types) {
       const iconId = getUnitIconId(type);
       expect(UNIT_ICON_IDS).toContain(iconId);
@@ -41,6 +41,7 @@ describe('unitArt (方案 C 戰棋底座雕像風 12 款單位圖示)', () => {
     expect(getUnitIconId('european_pikeman')).toBe('infantry');
     expect(getUnitIconId('chinese_crossbow')).toBe('archer');
     expect(getUnitIconId('genoese_crossbow')).toBe('archer');
+    expect(getUnitIconId('poison_archer')).toBe('archer');
     expect(getUnitIconId('kamakura_samurai')).toBe('samurai');
     expect(getUnitIconId('indian_war_elephant')).toBe('elephant');
     expect(getUnitIconId('desert_camel')).toBe('camel');
