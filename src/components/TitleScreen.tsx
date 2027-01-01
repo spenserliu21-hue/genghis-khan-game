@@ -38,7 +38,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     loadCustomGenerals()
   );
   const [creatorModalTab, setCreatorModalTab] = useState<'general' | 'faction' | null>(null);
-  // Phase 3C 劇場：標題畫面事件劇場瀏覽器（不需開局即可看全部 36 則配圖）。
+  // Phase 3C 劇場：標題畫面事件劇場瀏覽器（不需開局即可看全部 37 則配圖）。
   const [theatreOpen, setTheatreOpen] = useState(false);
   const [consortDbOpen, setConsortDbOpen] = useState(false);
 
@@ -152,7 +152,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             onClick={() => setTheatreOpen(true)}
           >
             <Clapperboard size={14} color="#f0c067" />
-            事件劇場（36 則）
+            事件劇場（37 則）
           </button>
           <button
             type="button"

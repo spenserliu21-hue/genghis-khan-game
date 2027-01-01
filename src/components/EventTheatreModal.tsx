@@ -15,14 +15,14 @@ interface EventTheatreModalProps {
 type Filter = 'all' | TheatreCategory;
 
 const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: '全部 36 則' },
+  { id: 'all', label: '全部 37 則' },
   { id: 'historical', label: THEATRE_CATEGORY_LABELS.historical },
   { id: 'encounter', label: THEATRE_CATEGORY_LABELS.encounter },
 ];
 
 /**
  * 事件劇場瀏覽器（Phase 3C 劇場）。
- * 標題畫面「事件劇場」按鈕開啟：列出全部 36 則歷史事件與季節奇遇
+ * 標題畫面「事件劇場」按鈕開啟：列出全部 37 則歷史事件與季節奇遇
  * （名稱、所屬類別、配圖、簡述），點縮圖或用上／下則逐則瀏覽。
  * 資料與遊戲內事件視窗共用同一份來源（src/utils/eventArt.ts），
  * 不需要開局、不需要 GameState。

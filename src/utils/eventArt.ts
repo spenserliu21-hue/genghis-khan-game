@@ -33,7 +33,7 @@ export function getEventArtImage(id: string): string | undefined {
   return EVENT_ART[id];
 }
 
-/** 全部 36 則劇場條目：23 條歷史事件在前，13 類季節奇遇在後。 */
+/** 全部 37 則劇場條目：24 條歷史事件在前，13 類季節奇遇在後。 */
 export function buildTheatreEntries(): TheatreEntry[] {
   const historical: TheatreEntry[] = HISTORICAL_EVENTS.map((e) => ({
     id: e.id,

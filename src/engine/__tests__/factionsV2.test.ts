@@ -108,6 +108,34 @@ describe('Phase 3B-14 v10: Almohad + Mali (two new factions, West African circle
       expect(next.year).toBeGreaterThanOrEqual(state.year);
     }
   }, 20000);
+
+  it('Mali generals do not mass-die in 1230 (death years extended 1241–1252)', () => {
+    // 佔位卒年 1230 已延後：史實壽命模式下，1229 年冬末→1230 年春的年度生命週期
+    // 不得讓 12 位馬里武將集體死亡（見設計稿第六節 N3）。
+    const ids = [
+      'gen_641', 'gen_642', 'gen_643', 'gen_644', 'gen_645', 'gen_646', 'gen_647',
+      'gen_654', 'gen_655', 'gen_656', 'gen_657', 'gen_658',
+    ];
+    for (const id of ids) {
+      const g = HISTORICAL_GENERALS_400.find((x) => x.id === id)!;
+      expect(g.deathYear).toBeGreaterThan(1236);
+    }
+    const s = {
+      ...createInitialGameState('mali'),
+      year: 1229,
+      season: 'winter' as const,
+      month: 12,
+      halfMonth: 'late' as const,
+    };
+    const after = endTurn(s);
+    expect(after.year).toBe(1230);
+    for (const id of ids) {
+      expect(after.generals[id].status).not.toBe('deceased');
+    }
+    // 松迪亞塔（1255）與蘇馬巴（1240）亦在世
+    expect(after.generals['gen_640'].status).toBe('active');
+    expect(after.generals['gen_648'].status).not.toBe('deceased');
+  }, 30000);
 });
 
 describe('makeGeneralLeaveFaction (v10, Q1 event effect)', () => {

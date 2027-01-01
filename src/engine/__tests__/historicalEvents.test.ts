@@ -1,7 +1,7 @@
 /**
- * Phase 3C-3 — 歷史大事件 22 條（引擎＋UI 邏輯層）。
+ * Phase 3C-3 — 歷史大事件 24 條（引擎＋UI 邏輯層）。
  *
- * 覆蓋：22 條事件每條的觸發條件（成立＋不成立）、每條至少一個分支的
+ * 覆蓋：24 條事件每條的觸發條件（成立＋不成立）、每條至少一個分支的
  * 效果套用、玩家事件進 pendingEvent 且選分支後才套用、AI 事件自動選
  * 分支、觸發過不重複、EV-12 的 siegeAttack +35% 進戰術戰場（霹靂砲
  * 打城門傷害確實提高、基準 150 不動）、EV-14 B 的 50% 兩種結果
@@ -192,11 +192,11 @@ function findSeed(predicate: (first: number) => boolean): number {
 }
 
 describe('事件表完整性', () => {
-  it('共 23 條，EV-01～EV-23 無缺漏、無重複', () => {
-    expect(HISTORICAL_EVENTS).toHaveLength(23);
+  it('共 24 條，EV-01～EV-24 無缺漏、無重複', () => {
+    expect(HISTORICAL_EVENTS).toHaveLength(24);
     const ids = HISTORICAL_EVENTS.map((e) => e.id);
-    expect(new Set(ids).size).toBe(23);
-    for (let i = 1; i <= 23; i++) {
+    expect(new Set(ids).size).toBe(24);
+    for (let i = 1; i <= 24; i++) {
       expect(ids).toContain(`EV-${String(i).padStart(2, '0')}`);
     }
   });
@@ -1103,6 +1103,51 @@ describe('分支效果（續）', () => {
     expect(resB.state.cities.karakorum.population).toBe(capBefore.population + 1500);
     expect(resB.state.cities.karakorum.loyalty).toBe(Math.min(100, capBefore.loyalty + 8));
   });
+
+  it('EV-24：庫魯坎·富加集會條件與雙分支（頒布約法 vs 廣結氏族）', () => {
+    const maliState = () => createInitialGameState('mali');
+    const s = withYear(maliState(), 1236);
+    expect(ev('EV-24').condition(s, 'mali')).toBe(true);
+    expect(ev('EV-24').condition(s, 'song')).toBe(false);
+    expect(ev('EV-24').condition(withYear(maliState(), 1235), 'mali')).toBe(false);
+    expect(ev('EV-24').condition(withYear(maliState(), 1237), 'mali')).toBe(false);
+    expect(ev('EV-24').condition(withYear(maliState(), 1236, 'summer'), 'mali')).toBe(false);
+    // 松迪亞塔不在位時不觸發
+    const noRuler: GameState = {
+      ...s,
+      generals: {
+        ...s.generals,
+        gen_640: { ...s.generals['gen_640'], status: 'deceased', isRuler: false },
+      },
+    };
+    expect(ev('EV-24').condition(noRuler, 'mali')).toBe(false);
+
+    // 分支 A：聲望 +15、文化點 +40、全城民忠 +5、金 +200（諸邦朝貢）
+    const prestigeBefore = s.factions.mali.prestige;
+    const cpBefore = s.factions.mali.culturePoints ?? 0;
+    const goldBefore = s.factions.mali.gold;
+    const loyaltiesBefore = Object.fromEntries(
+      Object.values(s.cities)
+        .filter((c) => c.factionId === 'mali')
+        .map((c) => [c.id, c.loyalty]),
+    );
+    const resA = ev('EV-24').apply(s, 'mali', 'A', rngVal(0.5));
+    expect(resA.state.factions.mali.prestige).toBe(Math.min(100, prestigeBefore + 15));
+    expect(resA.state.factions.mali.culturePoints).toBe(cpBefore + 40);
+    expect(resA.state.factions.mali.gold).toBe(goldBefore + 200);
+    for (const [cid, before] of Object.entries(loyaltiesBefore)) {
+      expect(resA.state.cities[cid].loyalty).toBe(Math.min(100, before + 5));
+    }
+
+    // 分支 B：聲望 +10、文化點 +30、商隊利潤 +15%（8 季）
+    const resB = ev('EV-24').apply(s, 'mali', 'B', rngVal(0.5));
+    expect(resB.state.factions.mali.prestige).toBe(Math.min(100, prestigeBefore + 10));
+    expect(resB.state.factions.mali.culturePoints).toBe(cpBefore + 30);
+    expect(getActiveFactionModifierValue(resB.state, 'mali', 'caravanProfit')).toBeCloseTo(0.15);
+    const mod = resB.state.factions.mali.modifiers?.find((m) => m.source === 'EV-24');
+    expect(mod?.kind).toBe('caravanProfit');
+    expect(mod?.value).toBe(0.15);
+  });
 });
 
 describe('免費部隊招募', () => {
@@ -1392,6 +1437,22 @@ describe('endTurn 整合', () => {
     // EV-01 效果尚未套用：成吉思汗忠誠度未變（金／糧會因季末結算而變，不以此判定）。
     expect(after.generals['genghis'].loyalty).toBe(s.generals['genghis'].loyalty);
   }, 20000);
+
+  it('EV-24：1236 年春 endTurn 觸發進 pendingEvent（史實／長壽兩模式）', () => {
+    for (const mode of ['historical', 'immortal'] as const) {
+      const s: GameState = {
+        ...createInitialGameState('mali', 'style_a', { lifespanMode: mode }),
+        year: 1236,
+        season: 'spring',
+        month: 1,
+        halfMonth: 'early',
+      };
+      const after = endTurn(s);
+      expect(after.triggeredEvents).toContain('EV-24');
+      expect(after.pendingEvent?.eventId).toBe('EV-24');
+      expect(after.pendingEvent?.factionId).toBe('mali');
+    }
+  }, 60000);
 
   it('商隊利潤修正進結算：+15% 乘進利潤', () => {
     const buildMongolCaravan = (withEvent: boolean) => {

@@ -2146,9 +2146,52 @@ export const HISTORICAL_EVENTS_PART2: HistoricalEventDef[] = [
       return { state: s, notes };
     },
   },
+  {
+    id: 'EV-24',
+    name: '庫魯坎·富加集會',
+    narrative:
+      '1236 年春，庫魯坎平原。松迪亞塔召集曼登諸王與各氏族首領，於金合歡樹下會盟。griot 當眾誦出諸王共議的約法——人皆生而自由、商路共用、氏族各守其分，諸王共尊松迪亞塔為曼登共主。歌聲傳遍草原：馬里帝國，自今日始。',
+    branches: [
+      {
+        id: 'A',
+        label: '頒布約法，諸王共尊',
+        effectText: ['聲望 +15', '勢力文化點 +40', '全城民忠 +5', '金 +200（諸邦朝貢）'],
+      },
+      {
+        id: 'B',
+        label: '廣結氏族，商路大開',
+        effectText: ['聲望 +10', '勢力文化點 +30', '商隊利潤 +15%（8 季）'],
+      },
+    ],
+    condition: (state, factionId) =>
+      factionId === 'mali' &&
+      state.year === 1236 &&
+      state.season === 'spring' &&
+      state.generals['gen_640']?.status === 'active' &&
+      state.generals['gen_640']?.isRuler === true,
+    apply: (state, factionId, branch) => {
+      if (branch === 'A') {
+        let s = adjustPrestige(state, factionId, 15);
+        s = grantEventCp(s, factionId, 40);
+        s = adjustAllCitiesLoyalty(s, factionId, 5);
+        s = adjustFactionResource(s, factionId, 200, 0);
+        return { state: s, notes: ['聲望 +15', '勢力文化點 +40', '全城民忠 +5', '金 +200（諸邦朝貢）'] };
+      }
+      // B：廣結氏族——商隊利潤 +15%（8 季，EV-02 A 口徑）。
+      let s = adjustPrestige(state, factionId, 10);
+      s = grantEventCp(s, factionId, 30);
+      s = addModifier(s, factionId, {
+        kind: 'caravanProfit',
+        value: 0.15,
+        untilTurn: state.turn + 8 * TURNS_PER_SEASON,
+        source: 'EV-24',
+      });
+      return { state: s, notes: ['聲望 +10', '勢力文化點 +30', '商隊利潤 +15%（8 季）'] };
+    },
+  },
 ];
 
-/** 23 條事件全表（EV-01～EV-23，依編號排序）。 */
+/** 24 條事件全表（EV-01～EV-24，依編號排序）。 */
 export const HISTORICAL_EVENTS: HistoricalEventDef[] = [
   ...HISTORICAL_EVENTS_PART1,
   ...HISTORICAL_EVENTS_PART2,
