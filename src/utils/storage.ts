@@ -128,8 +128,9 @@ export function migrateGameState(raw: GameState): GameState {
   }
 
   const customPortraitByUrl = new Map(CUSTOM_PORTRAITS.map((p) => [stripAssetBase(p.url), p]));
-  const historicalPortraitById = new Map(
-    HISTORICAL_GENERALS_400.map((hg) => [hg.id, stripAssetBase(hg.portraitUrl)])
+  // v10：歷史武將頭像以姓名對照現行名冊（舊版以 gen_NNN 編號辨認，重生成後編號會位移）。
+  const historicalPortraitByName = new Map(
+    HISTORICAL_GENERALS_400.map((hg) => [hg.name, stripAssetBase(hg.portraitUrl)])
   );
 
   const generals: Record<string, General> = {};
@@ -147,21 +148,23 @@ export function migrateGameState(raw: GameState): GameState {
     const gender = g.gender ?? 'male';
     const regionTag = g.regionTag ?? 'chinese';
     let portraitUrl = stripAssetBase(g.portraitUrl ?? CUSTOM_PORTRAITS[0].url);
-    if (id === 'gen_416' && portraitUrl.endsWith('.svg')) {
+    // v10：舊版以 gen_416／449／480 編號辨認三位 v8 聯盟君主，重生成後編號會位移，改以姓名辨認。
+    if (g.name === '李朝高宗' && portraitUrl.endsWith('.svg')) {
       portraitUrl = '/assets/portraits/southeast.jpg';
-    } else if (id === 'gen_449' && portraitUrl.endsWith('.svg')) {
+    } else if (g.name === '塔瑪爾女王' && portraitUrl.endsWith('.svg')) {
       portraitUrl = '/assets/portraits/frontier.jpg';
-    } else if (id === 'gen_480' && portraitUrl.endsWith('.svg')) {
+    } else if (g.name === '亨利三世' && portraitUrl.endsWith('.svg')) {
       portraitUrl = '/assets/portraits/north_europe.jpg';
     } else {
       portraitUrl = portraitUrl.replace(/^(\/assets\/portraits\/custom\/custom_\d{2})\.svg$/, '$1.jpg');
     }
     const pMeta = customPortraitByUrl.get(portraitUrl);
-    const isLegacyExpanded = /^gen_5\d\d$|^gen_600$/.test(id);
-    if ((pMeta && pMeta.gender !== gender) || (isLegacyExpanded && historicalPortraitById.has(id))) {
-      const histUrl = historicalPortraitById.get(id);
-      if (histUrl) {
-        portraitUrl = histUrl;
+    // 歷史武將頭像以姓名對照現行名冊校正（玩家不可自選歷史武將頭像，故以名冊為準最穩；
+    // 舊版 isLegacyExpanded 以 gen_5xx 編號辨認 v9 擴充武將，重生成後編號會位移，已改為姓名比對）。
+    const historicalUrl = historicalPortraitByName.get(g.name);
+    if ((pMeta && pMeta.gender !== gender) || (historicalUrl && portraitUrl !== historicalUrl)) {
+      if (historicalUrl) {
+        portraitUrl = historicalUrl;
       } else {
         const match =
           CUSTOM_PORTRAITS.find((cp) => cp.gender === gender && cp.region === regionTag) ??

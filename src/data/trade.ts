@@ -504,6 +504,62 @@ export const SPECIALTIES: Record<SpecialtyId, SpecialtyDef> = {
     color: '#d98aa6',
     description: '外高加索古法陶甕陳釀的醇厚紅酒，絲路北道與黑海港口珍品。',
   },
+  // --- v10: Almohad & Mali (Total 44) ---
+  west_african_gold: {
+    id: 'west_african_gold',
+    name: '西非金礦',
+    shortSymbol: '金',
+    category: 'luxury',
+    culture: 'west_african',
+    baseValue: 230,
+    peakSeason: 'winter',
+    color: '#f7ca65',
+    description: '布雷金礦的沖積金砂，尼亞尼周邊 13 世紀最富的金礦，撒哈拉金鹽貿易的核心。',
+  },
+  atlas_silver: {
+    id: 'atlas_silver',
+    name: '阿特拉斯銀礦',
+    shortSymbol: '銀',
+    category: 'metal_craft',
+    culture: 'islamic',
+    baseValue: 170,
+    peakSeason: 'summer',
+    color: '#c8d0dc',
+    description: '阿特拉斯山脈開採的白銀，穆瓦希德王朝鑄幣與財源之一。',
+  },
+  moroccan_leather: {
+    id: 'moroccan_leather',
+    name: '摩洛哥皮革',
+    shortSymbol: '革',
+    category: 'textile',
+    culture: 'islamic',
+    baseValue: 150,
+    peakSeason: 'spring',
+    color: '#c98a4b',
+    description: '非斯製革坊聞名天下的摩洛哥皮革，染製工藝冠絕地中海西岸。',
+  },
+  niger_salt: {
+    id: 'niger_salt',
+    name: '尼日河鹽',
+    shortSymbol: '鹽',
+    category: 'agriculture',
+    culture: 'west_african',
+    baseValue: 140,
+    peakSeason: 'winter',
+    color: '#e8e4d8',
+    description: '塔加扎岩鹽南運尼日河，鹽與黃金一度等重交換的西非貿易命脈。',
+  },
+  west_african_kola: {
+    id: 'west_african_kola',
+    name: '西非可樂果',
+    shortSymbol: '果',
+    category: 'agriculture',
+    culture: 'west_african',
+    baseValue: 120,
+    peakSeason: 'autumn',
+    color: '#a8642e',
+    description: '南方森林出產的可樂果，北運經傑內至加奧集散的西非內陸貿易大宗。',
+  },
 };
 
 export const SPECIALTY_ORDER = Object.keys(SPECIALTIES) as SpecialtyId[];
@@ -557,6 +613,15 @@ export function resolveRegionalSpecialty(
   }
   if (u >= 0.25 && u <= 0.35 && v >= 0.64) {
     return pickFromPool(['nile_linen', 'spices_cotton'], col, row);
+  }
+
+  // 4b. West Africa & North Africa (v10; must precede the Europe/Mediterranean
+  // branches below, whose u<=0.14/0.24 ranges would otherwise swallow them)
+  if (u <= 0.17 && v >= 0.86) {
+    return pickFromPool(['west_african_gold', 'niger_salt'], col, row);
+  }
+  if (u <= 0.17 && v >= 0.58 && v < 0.86) {
+    return pickFromPool(['atlas_silver', 'moroccan_leather', 'iberian_olive_silver', 'spices_cotton'], col, row);
   }
 
   // 5. Europe & Mediterranean

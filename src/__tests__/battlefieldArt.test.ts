@@ -115,8 +115,8 @@ describe('Style 1 battlefield art assets', () => {
   });
 });
 
-describe('Full 600-general realistic oil-painting portraits', () => {
-  it('upgrades all 35 CUSTOM_PORTRAITS and 13 RULER_PORTRAITS to existing JPG files', () => {
+describe('Full 660-general realistic oil-painting portraits', () => {
+  it('upgrades all 35 CUSTOM_PORTRAITS and 15 RULER_PORTRAITS to existing JPG files', () => {
     const customKeys = Object.keys(customPortraitFiles);
     const rulerKeys = Object.keys(rulerPortraitFiles);
     expect(CUSTOM_PORTRAITS).toHaveLength(35);
@@ -130,8 +130,11 @@ describe('Full 600-general realistic oil-painting portraits', () => {
     }
 
     const factions = Object.entries(RULER_PORTRAITS);
-    expect(factions).toHaveLength(13);
+    expect(factions).toHaveLength(15);
+    // v10：君主頭像 15 項、磁碟上 13 張（穆瓦希德／馬里暫用花剌子模／德里圖佔位，共用檔案）
     expect(rulerKeys).toHaveLength(13);
+    expect(RULER_PORTRAITS.almohad).toBe(RULER_PORTRAITS.khwarazm);
+    expect(RULER_PORTRAITS.mali).toBe(RULER_PORTRAITS.delhi);
     for (const [fid, url] of factions) {
       expect(url.endsWith('.jpg'), `faction ${fid} should be jpg: ${url}`).toBe(true);
       expect(
@@ -141,9 +144,9 @@ describe('Full 600-general realistic oil-painting portraits', () => {
     }
   });
 
-  it('points all 600 historical generals to existing JPG portraits (zero SVG left)', () => {
+  it('points all 660 historical generals to existing JPG portraits (zero SVG left)', () => {
     const allPortraitKeys = [...Object.keys(customPortraitFiles), ...Object.keys(rulerPortraitFiles)];
-    expect(HISTORICAL_GENERALS_400).toHaveLength(600);
+    expect(HISTORICAL_GENERALS_400).toHaveLength(660);
     for (const g of HISTORICAL_GENERALS_400) {
       expect(g.portraitUrl.endsWith('.jpg'), `${g.name} still uses non-jpg: ${g.portraitUrl}`).toBe(true);
       expect(
@@ -153,7 +156,7 @@ describe('Full 600-general realistic oil-painting portraits', () => {
     }
   });
 
-  it('has ZERO gender mismatches between general.gender and CUSTOM_PORTRAITS metadata across all 600 generals', () => {
+  it('has ZERO gender mismatches between general.gender and CUSTOM_PORTRAITS metadata across all 660 generals', () => {
     const byUrl = new Map(CUSTOM_PORTRAITS.map((p) => [p.url, p]));
     const mismatches: string[] = [];
     for (const g of HISTORICAL_GENERALS_400) {
@@ -167,25 +170,28 @@ describe('Full 600-general realistic oil-painting portraits', () => {
 
   it('repairs gender-mismatched legacy portraits during migrateGameState', () => {
     const base = createInitialGameState('mongol');
+    // v10：改按姓名查找（gen_NNN 編號會因名冊插入而位移；舊 gen_599＝帖木格斡赤斤、舊 gen_570＝羅太后）
+    const temugeId = Object.values(base.generals).find((g) => g.name === '帖木格斡赤斤')!.id;
+    const luoId = Object.values(base.generals).find((g) => g.name === '羅太后')!.id;
     const legacy = {
       ...base,
       generals: {
         ...base.generals,
-        gen_599: {
-          ...base.generals.gen_599,
+        [temugeId]: {
+          ...base.generals[temugeId],
           portraitUrl: '/assets/portraits/custom/custom_21.svg',
         },
-        gen_570: {
-          ...base.generals.gen_570,
+        [luoId]: {
+          ...base.generals[luoId],
           portraitUrl: '/assets/portraits/custom/custom_26.svg',
         },
       },
     };
     const migrated = migrateGameState(legacy);
     const byUrl = new Map(CUSTOM_PORTRAITS.map((p) => [p.url, p]));
-    expect(byUrl.get(migrated.generals.gen_599.portraitUrl)?.gender).toBe('male');
-    expect(byUrl.get(migrated.generals.gen_599.portraitUrl)?.region).toBe('mongol');
-    expect(byUrl.get(migrated.generals.gen_570.portraitUrl)?.gender).toBe('female');
-    expect(byUrl.get(migrated.generals.gen_570.portraitUrl)?.region).toBe('chinese');
+    expect(byUrl.get(migrated.generals[temugeId].portraitUrl)?.gender).toBe('male');
+    expect(byUrl.get(migrated.generals[temugeId].portraitUrl)?.region).toBe('mongol');
+    expect(byUrl.get(migrated.generals[luoId].portraitUrl)?.gender).toBe('female');
+    expect(byUrl.get(migrated.generals[luoId].portraitUrl)?.region).toBe('chinese');
   });
 });

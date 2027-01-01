@@ -115,6 +115,7 @@ export const MOTHER_CULTURE_APTITUDES: Record<CultureId, UnitAptitudes> = {
   egyptian: { cavalry: 'B', archery: 'C', infantry: 'B', siege: 'B', naval: 'C' },
   north_european: { cavalry: 'B', archery: 'C', infantry: 'A', siege: 'B', naval: 'A' },
   korean: { cavalry: 'B', archery: 'A', infantry: 'A', siege: 'B', naval: 'C' },
+  west_african: { cavalry: 'B', archery: 'A', infantry: 'B', siege: 'C', naval: 'C' },
 };
 
 /** 母方文化圈的特技池（補的數字）：子嗣出生時自母方文化圈抽 1 項特技。 */
@@ -132,6 +133,7 @@ export const MOTHER_CULTURE_TRAITS: Record<CultureId, string[]> = {
   egyptian: ['沙行', '善賈'],
   north_european: ['水戰', '寒戰'],
   korean: ['神射', '工匠'],
+  west_african: ['神射', '善賈'],
 };
 
 /** 文化圈 → 姓名庫地域標籤（妃子／子嗣取名用；拜占庭無獨立地域標籤，
@@ -150,6 +152,7 @@ export const CULTURE_REGION_TAGS: Record<CultureId, RegionTag> = {
   egyptian: 'islamic',
   north_european: 'north_europe',
   korean: 'korean',
+  west_african: 'west_africa',
 };
 
 const APTITUDE_RANK: Record<AptitudeGrade, number> = { C: 0, B: 1, A: 2, S: 3 };
@@ -559,6 +562,7 @@ export const CULTURE_TENDENCY_POOLS: Record<CultureId, ConsortTendency[]> = {
   egyptian: ['architecture', 'medicine', 'agriculture'],
   north_european: ['navigation', 'weapons', 'craft'],
   korean: ['scholarship', 'craft', 'medicine'],
+  west_african: ['agriculture', 'craft', 'scholarship'],
 };
 
 /**

@@ -1,4 +1,4 @@
-export type CultureId = 'mongol' | 'north_chinese' | 'south_chinese' | 'islamic' | 'indian' | 'japanese' | 'southeast' | 'west_european' | 'east_european' | 'byzantine' | 'egyptian' | 'north_european' | 'korean';
+export type CultureId = 'mongol' | 'north_chinese' | 'south_chinese' | 'islamic' | 'indian' | 'japanese' | 'southeast' | 'west_european' | 'east_european' | 'byzantine' | 'egyptian' | 'north_european' | 'korean' | 'west_african';
 
 export type RegionTag =
   | 'mongol'
@@ -11,7 +11,9 @@ export type RegionTag =
   | 'east_europe'
   | 'north_europe'
   | 'southeast_asia'
-  | 'frontier';
+  | 'frontier'
+  | 'north_africa'
+  | 'west_africa';
 
 export type LifespanMode = 'historical' | 'immortal';
 
@@ -235,7 +237,12 @@ export type SpecialtyId =
   | 'steppe_dairy'
   | 'nile_linen'
   | 'norwegian_cod'
-  | 'caucasian_wine';
+  | 'caucasian_wine'
+  | 'west_african_gold'
+  | 'atlas_silver'
+  | 'moroccan_leather'
+  | 'niger_salt'
+  | 'west_african_kola';
 
 export interface MarketTrend {
   title: string;

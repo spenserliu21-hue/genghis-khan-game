@@ -18,6 +18,8 @@ export const BANQUET_SCENE_URLS: Record<CultureId, string> = {
   egyptian: assetUrl('/assets/banquet/scenes/islamic.webp'),
   north_european: assetUrl('/assets/banquet/scenes/west_european.webp'),
   korean: assetUrl('/assets/banquet/scenes/north_chinese.webp'),
+  // v10: 西非圈尚無專屬場景，暫用伊斯蘭場景佔位。
+  west_african: assetUrl('/assets/banquet/scenes/islamic.webp'),
 };
 
 export const BANQUET_BEDCHAMBER_SCENE_URL = assetUrl('/assets/banquet/scenes/bedchamber.webp');
@@ -37,6 +39,7 @@ export const BANQUET_SCENE_FALLBACK_CULTURE: Record<CultureId, CultureId> = {
   egyptian: 'islamic',
   north_european: 'west_european',
   korean: 'north_chinese',
+  west_african: 'islamic',
 };
 
 export function getBanquetSceneImageUrl(culture: CultureId): string {

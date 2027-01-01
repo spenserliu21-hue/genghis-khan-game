@@ -280,10 +280,10 @@ describe('城陷武將撤退、勢力消滅與君主俘虜處置', () => {
     expect(cap.state.factions.kamakura.rulerName).toBe('（已滅亡）');
   });
 
-  it('全部 34 座初始都市規模等級與人口區間、上限及 Lv.1～Lv.5 升級門檻嚴格對齊', () => {
+  it('全部 42 座初始都市規模等級與人口區間、上限及 Lv.1～Lv.5 升級門檻嚴格對齊', () => {
     const s = createInitialGameState('mongol', 'style_a');
     const cities = Object.values(s.cities);
-    expect(cities.length).toBe(34);
+    expect(cities.length).toBe(42);
 
     for (const city of cities) {
       expect(

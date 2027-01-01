@@ -184,7 +184,15 @@ describe('尋訪武將 searchGenerals', () => {
     expect(names).not.toContain('拖雷'); // has fatherId: scripted father-son debut
     expect(pool.every((g) => g.status === 'unborn' && !g.fatherId && !g.isRuler)).toBe(true);
     expect(pool.every((g) => state.year - g.birthYear >= 15)).toBe(true);
-    expect(pool.length).toBe(1);
+    // v10：池由 1 位增至 11 位（新增 10 位穆瓦希德／馬里在野成年無父子連結者）
+    expect(pool.length).toBe(11);
+    for (const name of [
+      '阿卜杜·瓦希德一世', '阿卜杜拉·阿迪勒', '伊德里斯一世·馬蒙', '阿卜杜·拉·巴亞西',
+      '扎揚·伊本·馬爾達尼什', '巴拉·法塞凱', '法科利·科羅馬',
+      '蒂拉馬坎·特拉奧雷', '曼丁·博里', '娜娜·特里班',
+    ]) {
+      expect(names).toContain(name);
+    }
 
     // 推進至 1207 年，滿 15 歲者解鎖進入可尋訪池
     const nextYearPool = getSearchableGenerals({ ...state, year: 1207 });

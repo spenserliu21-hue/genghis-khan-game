@@ -22,7 +22,7 @@ const mapPngFiles = import.meta.glob('/public/assets/maps/*.png', {
   import: 'default',
 });
 
-const CULTURES_13 = [
+const CULTURES_14 = [
   'mongol',
   'north_chinese',
   'south_chinese',
@@ -36,6 +36,7 @@ const CULTURES_13 = [
   'egyptian',
   'north_european',
   'korean',
+  'west_african',
 ] as const;
 
 const BUILDINGS_9 = [
@@ -51,10 +52,10 @@ const BUILDINGS_9 = [
 ] as const;
 
 describe('地圖 4 升級、12 城座標修正與 20 位現役武將駐城防呆', () => {
-  it('34 座都市全數位於可通行陸地，且 12 座修正城座標正確、相鄰陸地 ≥ 2', () => {
+  it('42 座都市全數位於可通行陸地，且 12 座修正城座標正確、相鄰陸地 ≥ 2', () => {
     const state = createInitialGameState('mongol', 'style_d');
     const cities = Object.values(state.cities);
-    expect(cities).toHaveLength(34);
+    expect(cities).toHaveLength(42);
 
     for (const city of cities) {
       const tile = state.tiles[hexKey(city.col, city.row)];
@@ -110,7 +111,7 @@ describe('地圖 4 升級、12 城座標修正與 20 位現役武將駐城防呆
     expect(byName('張柔').cityId).toBe('karakorum');
   });
 
-  it('風格 D 註冊 4096×2048 貼圖與 13×9（含農田）共 117 張文化專屬無縫單棟 WebP', () => {
+  it('風格 D 註冊 4096×2048 貼圖與 14×9（含農田）共 126 張文化專屬無縫單棟 WebP', () => {
     expect(MAP_STYLES.style_d.texturePath).toBe('/assets/maps/eurasia_style_d.jpg');
     expect(MAP_STYLES.style_d.shortName).toBe('D 13區');
     expect(MAP_STYLES.style_d.reliefScale).toBe(1.0);
@@ -126,8 +127,8 @@ describe('地圖 4 升級、12 城座標修正與 20 位現役武將駐城防呆
     );
 
     const keys = Object.keys(styleDFiles);
-    expect(keys).toHaveLength(117);
-    for (const c of CULTURES_13) {
+    expect(keys).toHaveLength(126);
+    for (const c of CULTURES_14) {
       for (const b of BUILDINGS_9) {
         expect(
           keys.some((k) => k.endsWith(`/improvements/d/${c}/${b}.webp`)),

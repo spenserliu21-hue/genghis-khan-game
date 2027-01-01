@@ -12,6 +12,8 @@ export const REGION_TAG_LABELS: Record<RegionTag, string> = {
   north_europe: '北歐與不列顛',
   southeast_asia: '東南亞',
   frontier: '歐亞邊疆',
+  north_africa: '北非馬格里布',
+  west_africa: '西非尼日河',
 };
 
 export const ROLE_LABELS: Record<GeneralRole, string> = {

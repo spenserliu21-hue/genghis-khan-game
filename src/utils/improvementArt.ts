@@ -18,21 +18,22 @@ import { assetUrl } from './assetPath';
  * 兩組圖互不干擾；切換風格時設施同步 effect（已依賴 state.mapStyle）
  * 會重建看板，預載時兩組都預載、切換無等待。
  *
- * 按文化分版擴充口（2026-12-21 使用者追加決定，下一批做）：
- * 風格 F 的單棟圖預定按文化圈再分 8 種設施 × 13 個文化＝104 張，
+ * 按文化分版（2026-12-21 v9 完成 13 文化，2027-01-01 v10 補齊
+ * 第 14 個西非圈）：風格 F 單棟圖按文化圈分 8 種設施 × 14 個文化＝112 張，
  * 路徑 `public/assets/improvements/f/<文化 id>/<設施>.webp`
- *（農田除外，永遠用共用麥田圖）。查圖邏輯已留好擴充口：
+ *（農田除外，永遠用共用麥田圖）；風格 D/G/H 用
+ * `public/assets/improvements/d/<文化 id>/<設施>.webp`，9 種設施
+ *（含農田）× 14 文化＝126 張。查圖邏輯：
  * `getImprovementArtPath(type, 'single', cultureId)` 會先指到該文化
  * 的專屬圖，載入失敗（檔案不存在）時 `ensureImprovementArt`
  * 自動退回通用版單棟圖；再失敗才回報 failed、呼叫端用備援畫布。
- * 下一批只要把 104 張圖放進對應目錄（可選：在掛載預載裡加文化版
- * 預載），不用改查圖邏輯。`getImprovementCultureId` 是唯一的
- * 農田排除規則集中處（farm 永遠不帶文化）。
+ * `getImprovementCultureId` 是唯一的農田排除規則集中處
+ *（farm 在 'single' 版永遠不帶文化）。
  */
 
 export type ImprovementArtType = Exclude<ImprovementType, 'none'>;
 
-/** 設施圖版本：'scene' 場景式（A/B/C/E）、'single' 單棟建築（F）、'culture_d' 13×9 全文化單棟（D）。 */
+/** 設施圖版本：'scene' 場景式（A/B/C/E）、'single' 單棟建築（F）、'culture_d' 14×9 全文化單棟（D/G/H）。 */
 export type ImprovementArtVariant = 'scene' | 'single' | 'culture_d';
 
 type ArtStatus = 'loading' | 'ready' | 'failed';
@@ -53,7 +54,7 @@ function notify(): void {
   listeners.forEach((fn) => fn());
 }
 
-/** 地圖風格對應的設施圖版本：風格 D/G/H 用 13×9 全文化無縫單棟圖，風格 F 用單棟圖，其餘皆場景圖。 */
+/** 地圖風格對應的設施圖版本：風格 D/G/H 用 14×9 全文化無縫單棟圖，風格 F 用單棟圖，其餘皆場景圖。 */
 export function getImprovementArtVariant(styleId: MapStyleId): ImprovementArtVariant {
   if (styleId === 'style_d' || styleId === 'style_g' || styleId === 'style_h') return 'culture_d';
   return styleId === 'style_f' ? 'single' : 'scene';
@@ -73,7 +74,7 @@ export function getImprovementCultureId(
   return cultureId;
 }
 
-/** 風格 D 某文化圈的專屬無縫單棟圖路徑（13 文化 × 9 種設施＝117 張，含農田）。 */
+/** 風格 D 某文化圈的專屬無縫單棟圖路徑（14 文化 × 9 種設施＝126 張，含農田）。 */
 export function getImprovementArtStyleDPath(
   type: ImprovementArtType,
   cultureId: CultureId = 'west_european',
@@ -81,7 +82,7 @@ export function getImprovementArtStyleDPath(
   return assetUrl(`/assets/improvements/d/${cultureId}/${type}.webp`);
 }
 
-/** 風格 F 某文化圈的專屬單棟圖路徑（下一批 104 張圖的落點）。 */
+/** 風格 F 某文化圈的專屬單棟圖路徑（14 文化 × 8 種設施＝112 張）。 */
 export function getImprovementArtCulturePath(
   type: ImprovementArtType,
   cultureId: CultureId,

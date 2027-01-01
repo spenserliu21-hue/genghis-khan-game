@@ -35,7 +35,7 @@ import type {
   Unit,
   UnitType,
 } from '../types/game';
-import { clampGeneralLoyalty } from '../types/game';
+import { clampGeneralLoyalty, DEMOTED_LOYALTY, isLoyaltyExempt } from '../types/game';
 import { hexDistance, hexKey, getNeighbors } from '../utils/hex';
 import { TURNS_PER_SEASON } from '../utils/calendar';
 import { getDomainLevel, grantFactionCulturePoints } from './cultureTree';
@@ -205,6 +205,49 @@ export function getMaxLeadershipGeneral(
 
 export function getGeneralByName(state: GameState, name: string): General | undefined {
   return Object.values(state.generals).find((g) => g.name === name);
+}
+
+/**
+ * v10：歷史事件使武將離隊（「索索叛亂」等事件用；事件本體為第二階段）。
+ * 寫法借用 gameEngine.ts 城市陷落／搜尋段：status → 'wandering'、
+ * factionId → null、role → 'wandering'；君主／一門離隊時忠誠按
+ * DEMOTED_LOYALTY（70）處理、其餘保留原忠誠；所帶部隊解除帶隊
+ * （unit.generalId 可為空，工作隊帶隊武將沒了時依既有規則就地解散）；
+ * 寶物留在武將身上（與陷落歸入城庫不同：叛將帶著裝備出走）。
+ * 離隊者為其勢力君主時一併卸下君主身分（isRuler → false）。
+ * 回傳 ok=false 時 state 不變。
+ */
+export function makeGeneralLeaveFaction(
+  state: GameState,
+  generalId: string
+): { state: GameState; ok: boolean; note: string } {
+  const gen = state.generals[generalId];
+  if (!gen) return { state, ok: false, note: '找不到該武將。' };
+  if (gen.status !== 'active' || !gen.factionId) {
+    return { state, ok: false, note: `「${gen.name}」並非現役武將，無法離隊。` };
+  }
+  const oldFactionName = state.factions[gen.factionId]?.name ?? gen.factionId;
+  const newGenerals = {
+    ...state.generals,
+    [gen.id]: {
+      ...gen,
+      status: 'wandering' as const,
+      factionId: null,
+      role: 'wandering' as const,
+      isRuler: false,
+      loyalty: isLoyaltyExempt(gen) ? DEMOTED_LOYALTY : gen.loyalty,
+    },
+  };
+  let newUnits = state.units;
+  let detached = false;
+  for (const unit of Object.values(state.units)) {
+    if (unit.generalId === gen.id) {
+      newUnits = { ...newUnits, [unit.id]: { ...unit, generalId: undefined } };
+      detached = true;
+    }
+  }
+  const note = `「${gen.name}」脫離「${oldFactionName}」，成為在野武將${detached ? '（所帶部隊解除帶隊）' : ''}。`;
+  return { state: { ...state, generals: newGenerals, units: newUnits }, ok: true, note };
 }
 
 /** 戰鬥部隊（工作隊不參戰，與 tacticalBattleSession.isCombatUnit 同口徑）。 */

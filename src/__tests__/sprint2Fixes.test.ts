@@ -506,8 +506,8 @@ describe('Sprint 2 大戰場 H2/H3/M1/M2', () => {
 });
 
 describe('Sprint 2 特產清理與 3 項新文化特產', () => {
-  it('全部 39 項特產皆無孤兒（可由初始都市、野地專區或新設都市取得）', () => {
-    expect(SPECIALTY_ORDER.length).toBe(39);
+  it('全部 44 項特產皆無孤兒（可由初始都市、野地專區或新設都市取得）', () => {
+    expect(SPECIALTY_ORDER.length).toBe(44);
     const state = createInitialGameState('mongol');
     const reachable = new Set<string>(CITY_SEEDS.map((c) => c.specialtyId));
     for (const t of Object.values(state.tiles)) {

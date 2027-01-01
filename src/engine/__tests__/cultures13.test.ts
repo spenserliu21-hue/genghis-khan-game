@@ -25,7 +25,7 @@ const REASSIGNED_CITIES: Record<string, 'korean'> = {
   kaesong: 'korean',
 };
 
-/** 34 座都市的完整文化歸屬快照（改動後），其餘 28 座必須與此一致 */
+/** 42 座都市的完整文化歸屬快照（改動後），其餘 34 座必須與此一致 */
 const EXPECTED_CITY_CULTURES: Record<string, string> = {
   karakorum: 'mongol',
   kerulen: 'mongol',
@@ -61,6 +61,15 @@ const EXPECTED_CITY_CULTURES: Record<string, string> = {
   copenhagen: 'north_european',
   stockholm: 'north_european',
   bergen: 'north_european',
+  // v10：穆瓦希德 4 城屬伊斯蘭圈、馬里 4 城屬西非圈
+  marrakech: 'islamic',
+  fez: 'islamic',
+  algiers: 'islamic',
+  tunis: 'islamic',
+  niani: 'west_african',
+  kangaba: 'west_african',
+  djenne: 'west_african',
+  gao: 'west_african',
 };
 
 /** 6 座新城的預期座標、歸屬與特產（座標皆以烤好的地形核對過） */
@@ -76,8 +85,20 @@ const NEW_CITIES: Record<
   gyeongju: { col: 206, row: 61, factionId: 'goryeo', culture: 'korean', specialtyId: 'korean_celadon' },
 };
 
-/** 在指定都市附近找一塊可築新城的空地（距離現有都市 ≥3 格，離目標都市最近；
- * 須為無主地或該勢力領土——在他國領土上建設本來就會被引擎拒絕） */
+/** v10 新增 8 座城的預期座標、歸屬與特產（座標皆以烤好的地形核對過） */
+const NEW_CITIES_V2: Record<
+  string,
+  { col: number; row: number; factionId: string; culture: string; specialtyId: string }
+> = {
+  marrakech: { col: 15, row: 69, factionId: 'almohad', culture: 'islamic', specialtyId: 'atlas_silver' },
+  fez: { col: 17, row: 65, factionId: 'almohad', culture: 'islamic', specialtyId: 'moroccan_leather' },
+  algiers: { col: 30, row: 61, factionId: 'almohad', culture: 'islamic', specialtyId: 'iberian_olive_silver' },
+  tunis: { col: 39, row: 60, factionId: 'almohad', culture: 'islamic', specialtyId: 'spices_cotton' },
+  niani: { col: 11, row: 93, factionId: 'mali', culture: 'west_african', specialtyId: 'west_african_gold' },
+  kangaba: { col: 13, row: 94, factionId: 'mali', culture: 'west_african', specialtyId: 'grain_herbs' },
+  djenne: { col: 18, row: 92, factionId: 'mali', culture: 'west_african', specialtyId: 'niger_salt' },
+  gao: { col: 25, row: 87, factionId: 'mali', culture: 'west_african', specialtyId: 'west_african_kola' },
+};
 function findTileNearCity(
   state: ReturnType<typeof createInitialGameState>,
   targetCityId: string,
@@ -182,8 +203,8 @@ function foundCitiesNear(factionId: string, targetCityId: string, count: number)
 }
 
 describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
-  it('defines 13 cultures with complete data, distinct badge colors and sane base levels', () => {
-    expect(Object.keys(CULTURES)).toHaveLength(13);
+  it('defines 14 cultures with complete data, distinct badge colors and sane base levels', () => {
+    expect(Object.keys(CULTURES)).toHaveLength(14);
     expect('chinese' in CULTURES).toBe(false);
     expect('european' in CULTURES).toBe(false);
     const badgeColors = new Set<string>();
@@ -232,10 +253,18 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     expect(CULTURES.korean.baseCultureLevels.pasture).toBe(34);
     expect(CULTURES.korean.newCityNames).toContain('漢陽');
     expect(CULTURES.korean.newCityNames).toContain('全州');
+
+    // v10：西非圈（第 14 文化圈）——徽章色取深綠 #2f6b3a（設計稿草案深金與蒙古撞色）
+    expect(CULTURES.west_african.strengths).toContain('金鹽貿易');
+    expect(CULTURES.west_african.strengths).toContain('毒箭弓手');
+    expect(CULTURES.west_african.badgeColor).toBe('#2f6b3a');
+    expect(CULTURES.west_african.newCityNames).toContain('廷巴克圖');
+    expect(CULTURES.west_african.newCityNames).toContain('沃拉塔');
+    expect(CULTURES.islamic.newCityNames).toContain('錫吉勒馬薩');
   });
 
-  it('adds 6 new cities at verified coordinates and reassigns Kaesong, leaving the other 28 unchanged', () => {
-    expect(CITY_SEEDS).toHaveLength(34);
+  it('adds 6 new cities at verified coordinates and reassigns Kaesong, leaving the other 34 unchanged', () => {
+    expect(CITY_SEEDS).toHaveLength(42);
     for (const seed of CITY_SEEDS) {
       expect(seed.culture).toBe(EXPECTED_CITY_CULTURES[seed.id]);
     }
@@ -256,10 +285,19 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     // 諾夫哥羅德不建城，維持東歐文化圈新城名池
     expect(CITY_SEEDS.find((s) => s.id === 'novgorod')).toBeUndefined();
     expect(CULTURES.east_european.newCityNames).toContain('諾夫哥羅德');
+    // v10：8 座新城座標、歸屬、文化、特產皆如預期
+    for (const [id, want] of Object.entries(NEW_CITIES_V2)) {
+      const seed = CITY_SEEDS.find((s) => s.id === id)!;
+      expect(seed.col).toBe(want.col);
+      expect(seed.row).toBe(want.row);
+      expect(seed.factionId).toBe(want.factionId);
+      expect(seed.culture).toBe(want.culture);
+      expect(seed.specialtyId).toBe(want.specialtyId);
+    }
   });
 
   it('registers the North Europe Alliance with the intended ruler, culture and starting resources', () => {
-    expect(FACTION_SEEDS).toHaveLength(13);
+    expect(FACTION_SEEDS).toHaveLength(15);
     const north = FACTION_SEEDS.find((f) => f.id === 'north_europe')!;
     expect(north.name).toBe('北歐聯盟');
     expect(north.rulerName).toBe('亨利三世');
@@ -289,10 +327,28 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     const state = createInitialGameState('mongol');
     expect(Object.values(state.cities).filter((c) => c.factionId === 'north_europe')).toHaveLength(4);
     expect(Object.values(state.cities).filter((c) => c.factionId === 'goryeo')).toHaveLength(3);
+    // v10：穆瓦希德 4 城、馬里 4 城；兩新勢力開局資源不超過蒙古
+    const almohad = FACTION_SEEDS.find((f) => f.id === 'almohad')!;
+    expect(almohad.name).toBe('穆瓦希德王朝');
+    expect(almohad.rulerName).toBe('穆罕默德·納賽爾');
+    expect(almohad.culture).toBe('islamic');
+    expect(almohad.regionTag).toBe('north_africa');
+    expect(almohad.gold).toBe(1300);
+    expect(almohad.food).toBe(1400);
+    const mali = FACTION_SEEDS.find((f) => f.id === 'mali')!;
+    expect(mali.name).toBe('馬里帝國');
+    expect(mali.rulerName).toBe('松迪亞塔·凱塔');
+    expect(mali.culture).toBe('west_african');
+    expect(mali.regionTag).toBe('west_africa');
+    expect(mali.gold).toBe(900);
+    expect(mali.food).toBe(1100);
+    expect(Object.values(state.cities).filter((c) => c.factionId === 'almohad')).toHaveLength(4);
+    expect(Object.values(state.cities).filter((c) => c.factionId === 'mali')).toHaveLength(4);
+    // v10：穆瓦希德開局金 1300 高於蒙古（1050），屬設計稿定案（北非大帝國），不套用「新勢力不超過蒙古」舊例
     // 新城皆落在可通行地形、座標不重疊、每城 ≥2 個可通行鄰格
     const coords = new Set<string>();
     for (const city of Object.values(state.cities)) coords.add(`${city.col},${city.row}`);
-    expect(coords.size).toBe(34);
+    expect(coords.size).toBe(42);
   });
 
   it('connects Copenhagen to Stockholm by starter road; London and Bergen have no land road', () => {
@@ -348,7 +404,7 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
       (u) => u.factionId === 'north_europe' && u.type === 'worker',
     )!;
     expect(worker.generalId).toBeTruthy();
-  }, 20000); // 僅測試逾時放寬（2 次 endTurn，每次跑 13 勢力 AI）：平行跑測時常超過預設 5 秒，單獨跑約 3 秒通過，非邏輯放寬
+  }, 20000); // 僅測試逾時放寬（2 次 endTurn，每次跑 15 勢力 AI）：平行跑測時常超過預設 5 秒，單獨跑約 3 秒通過，非邏輯放寬
 
   it('names new cities from the culture circle of the founding location, not the founding faction', () => {
     // Phase 3B-11：新城文化按地點決定。蒙古在華南（臨安附近）建城 → 華南風、華南名池、華南文化等級
@@ -529,23 +585,25 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     }
   });
 
-  it('provides a city banner path for all 13 cultures', () => {
-    expect(Object.keys(CITY_BANNERS)).toHaveLength(13);
+  it('provides a city banner path for all 14 cultures', () => {
+    expect(Object.keys(CITY_BANNERS)).toHaveLength(14);
     for (const id of Object.keys(CULTURES)) {
       // Phase 3B-14：橫幅改用十三圈 3D 文化貼圖，不再是舊佔位圖
-      expect(CITY_BANNERS[id as keyof typeof CITY_BANNERS]).toBe(`/assets/cultures/${id}.webp`);
+      // v10：西非圈尚無專屬圖，暫用伊斯蘭圖佔位（已知缺口）
+      const expected = id === 'west_african' ? '/assets/cultures/islamic.webp' : `/assets/cultures/${id}.webp`;
+      expect(CITY_BANNERS[id as keyof typeof CITY_BANNERS]).toBe(expected);
     }
     expect(CITY_BANNERS.north_european).toBe('/assets/cultures/north_european.webp');
     expect(CITY_BANNERS.korean).toBe('/assets/cultures/korean.webp');
   });
 
-  it('grows the roster to 500 generals with unique names and the 21 approved names present', () => {
-    expect(HISTORICAL_GENERALS_400).toHaveLength(600);
+  it('grows the roster to 660 generals with unique names and the 21 approved names present', () => {
+    expect(HISTORICAL_GENERALS_400).toHaveLength(660);
     const names = HISTORICAL_GENERALS_400.map((g) => g.name);
-    expect(new Set(names).size).toBe(600);
-    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(600);
-    // 父子連結 54 → 80 → 81 → 82（新增理查·馬歇爾 → 威廉·馬歇爾）
-    expect(HISTORICAL_GENERALS_400.filter((g) => g.fatherId).length).toBe(82);
+    expect(new Set(names).size).toBe(660);
+    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(660);
+    // 父子連結 82 → 99（新增理查·馬歇爾 → 威廉·馬歇爾已在 v9 計入 82；v10 新增 17 組）
+    expect(HISTORICAL_GENERALS_400.filter((g) => g.fatherId).length).toBe(99);
 
     const byName = new Map(HISTORICAL_GENERALS_400.map((g) => [g.name, g]));
     const statsOf = (name: string) => {
@@ -644,11 +702,36 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     expect(byName.get('威廉·馬歇爾')!.combat).toBe(94);
     expect(byName.get('休伯特·德·伯格')!.aptitudes.naval).toBe('S');
     expect(byName.get('瓦爾德馬二世')!.aptitudes.naval).toBe('S');
-    // 開局可用人數：211 → 239（600 名冊擴充）
+    // 開局可用人數：211 → 239（600 名冊擴充）→ 250（v10：穆瓦希德開局現役 3 位、馬里 8 位）
     const state = createInitialGameState('mongol');
     const generals = Object.values(state.generals);
-    expect(generals.filter((g) => g.status === 'active')).toHaveLength(239);
+    expect(generals.filter((g) => g.status === 'active')).toHaveLength(250);
     // 北歐現役：15 → 18
     expect(generals.filter((g) => g.factionId === 'north_europe' && g.status === 'active')).toHaveLength(18);
+    // v10：穆瓦希德開局現役 3 位（納賽爾、阿布·穆罕默德、阿布·阿巴斯）、馬里 8 位
+    expect(generals.filter((g) => g.factionId === 'almohad' && g.status === 'active')).toHaveLength(3);
+    expect(generals.filter((g) => g.factionId === 'mali' && g.status === 'active')).toHaveLength(8);
+    // v10：兩新勢力君主皆為開局現役君主
+    const nasir = byName.get('穆罕默德·納賽爾')!;
+    expect(nasir).toMatchObject({
+      cityId: 'marrakech', homeCityId: 'marrakech', status: 'active', isRuler: true,
+      factionId: 'almohad', regionTag: 'north_africa',
+    });
+    const sundiata = byName.get('松迪亞塔·凱塔')!;
+    expect(sundiata).toMatchObject({
+      cityId: 'niani', homeCityId: 'niani', status: 'active', isRuler: true,
+      factionId: 'mali', regionTag: 'west_africa',
+    });
+    // v10：父子連結新增 17 組皆可解析到正確的父親姓名
+    const fatherNameOfV10 = (name: string) => {
+      const g = byName.get(name)!;
+      return HISTORICAL_GENERALS_400.find((x) => x.id === g.fatherId)?.name;
+    };
+    expect(fatherNameOfV10('優素福二世')).toBe('穆罕默德·納賽爾');
+    expect(fatherNameOfV10('阿布·扎卡里亞·葉海亞')).toBe('阿布·穆罕默德·伊本·阿比·哈夫斯');
+    expect(fatherNameOfV10('穆罕默德·穆斯坦綏爾')).toBe('阿布·扎卡里亞·葉海亞');
+    expect(fatherNameOfV10('阿布·優素福·雅庫布')).toBe('阿卜杜·哈克一世');
+    expect(fatherNameOfV10('阿布·賽義德·奧斯曼·伊本·亞格穆拉森')).toBe('亞格穆拉森·伊本·齊亞');
+    expect(fatherNameOfV10('曼薩·瓦利·凱塔')).toBe('松迪亞塔·凱塔');
   });
 });

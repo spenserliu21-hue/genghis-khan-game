@@ -48,6 +48,7 @@ const CULTURE_OPENING_FLAVOR: Record<CultureId, string> = {
   egyptian: '尼羅河晚風穿過砂岩列柱，星夜下的埃及豎琴聲悠遠動人。',
   north_european: '長屋火塘熊熊燃燒，號角與蜜酒香氣引燃英雄的豪情。',
   korean: '丹青宮閣內青瓷映燈，伽耶琴清雅之音伴著淡淡茶香。',
+  west_african: '泥磚宮殿裡科拉鼓聲如雨，griot 的史詩伴著金鹽商隊的傳說迴盪夜空。',
 };
 
 const TENDENCY_RULER_TALK: Record<ConsortTendency, string[]> = {

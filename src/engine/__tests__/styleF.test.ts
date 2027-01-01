@@ -21,8 +21,9 @@ const styleFFiles = import.meta.glob('/public/assets/improvements/f/*.webp', {
   import: 'default',
 });
 
-// 按文化分版 104 張圖（13 文化 × 8 種設施）；去背 alpha 由
-// scripts/deback-style-f-culture.py 逐張印出驗收（角落 0、中央 255）。
+// 按文化分版 112 張圖（14 文化 × 8 種設施）；去背 alpha 由
+// scripts/deback-style-f-culture.py（13 文化）與
+// scripts/deback-west-african.py（西非圈）逐張印出驗收（角落 0、中央 255）。
 const styleFCultureFiles = import.meta.glob('/public/assets/improvements/f/*/*.webp', {
   eager: true,
   query: '?url',
@@ -43,6 +44,7 @@ const CULTURE_IDS = [
   'southeast',
   'north_european',
   'korean',
+  'west_african',
 ] as const;
 
 const SINGLE_TYPES = [
@@ -184,10 +186,10 @@ describe('風格 F · 單棟建築繪畫地形（第 6 種大地圖風格）', (
   });
 });
 
-describe('風格 F · 按文化分版（13 文化 × 8 種設施＝104 張）', () => {
-  it('has all 104 culture-specific images on disk (13 cultures × 8 types)', () => {
+describe('風格 F · 按文化分版（14 文化 × 8 種設施＝112 張）', () => {
+  it('has all 112 culture-specific images on disk (14 cultures × 8 types)', () => {
     const keys = Object.keys(styleFCultureFiles);
-    expect(keys).toHaveLength(104);
+    expect(keys).toHaveLength(112);
     for (const culture of CULTURE_IDS) {
       for (const type of SINGLE_TYPES) {
         expect(
@@ -229,5 +231,22 @@ describe('風格 F · 按文化分版（13 文化 × 8 種設施＝104 張）', 
     for (const type of SINGLE_TYPES) {
       expect(keys.some((k) => k.endsWith(`/improvements/f/${type}.webp`))).toBe(true);
     }
+  });
+
+  it('resolves West African art to its own dedicated images (v10, no longer the Islamic stand-in)', () => {
+    expect(getImprovementArtCulturePath('market', 'west_african')).toBe(
+      '/assets/improvements/f/west_african/market.webp',
+    );
+    expect(getImprovementArtPath('market', 'single', 'west_african')).toBe(
+      '/assets/improvements/f/west_african/market.webp',
+    );
+    expect(getImprovementArtPath('market', 'culture_d', 'west_african')).toBe(
+      '/assets/improvements/d/west_african/market.webp',
+    );
+    expect(getImprovementArtPath('farm', 'culture_d', 'west_african')).toBe(
+      '/assets/improvements/d/west_african/farm.webp',
+    );
+    expect(getImprovementCultureId('market', 'west_african', 'single')).toBe('west_african');
+    expect(getImprovementCultureId('farm', 'west_african', 'culture_d')).toBe('west_african');
   });
 });

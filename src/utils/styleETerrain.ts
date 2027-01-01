@@ -40,6 +40,8 @@ export const STYLE_E_ZONE_TILES: Record<CultureId, string> = {
   egyptian: assetUrl('/assets/zones/egyptian.webp'),
   north_european: assetUrl('/assets/zones/north_european.webp'),
   korean: assetUrl('/assets/zones/korean.webp'),
+  // v10: 西非圈尚無專屬分區貼圖，暫用伊斯蘭貼圖佔位（風格 E/F 已自選單隱藏）。
+  west_african: assetUrl('/assets/zones/islamic.webp'),
 };
 
 /** 合成時分區貼圖疊在底圖上的透明度（底圖地理資訊仍透出）。 */

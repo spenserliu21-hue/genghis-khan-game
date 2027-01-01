@@ -78,7 +78,7 @@ describe('Hex Grid Math', () => {
 });
 
 describe('Initial Eurasian World', () => {
-  it('initializes 240x100 map (24,000 tiles), 13 factions, 34 cities on passable land, 500 generals, and starting units', () => {
+  it('initializes 240x100 map (24,000 tiles), 15 factions, 42 cities on passable land, 660 generals, and starting units', () => {
     expect(MAP_COLS).toBe(240);
     expect(MAP_ROWS).toBe(100);
 
@@ -86,7 +86,7 @@ describe('Initial Eurasian World', () => {
     expect(Object.keys(state.tiles)).toHaveLength(24000);
     expect(Object.keys(state.factions)).toHaveLength(FACTION_SEEDS.length);
     expect(Object.keys(state.cities)).toHaveLength(CITY_SEEDS.length);
-    expect(Object.keys(state.generals)).toHaveLength(600);
+    expect(Object.keys(state.generals)).toHaveLength(660);
     expect(state.selectedHexKey).toBeNull();
     expect(state.selectedUnitId).toBeNull();
     expect(state.lifespanMode).toBe('historical');
@@ -680,8 +680,8 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     const previewDry = calculateCityPreview(withoutRiverFarm, xiangyang.id);
     expect(previewRiver.farmBonus).toBe(previewDry.farmBonus + 15);
 
-    // Artwork paths exist for all 13 cultures, all 13 factions, and 35 custom portraits
-    expect(Object.keys(CITY_BANNERS)).toHaveLength(13);
+    // Artwork paths exist for all 14 cultures, all 15 factions, and 35 custom portraits
+    expect(Object.keys(CITY_BANNERS)).toHaveLength(14);
     expect(CUSTOM_PORTRAITS).toHaveLength(35);
     for (const f of FACTION_SEEDS) {
       expect(RULER_PORTRAITS[f.id]).toBeTruthy();

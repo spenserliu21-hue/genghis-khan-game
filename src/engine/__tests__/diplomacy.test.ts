@@ -84,11 +84,11 @@ function findSeed(
 }
 
 describe('外交關係層 relations', () => {
-  it('開局全數中立、關係值 0（13 勢力共 78 對）', () => {
+  it('開局全數中立、關係值 0（15 勢力共 105 對）', () => {
     const state = mongolState();
     const factionIds = Object.keys(state.factions);
-    expect(factionIds.length).toBe(13);
-    expect(Object.keys(state.relations).length).toBe(78);
+    expect(factionIds.length).toBe(15);
+    expect(Object.keys(state.relations).length).toBe(105);
     for (const rel of Object.values(state.relations)) {
       expect(rel.status).toBe('neutral');
       expect(rel.value).toBe(0);
@@ -110,7 +110,7 @@ describe('外交關係層 relations', () => {
     const state = mongolState();
     const noRel = { ...state, relations: undefined } as unknown as GameState;
     const migrated = migrateGameState(noRel);
-    expect(Object.keys(migrated.relations).length).toBe(78);
+    expect(Object.keys(migrated.relations).length).toBe(105);
     expect(getRelation(migrated, 'mongol', 'jin').status).toBe('neutral');
 
     const withRel = setRel(state, 'mongol', 'jin', {

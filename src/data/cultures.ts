@@ -99,7 +99,7 @@ export const CULTURES: Record<CultureId, CultureInfo> = {
       scholarship: 80,
       craft: 74,
     },
-    newCityNames: ['內沙布爾', '赫拉特', '大馬士革', '設拉子', '梅爾夫', '伊斯法罕'],
+    newCityNames: ['內沙布爾', '赫拉特', '大馬士革', '設拉子', '梅爾夫', '伊斯法罕', '錫吉勒馬薩'],
   },
   west_european: {
     id: 'west_european',
@@ -280,6 +280,27 @@ export const CULTURES: Record<CultureId, CultureInfo> = {
       craft: 76,
     },
     newCityNames: ['平壤', '漢陽', '慶州', '全州', '羅州', '尚州'],
+  },
+  west_african: {
+    id: 'west_african',
+    name: '西非文化圈',
+    shortName: '西非',
+    badgeColor: '#2f6b3a',
+    architectureStyle: '蘇丹—薩赫勒泥磚建築',
+    strengths: '金鹽貿易、griot 史詩、毒箭弓手',
+    description:
+      '尼日河畔的黃金與鹽商路文明，泥磚宮殿與大清真寺沿河而立，griot 史詩傳唱王朝系譜，黃金與岩鹽的商隊貫通撒哈拉。',
+    baseCultureLevels: {
+      agriculture: 72,
+      pasture: 46,
+      weapons: 58,
+      tactics: 62,
+      commerce: 82,
+      architecture: 68,
+      scholarship: 72,
+      craft: 70,
+    },
+    newCityNames: ['尼亞尼', '康加巴', '傑內', '廷巴克圖', '沃拉塔', '昆比·薩利赫', '達卡加蘭'],
   },
 };
 

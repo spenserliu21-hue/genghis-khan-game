@@ -4,9 +4,9 @@ import { buildGeneralBiography, CURATED_GENERAL_BIOGRAPHIES } from '../data/gene
 import { createInitialGameState } from '../engine/gameEngine';
 
 describe('武將生平列傳資料庫（generalBiographies）', () => {
-  it('全部 600 位歷史武將皆有非空、含姓名且長度 ≥ 20 字的完整生平介紹', () => {
+  it('全部 660 位歷史武將皆有非空、含姓名且長度 ≥ 20 字的完整生平介紹', () => {
     const state = createInitialGameState('mongol', 'style_a');
-    expect(HISTORICAL_GENERALS_400.length).toBe(600);
+    expect(HISTORICAL_GENERALS_400.length).toBe(660);
     for (const g of HISTORICAL_GENERALS_400) {
       const bio = buildGeneralBiography(state.generals[g.id] ?? g, state);
       expect(bio.summary.trim().length, `${g.name} 生平過短`).toBeGreaterThanOrEqual(20);

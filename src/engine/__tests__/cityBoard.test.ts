@@ -28,12 +28,15 @@ const artFiles = import.meta.glob('/public/assets/cultures/*.webp', {
 });
 
 describe('3D city board（文化圖城市本體）', () => {
-  it('provides a board image for all 13 cultures', () => {
-    expect(Object.keys(CULTURE_ART)).toHaveLength(13);
+  it('provides a board image for all 14 cultures', () => {
+    expect(Object.keys(CULTURE_ART)).toHaveLength(14);
     const keys = Object.keys(artFiles);
+    // v10：西非圈尚無專屬圖（暫用伊斯蘭圖佔位），磁碟上只有 13 張文化貼圖
     expect(keys).toHaveLength(13);
     for (const id of Object.keys(CULTURES)) {
-      expect(CULTURE_ART[id as keyof typeof CULTURE_ART]).toBe(`/assets/cultures/${id}.webp`);
+      const expected = id === 'west_african' ? '/assets/cultures/islamic.webp' : `/assets/cultures/${id}.webp`;
+      expect(CULTURE_ART[id as keyof typeof CULTURE_ART]).toBe(expected);
+      if (id === 'west_african') continue;
       expect(
         keys.some((k) => k.endsWith(`/cultures/${id}.webp`)),
         `${id} 缺少看板圖 /assets/cultures/${id}.webp`,

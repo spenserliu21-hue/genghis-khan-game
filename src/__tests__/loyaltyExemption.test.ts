@@ -10,9 +10,10 @@ import { migrateGameState } from '../utils/storage';
 
 describe('loyalty exemption & wandering ruler recruitment fix', () => {
   it('keeps wandering former rulers anchored (role preserved) while NOT exempting them from loyalty', () => {
-    for (const id of ['gen_034', 'gen_036', 'gen_200', 'gen_320', 'gen_326']) {
-      const seed = HISTORICAL_GENERALS_400.find((g) => g.id === id);
-      expect(seed, `missing ${id}`).toBeDefined();
+    // v10：改按姓名查找（gen_NNN 編號會因名冊插入而位移，見 SPEC §5.2 第 5 條）
+    for (const name of ['塔陽汗', '脫斡鄰勒汗', '藤原泰衡', '直魯古', '蘇爾坦夏']) {
+      const seed = HISTORICAL_GENERALS_400.find((g) => g.name === name);
+      expect(seed, `missing ${name}`).toBeDefined();
       expect(seed!.status).toBe('wandering');
       expect(seed!.isRuler).toBe(false);
       expect(isLoyaltyExempt(seed!)).toBe(false);

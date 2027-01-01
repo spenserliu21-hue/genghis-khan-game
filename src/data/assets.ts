@@ -21,6 +21,8 @@ export const CULTURE_ART: Record<CultureId, string> = {
   egyptian: assetUrl('/assets/cultures/egyptian.webp'),
   north_european: assetUrl('/assets/cultures/north_european.webp'),
   korean: assetUrl('/assets/cultures/korean.webp'),
+  // v10: 西非圈尚無專屬圖，暫用伊斯蘭圖佔位（與埃及圈同一做法）。
+  west_african: assetUrl('/assets/cultures/islamic.webp'),
 };
 
 export const CITY_BANNERS: Record<CultureId, string> = {
@@ -141,6 +143,8 @@ export const CULTURE_BANNER_FALLBACK: Record<CultureId, string> = {
   southeast: assetUrl('/assets/cities/chinese.jpg'),
   north_european: assetUrl('/assets/cities/european.jpg'),
   korean: assetUrl('/assets/cities/chinese.jpg'),
+  // v10: 西非圈尚無專屬橫幅，暫用伊斯蘭圖佔位。
+  west_african: assetUrl('/assets/cities/islamic.jpg'),
 };
 
 export const RULER_PORTRAITS: Record<string, string> = {
@@ -157,6 +161,9 @@ export const RULER_PORTRAITS: Record<string, string> = {
   southeast: assetUrl('/assets/portraits/southeast.jpg'),
   frontier: assetUrl('/assets/portraits/frontier.jpg'),
   north_europe: assetUrl('/assets/portraits/north_europe.jpg'),
+  // v10: 穆瓦希德／馬里尚無君主專屬頭像，暫用花剌子模／德里圖佔位。
+  almohad: assetUrl('/assets/portraits/khwarazm.jpg'),
+  mali: assetUrl('/assets/portraits/delhi.jpg'),
 };
 
 export interface CustomPortraitDef {
@@ -222,6 +229,8 @@ export const REGION_LABELS: Record<RegionTag, string> = {
   north_europe: '北歐',
   southeast_asia: '東南亞',
   frontier: '邊疆四方',
+  north_africa: '北非',
+  west_africa: '西非',
 };
 
 export interface MapStyleDef {

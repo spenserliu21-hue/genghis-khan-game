@@ -8,6 +8,23 @@ const outPath = path.join(root, 'src', 'data', 'generals400.ts');
 const md = fs.readFileSync(specPath, 'utf8');
 const lines = md.split(/\r?\n/);
 
+// v10: portraits are assigned from a seq-based pool, so any SPEC row reorder
+// reshuffles faces (the v9 write-back reordered rows: 516 id shifts, 371 face
+// swaps). Preserve each existing general's portrait BY NAME from the current
+// generated file, so regeneration never changes a face; only genuinely new
+// generals get a pool portrait. (Old .svg values are normalised to .jpg.)
+const PORTRAIT_BY_NAME = new Map();
+try {
+  const existing = fs.readFileSync(outPath, 'utf8');
+  const re = /"name": "([^"]+)"[\s\S]*?"portraitUrl": (?:assetUrl\()?\"([^"]+)\"/g;
+  let m;
+  while ((m = re.exec(existing)) !== null) {
+    PORTRAIT_BY_NAME.set(m[1], m[2].replace(/\.svg$/, '.jpg'));
+  }
+} catch {
+  // No existing file (fresh clone): pool assignment below applies to all.
+}
+
 const SECTION_META = [
   { prefix: '#### A.', factionId: 'mongol', regionTag: 'mongol' },
   { prefix: '#### B.', factionId: 'jin', regionTag: 'chinese' },
@@ -29,6 +46,9 @@ const SECTION_META = [
   // Simon de Montfort) moved here from I-1 (Paris -> London); their stats,
   // birth/death years, loyalty, traits and aptitudes are unchanged.
   { prefix: '#### L.', factionId: 'north_europe', regionTag: 'north_europe' },
+  // M/N became playable factions in v10: Almohad Caliphate & Mali Empire.
+  { prefix: '#### M.', factionId: 'almohad', regionTag: 'north_africa' },
+  { prefix: '#### N.', factionId: 'mali', regionTag: 'west_africa' },
 ];
 
 const CITY_MAP = {
@@ -68,6 +88,20 @@ const CITY_MAP = {
   卑爾根: 'bergen',
   平壤: 'pyongyang',
   慶州: 'gyeongju',
+  // Frontier Alliance cities (v8; were missing until v10 — 22 generals fell back to 'karakorum')
+  薩萊: 'sarai',
+  提比里斯: 'tbilisi',
+  // Almohad & Mali cities (v10, 42-city map)
+  馬拉喀什: 'marrakech',
+  非斯: 'fez',
+  阿爾及爾: 'algiers',
+  突尼斯: 'tunis',
+  尼亞尼: 'niani',
+  康加巴: 'kangaba',
+  傑內: 'djenne',
+  加奧: 'gao',
+  // Ghana's old capital Koumbi Saleh is not a game city; its last king stations at Niani
+  庫姆比·薩利赫: 'niani',
 };
 
 const LEGACY_IDS = {
@@ -94,7 +128,7 @@ const LEGACY_IDS = {
   姆斯季斯拉夫: 'mstislav',
 };
 
-// The 13 starting faction rulers in 1206 (v8: + southeast 李朝高宗, frontier 塔瑪爾女王, north_europe 亨利三世)
+// The 15 starting faction rulers in 1206 (v8: + southeast 李朝高宗, frontier 塔瑪爾女王, north_europe 亨利三世; v10: + almohad 穆罕默德·納賽爾, mali 松迪亞塔·凱塔)
 const STARTING_RULERS = {
   mongol: '鐵木真',
   jin: '完顏璟',
@@ -109,6 +143,8 @@ const STARTING_RULERS = {
   southeast: '李朝高宗',
   frontier: '塔瑪爾女王',
   north_europe: '亨利三世',
+  almohad: '穆罕默德·納賽爾',
+  mali: '松迪亞塔·凱塔',
 };
 
 const RULER_PORTRAIT_URLS = {
@@ -122,9 +158,13 @@ const RULER_PORTRAIT_URLS = {
   khwarazm: '/assets/portraits/khwarazm.jpg',
   europe: '/assets/portraits/europe.jpg',
   east_europe: '/assets/portraits/east_europe.jpg',
-  southeast: '/assets/portraits/custom/custom_14.svg',
-  frontier: '/assets/portraits/custom/custom_34.svg',
-  north_europe: '/assets/portraits/custom/custom_25.svg',
+  // v10: the three v8 alliance rulers use faction portraits (was custom_*.svg);
+  // almohad/mali have no hero portrait files yet — khwarazm/delhi stand-ins.
+  southeast: '/assets/portraits/southeast.jpg',
+  frontier: '/assets/portraits/frontier.jpg',
+  north_europe: '/assets/portraits/north_europe.jpg',
+  almohad: '/assets/portraits/khwarazm.jpg',
+  mali: '/assets/portraits/delhi.jpg',
 };
 
 // Portrait pool indices (1..35) per region and gender
@@ -140,6 +180,9 @@ const PORTRAIT_POOLS = {
   southeast_asia: { male: [14, 16, 5, 10], female: [15, 8] },
   frontier: { male: [24, 32, 33, 2, 4], female: [34, 3] },
   north_europe: { male: [25, 26, 28, 29, 30], female: [27, 35] },
+  // v10: no dedicated North/West African portrait files yet — reuse the islamic pool as stand-in.
+  north_africa: { male: [17, 18, 19, 20, 22, 23], female: [21] },
+  west_africa: { male: [17, 18, 19, 20, 22, 23], female: [21] },
 };
 
 // 21 Historical father-son lineages from spec 2.2.1 (childName -> fatherName)
@@ -259,6 +302,29 @@ const FATHER_LINKS = {
   '桑喬四世': '阿方索十世',
   '佩德羅三世': '詹姆士一世',
   '曼弗雷德': '腓特烈二世',
+  // Missing links found during the v10 regeneration audit (SPEC §2.2.1)
+  '克努特·瓦爾德馬森': '瓦爾德馬二世',
+  '理查·馬歇爾': '威廉·馬歇爾',
+  // Almohad / Hafsid / Marinid / Zayyanid / Nasrid (v10)
+  '優素福二世': '穆罕默德·納賽爾',
+  '阿布·宰德·阿卜杜·拉赫曼': '阿布·穆罕默德·伊本·阿比·哈夫斯',
+  '阿布·扎卡里亞·葉海亞': '阿布·穆罕默德·伊本·阿比·哈夫斯',
+  '穆罕默德·穆斯坦綏爾': '阿布·扎卡里亞·葉海亞',
+  '葉海亞二世·瓦提克': '穆罕默德·穆斯坦綏爾',
+  '阿布·哈夫斯·奧馬爾一世': '阿布·扎卡里亞·葉海亞',
+  '阿布·法里斯': '易卜拉欣一世',
+  '阿布·阿西達·穆罕默德二世': '葉海亞二世·瓦提克',
+  '阿布·卡西姆·阿扎菲': '阿布·阿巴斯·阿扎菲',
+  '阿布·賽義德·奧斯曼一世': '阿卜杜·哈克一世',
+  '阿布·馬魯夫·穆罕默德': '阿卜杜·哈克一世',
+  '阿布·葉海亞·伊本·阿卜杜·哈克': '阿卜杜·哈克一世',
+  '阿布·優素福·雅庫布': '阿卜杜·哈克一世',
+  '阿布·雅庫布·優素福·阿爾·納賽爾': '阿布·優素福·雅庫布',
+  '阿布·賽義德·奧斯曼·伊本·亞格穆拉森': '亞格穆拉森·伊本·齊亞',
+  '穆罕默德二世·法基赫': '伊本·納斯爾（穆罕默德一世）',
+  // Mali (v10) — Mansa Traoré / Tiramakan are NOT father and son (v2 Q4);
+  // Bēr Falaku / Yāsiboy succeed Ali Kur but parentage is unattested: no links.
+  '曼薩·瓦利·凱塔': '松迪亞塔·凱塔',
 };
 
 function stripMd(s) {
@@ -298,7 +364,10 @@ function parseYears(raw, name) {
   }
 
   // What-if figures marked * with pre-1206 historic deaths stay alive long enough to recruit
-  if (hasStar || deathYear < 1208) {
+  // v10 exception: 卡洛揚／博尼法斯·蒙費拉托／僕散揆 all died in 1207 and are
+  // opening-active in 1206 — their 1207 death years are real and must NOT be extended to 1222.
+  const DEATH_1207 = new Set(['卡洛揚', '博尼法斯·蒙費拉托', '僕散揆']);
+  if (!DEATH_1207.has(name) && (hasStar || deathYear < 1208)) {
     deathYear = Math.max(deathYear, 1222);
   }
   if (deathYear <= birthYear + 18) {
@@ -410,11 +479,14 @@ for (let i = rosterStart; i < rosterEnd; i++) {
   let portraitUrl;
   if (isStartingRuler && currentSection.factionId && RULER_PORTRAIT_URLS[currentSection.factionId]) {
     portraitUrl = RULER_PORTRAIT_URLS[currentSection.factionId];
+  } else if (PORTRAIT_BY_NAME.has(name)) {
+    // v10: keep the face this general already had (see top of file).
+    portraitUrl = PORTRAIT_BY_NAME.get(name);
   } else {
     const pool = PORTRAIT_POOLS[currentSection.regionTag]?.[gender] ?? [1];
     const pIdx = pool[seq % pool.length];
-    const ext = pIdx === 5 ? 'jpg' : 'svg';
-    portraitUrl = `/assets/portraits/custom/custom_${String(pIdx).padStart(2, '0')}.${ext}`;
+    // v10: all custom portrait files are .jpg (the old .svg branch is stale).
+    portraitUrl = `/assets/portraits/custom/custom_${String(pIdx).padStart(2, '0')}.jpg`;
   }
 
   records.push({
@@ -445,9 +517,20 @@ for (let i = rosterStart; i < rosterEnd; i++) {
   });
 }
 
-if (records.length !== 500) {
-  console.error(`Expected 500 generals, got ${records.length}`);
+const EXPECTED_TOTAL = 660; // v10: 600 + 52 (v2) − 1 (達比安·孔代移除，Q4) + 9 (鄰國補缺)
+if (records.length !== EXPECTED_TOTAL) {
+  console.error(`Expected ${EXPECTED_TOTAL} generals, got ${records.length}`);
   process.exit(1);
+}
+
+// Zero duplicate names (v10: checked against the 600-name roster before regenerating)
+const nameSet = new Set();
+for (const r of records) {
+  if (nameSet.has(r.name)) {
+    console.error(`Duplicate name: ${r.name}`);
+    process.exit(1);
+  }
+  nameSet.add(r.name);
 }
 
 // Resolve fatherName -> fatherId
@@ -552,13 +635,19 @@ export const NAME_POOLS: Record<RegionTag, Record<GeneralGender, string[]>> = {
     male: ['埃里克', '哈康', '奧拉夫', '斯韋恩', '克努特', '比爾格', '瓦爾德馬', '馬格努斯', '亨利', '愛德華'],
     female: ['英格麗德', '西格麗德', '阿斯特麗德', '瑪格麗特', '埃莉諾', '布蘭奇', '伊莎貝拉', '索菲亞'],
   },
+  north_africa: {
+    male: ['優素福', '哈桑', '穆罕默德', '阿卜杜拉', '易卜拉欣', '奧馬爾', '阿卜杜·阿齊茲', '塔里克', '賽義德', '哈立德'],
+    female: ['法蒂瑪', '阿米娜', '札赫拉', '萊拉', '娜迪亞', '雅絲敏', '莎赫拉薩德', '瑪麗亞姆'],
+  },
+  west_africa: {
+    male: ['曼薩', '巴卡里', '馬馬杜', '塞庫', '阿卜杜拉耶', '易卜拉欣', '穆薩', '卡曼詹', '法科利', '迪亞拉'],
+    female: ['索戈隆', '娜娜', '阿米娜', '法蒂瑪', '瑪麗亞姆', '阿伊莎', '卡迪亞', '阿瓦'],
+  },
 };
 `;
 
 // GitHub Pages 子路徑部署：portraitUrl 在執行期需加上 base，
 // 故生成 assetUrl(...) 呼叫而非純字串（本機 base '/' 時與原字串相同）。
-// 注意：本檔案不得直接執行以重生成 generals400.ts——SPEC 目前仍寫 500 人，
-// 生成檔已有 600 人與重評，執行會抹掉；待 SPEC 寫回 600 人後再重生成。
 const outWithBase = out.replace(
   /"portraitUrl": "(\/assets\/[^"]*)"/g,
   '"portraitUrl": assetUrl("$1")',

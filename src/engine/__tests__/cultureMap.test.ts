@@ -64,8 +64,8 @@ describe('Phase 3B-11: Culture circles divided on the map (Voronoi by nearest ci
         seen.add(culture);
       }
     }
-    // 全地圖 13 個文化圈都有格子歸屬（無文化圈被劃分掉）
-    expect(seen.size).toBe(13);
+    // 全地圖 14 個文化圈都有格子歸屬（無文化圈被劃分掉）
+    expect(seen.size).toBe(14);
   });
 
   it('falls back to mongol when there are no cities at all', () => {

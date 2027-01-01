@@ -565,6 +565,8 @@ export const STARTER_CULTURE_NODES_BY_CULTURE: Record<CultureId, CultureNodeId[]
   japanese: ['iron_forging', 'kamakura_samurai_node'],
   southeast: ['merchant_guild', 'elephant_taming'],
   korean: ['postal_relay', 'chinese_crossbow_node'],
+  // v10: 西非圈起手沿用既有節點（商業＋農耕，不同領域），不新增節點。
+  west_african: ['merchant_guild', 'crop_rotation'],
 };
 
 export const AI_CULTURE_PRIORITY_BY_CULTURE: Record<CultureId, CultureNodeId[]> = {
@@ -581,4 +583,5 @@ export const AI_CULTURE_PRIORITY_BY_CULTURE: Record<CultureId, CultureNodeId[]> 
   japanese: ['warship_node', 'master_mason', 'merchant_guild', 'chinese_crossbow_node', 'standing_army'],
   southeast: ['irrigation_canal_node', 'warship_node', 'indian_war_elephant_node', 'crop_rotation', 'caravanserai_node'],
   korean: ['warship_node', 'master_mason', 'iron_forging', 'eurasian_academy', 'fire_bomb_squad_node'],
+  west_african: ['merchant_guild', 'caravanserai_node', 'crop_rotation', 'irrigation_canal_node', 'eurasian_academy'],
 };

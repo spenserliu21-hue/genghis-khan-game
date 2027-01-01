@@ -254,6 +254,15 @@ export const CULTURE_BANQUET_THEMES: Record<CultureId, CultureBanquetTheme> = {
     bgGradient: 'linear-gradient(135deg, #172a2e 0%, #24454c 55%, #111d20 100%)',
     notes: [293.66, 349.23, 440.0, 523.25],
   },
+  west_african: {
+    hallTitle: '尼日河金鹽夜宴',
+    attireLabel: '靛藍織錦長袍與金飾',
+    bandName: '曼登科拉鼓 griot 樂團',
+    instruments: ['科拉琴', '巴拉風', '談談鼓'],
+    accentColor: '#7ec98a',
+    bgGradient: 'linear-gradient(135deg, #12241a 0%, #234d2e 55%, #0e1a12 100%)',
+    notes: [293.66, 329.63, 392.0, 466.16],
+  },
 };
 
 export interface BanquetGuest {
@@ -339,6 +348,10 @@ export const CULTURE_INSPIRATION_STORIES: Record<CultureId, string[]> = {
   korean: [
     '妃子談及高麗青瓷釉藥秘技與金屬活字鑄造之學，眾臣驚艷。',
     '席間論述山城防禦與人蔘醫理，為朝廷添增厚實學識。',
+  ],
+  west_african: [
+    '妃子唱起松迪亞塔史詩與金鹽商隊的傳說，griot 的歌聲令滿座動容。',
+    '席間談及可樂果貿易與毒箭製法，拓展了南國商路與狩獵見識。',
   ],
 };
 
