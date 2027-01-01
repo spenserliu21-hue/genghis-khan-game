@@ -238,18 +238,39 @@ describe('毒箭中毒效果', () => {
 });
 
 describe('城市座標修正（2027-01-01）', () => {
-  it('巴格達、臨安、成都、襄陽、薩萊移到正確位置', () => {
+  it('巴格達、薩萊位置不變；南宋三城（臨安、成都、襄陽）對齊長江以南', () => {
     const byId = new Map(CITY_SEEDS.map((c) => [c.id, c]));
     expect([byId.get('baghdad')?.col, byId.get('baghdad')?.row]).toEqual([88, 63]);
-    expect([byId.get('linan')?.col, byId.get('linan')?.row]).toEqual([194, 62]);
-    expect([byId.get('chengdu')?.col, byId.get('chengdu')?.row]).toEqual([170, 61]);
-    expect([byId.get('xiangyang')?.col, byId.get('xiangyang')?.row]).toEqual([184, 60]);
+    expect([byId.get('linan')?.col, byId.get('linan')?.row]).toEqual([196, 68]);
+    expect([byId.get('chengdu')?.col, byId.get('chengdu')?.row]).toEqual([177, 69]);
+    expect([byId.get('xiangyang')?.col, byId.get('xiangyang')?.row]).toEqual([185, 69]);
     expect([byId.get('sarai')?.col, byId.get('sarai')?.row]).toEqual([90, 42]);
     const state = createInitialGameState('mongol');
     expect([state.cities['baghdad'].col, state.cities['baghdad'].row]).toEqual([88, 63]);
-    expect([state.cities['linan'].col, state.cities['linan'].row]).toEqual([194, 62]);
-    expect([state.cities['chengdu'].col, state.cities['chengdu'].row]).toEqual([170, 61]);
+    expect([state.cities['linan'].col, state.cities['linan'].row]).toEqual([196, 68]);
+    expect([state.cities['chengdu'].col, state.cities['chengdu'].row]).toEqual([177, 69]);
+    expect([state.cities['xiangyang'].col, state.cities['xiangyang'].row]).toEqual([185, 69]);
     const coords = new Set(Object.values(state.cities).map((c) => `${c.col},${c.row}`));
     expect(coords.size).toBe(42);
+  });
+
+  it('華北平原非沙漠且南宋三城位於長江以南、興慶與敦煌維持沙漠邊緣', () => {
+    const state = createInitialGameState('jin');
+    // 中都、太原、汴京自身與平原鄰格皆非 desert
+    for (const cid of ['zhongdu', 'taiyuan', 'bianjing'] as const) {
+      const c = state.cities[cid];
+      expect(state.tiles[`${c.col},${c.row}`].terrain).not.toBe('desert');
+    }
+    expect(state.tiles['190,48'].terrain).toBe('plains');
+    expect(state.tiles['188,52'].terrain).toBe('plains');
+    expect(state.tiles['184,49'].terrain).toBe('plains');
+    // 興慶／敦煌仍保留沙漠特徵
+    expect(state.tiles['171,47'].terrain).toBe('desert');
+    expect(state.tiles['152,48'].terrain).not.toBe('plains');
+    // 南宋三城皆在長江以南（row >= 68）且臨安鄰接東海具海港條件
+    for (const cid of ['chengdu', 'xiangyang', 'linan'] as const) {
+      expect(state.cities[cid].row).toBeGreaterThanOrEqual(68);
+    }
+    expect(state.tiles['197,68'].terrain).toBe('ocean');
   });
 });

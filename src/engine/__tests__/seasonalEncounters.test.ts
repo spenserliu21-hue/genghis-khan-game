@@ -907,7 +907,7 @@ describe('SE-13 城市大火', () => {
     const res = enc('SE-13').apply(s, 'song', 'chengdu', 'A', rngVal(0.5));
     expect(res.state.factions['song'].gold).toBe(1450 - 150);
     expect(res.state.cities['chengdu'].population).toBe(480000 - 9600);
-    expect(res.state.tiles[hexKey(171, 61)].improvement).toBe('market');
+    expect(res.state.tiles[hexKey(178, 69)].improvement).toBe('market');
     expect(res.notes.join('')).toContain('救災與財損');
     const rich = patchFaction(s, 'song', { gold: 5000 });
     const resRich = enc('SE-13').apply(rich, 'song', 'chengdu', 'A', rngVal(0.5));
@@ -922,13 +922,13 @@ describe('SE-13 城市大火', () => {
     const res = enc('SE-13').apply(s, 'song', 'chengdu', 'B', rngVal(0.5));
     expect(res.state.factions['song'].gold).toBe(1450);
     expect(res.state.cities['chengdu'].population).toBe(480000 - 38400);
-    expect(res.state.tiles[hexKey(171, 61)].improvement).toBe('none');
+    expect(res.state.tiles[hexKey(178, 69)].improvement).toBe('none');
     expect(res.notes.join('')).toContain('焚毀');
   });
 
   it('B：領土內無設施時只扣人口', () => {
     const s0 = songPlayerState();
-    const s = setTile(s0, 171, 61, { improvement: 'none' });
+    const s = setTile(s0, 178, 69, { improvement: 'none' });
     const res = enc('SE-13').apply(s, 'song', 'chengdu', 'B', rngVal(0.5));
     expect(res.state.cities['chengdu'].population).toBe(480000 - 38400);
     expect(res.notes.join('')).toContain('無設施可毀');
@@ -952,7 +952,7 @@ describe('SE-13 城市大火', () => {
     expect(res.ok).toBe(true);
     expect(res.state.factions['song'].gold).toBe(1450 - 150);
     expect(res.state.cities['chengdu'].population).toBe(480000 - 9600);
-    expect(res.state.tiles[hexKey(171, 61)].improvement).toBe('market');
+    expect(res.state.tiles[hexKey(178, 69)].improvement).toBe('market');
     expect(res.state.pendingEncounter).toBeNull();
   });
 
@@ -968,7 +968,7 @@ describe('SE-13 城市大火', () => {
     expect(evRich.state.pendingEncounter).toBeNull();
     expect(evRich.state.factions['song'].gold).toBe(5000 - 500);
     expect(evRich.state.cities['chengdu'].population).toBe(480000 - 9600);
-    expect(evRich.state.tiles[hexKey(171, 61)].improvement).toBe('market');
+    expect(evRich.state.tiles[hexKey(178, 69)].improvement).toBe('market');
 
     let poor = withSeason(mongolState(), 'spring');
     poor = patchCity(poor, 'xiangyang', { scale: 1 });
@@ -977,7 +977,7 @@ describe('SE-13 城市大火', () => {
     expect(evPoor.state.pendingEncounter).toBeNull();
     expect(evPoor.state.factions['song'].gold).toBe(1450);
     expect(evPoor.state.cities['chengdu'].population).toBe(480000 - 38400);
-    expect(evPoor.state.tiles[hexKey(171, 61)].improvement).toBe('none');
+    expect(evPoor.state.tiles[hexKey(178, 69)].improvement).toBe('none');
   });
 });
 

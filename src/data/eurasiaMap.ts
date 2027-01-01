@@ -102,8 +102,8 @@ function generateEurasiaTerrain(cols: number, rows: number): Record<string, Terr
   // Hexi Corridor (Dunhuang <-> Xingqing <-> Taiyuan)
   carvePass(152, 48, 171, 47, 'steppe');
   carvePass(171, 47, 184, 49, 'hills');
-  // Sichuan / Qinling corridor (Chengdu <-> Xiangyang)
-  carvePass(176, 61, 186, 60, 'hills');
+  // Sichuan / Qinling / Yangtze south corridor (Chengdu <-> Xiangyang)
+  carvePass(177, 69, 185, 69, 'hills');
   // Khyber Pass (Samarkand <-> Lahore)
   carvePass(120, 52, 129, 69, 'hills');
 
@@ -418,8 +418,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'chengdu',
     name: '成都',
-    col: 170,
-    row: 61,
+    col: 177,
+    row: 69,
     factionId: 'song',
     culture: 'south_chinese',
     scale: 2,
@@ -433,8 +433,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'xiangyang',
     name: '襄陽',
-    col: 184,
-    row: 60,
+    col: 185,
+    row: 69,
     factionId: 'song',
     culture: 'south_chinese',
     scale: 2,
@@ -448,8 +448,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'linan',
     name: '臨安',
-    col: 194,
-    row: 62,
+    col: 196,
+    row: 68,
     factionId: 'song',
     culture: 'south_chinese',
     scale: 5,
@@ -1096,11 +1096,12 @@ export const EURASIA_RIVERS: RiverDef[] = [
     id: 'yangtze',
     name: '長江',
     points: [
-      { col: 169, row: 64 },
-      { col: 176, row: 61 },
-      { col: 182, row: 61 },
-      { col: 186, row: 60 },
-      { col: 192, row: 62 },
+      { col: 174, row: 69 },
+      { col: 178, row: 67 },
+      { col: 182, row: 68 },
+      { col: 187, row: 68 },
+      { col: 192, row: 65 },
+      { col: 196, row: 66 },
     ],
   },
   {
@@ -1383,8 +1384,8 @@ export function buildEurasiaWorld(playerFactionId: string): {
     [130, 18], // Western Siberia (siberian_sable)
     [175, 18], // Eastern Siberia (siberian_sable)
     [164, 38], // Near Karakorum (wild horses)
-    [190, 61], // Near Linan (silk)
-    [175, 63], // Near Chengdu (tea)
+    [193, 67], // Near Linan (silk)
+    [175, 70], // Near Chengdu (tea)
     [30, 44],  // Near Paris (wine/wool)
     [120, 54], // Within 2 hexes of Samarkand (120, 52) -> resolves to persian_turquoise
   ];

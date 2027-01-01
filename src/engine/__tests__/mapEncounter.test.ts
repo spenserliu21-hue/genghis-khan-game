@@ -540,7 +540,7 @@ describe('待處理遭遇戰（pendingBattle）', () => {
       let state = createInitialGameState('mongol', 'style_a', {
         lifespanMode: 'immortal',
       });
-      // 找一座南宋都市，把全部南宋戰鬥部隊移離該城及其鄰格
+      // 找一座南宋都市，移走南宋部隊並將南宋現役武將暫設為在野，隔離同回合襄陽成軍反攻
       const city = Object.values(state.cities).find((c) => c.factionId === 'song')!;
       const newUnits = { ...state.units };
       for (const u of Object.values(newUnits)) {
@@ -548,8 +548,17 @@ describe('待處理遭遇戰（pendingBattle）', () => {
           newUnits[u.id] = { ...u, col: 10, row: 10 };
         }
       }
+      const newGenerals = { ...state.generals };
+      for (const g of Object.values(newGenerals)) {
+        if (g.factionId === 'song' && g.status === 'active') {
+          newGenerals[g.id] = { ...g, status: 'wandering', factionId: null };
+        }
+      }
       // 把一支大金戰鬥部隊放到該城鄰格
-      const recruitedJin = recruitCombatUnit({ ...state, units: newUnits }, 'jin');
+      const recruitedJin = recruitCombatUnit(
+        { ...state, units: newUnits, generals: newGenerals },
+        'jin'
+      );
       const jinUnit = recruitedJin.unit;
       const spot = getNeighbors(city.col, city.row, state.mapCols, state.mapRows)[0];
       const patched: GameState = {

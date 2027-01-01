@@ -144,10 +144,10 @@ function findAiSeed(
 }
 
 describe('AI 局勢衡量', () => {
-  it('鄰國＝都市最短距離最近的 3 個勢力（金國鄰國為宋／高麗／蒙古）', () => {
+  it('鄰國＝都市最短距離最近的 3 個勢力（南宋移至長江以南後，金國前三鄰國為高麗／蒙古／西夏）', () => {
     const state = mongolState();
     const nearest = getNearestFactions(state, 'jin').map((n) => n.factionId);
-    expect(nearest).toEqual(['song', 'goryeo', 'mongol']);
+    expect(nearest).toEqual(['goryeo', 'mongol', 'xia']);
   });
 
   it('戰力＝都市×100＋戰鬥部隊 strength（開局無戰鬥部隊時即為都市×100）', () => {
@@ -243,22 +243,22 @@ describe('AI 外交決策：弱鄰宣戰', () => {
 });
 
 describe('AI 外交決策：親善／結盟／貿易／勸降', () => {
-  it('親善強鄰：強鄰關係低時送禮（決策層：金國送禮給宋國）', () => {
+  it('親善強鄰：強鄰關係低時送禮（決策層：金國送禮給高麗）', () => {
     let state = mongolState();
-    state = setRel(state, 'jin', 'song', { value: -5, status: 'neutral' });
-    state = setRel(state, 'jin', 'goryeo', { value: 50, status: 'neutral' });
+    state = setRel(state, 'jin', 'goryeo', { value: -5, status: 'neutral' });
     state = setRel(state, 'jin', 'mongol', { value: 50, status: 'neutral' });
+    state = setRel(state, 'jin', 'xia', { value: 50, status: 'neutral' });
     const plan = decideAiDiplomacy(state, 'jin', aiExecutor(state, 'jin'));
-    expect(plan).toEqual({ action: 'gift', targetFactionId: 'song' });
+    expect(plan).toEqual({ action: 'gift', targetFactionId: 'goryeo' });
   });
 
   it('親善贈禮執行後關係 +15', () => {
     let state = mongolState();
-    state = setRel(state, 'jin', 'song', { value: -5, status: 'neutral' });
-    state = setRel(state, 'jin', 'goryeo', { value: 50, status: 'neutral' });
+    state = setRel(state, 'jin', 'goryeo', { value: -5, status: 'neutral' });
     state = setRel(state, 'jin', 'mongol', { value: 50, status: 'neutral' });
+    state = setRel(state, 'jin', 'xia', { value: 50, status: 'neutral' });
     const res = runAiDiplomacy(state, 'fixed-seed');
-    expect(getRelation(res.state, 'jin', 'song').value).toBe(10);
+    expect(getRelation(res.state, 'jin', 'goryeo').value).toBe(10);
   });
 
   it('結盟抗敵：與共同敵人的另一方關係夠好時結盟（金國與宋國結盟抗蒙）', () => {

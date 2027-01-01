@@ -646,3 +646,9 @@ npm run dev
 - 文化典章 modal 改設計三拼圖陣列：`FactionCultureModal.tsx` 重寫，一頁 29 項（6 欄×5 列），顏色即領域，已啟動按下、點數夠發光、未達條件暗色，點選下方顯示效果與解鎖按鈕；`theme.css` 末尾新增 `fc-legend`／`fc-domain-strip`／`fc-mosaic`／`fc-tile`／`fc-detail` 樣式；舊分頁籤寫法移除（舊 CSS 類別留著）。設計圖定稿：`~/workspace/your_files/genghis-khan-game-design/文化典章設計三定稿29項.png`。
 - 五城座標修正（使用者報位置不對）：巴格達 (98,63)→(88,63)、臨安 (192,62)→(194,62)、成都 (176,61)→(170,61)、襄陽 (186,60)→(184,60)、薩萊 (94,40)→(90,42)；敦煌不動（整個蒙古／西夏區域同向西偏，單移會破壞相對位置）。附帶發現：成都搬到丘陵區後，開局鄰接設施由農田改為市集（(171,61)），SE-13 測試改跟著改（農田→市集）；北華平原烤地形誤判為沙漠的問題未動，是另一個專案。
 - 測試：新增 `src/engine/__tests__/poisonArcher.test.ts` 12 項（節點／起手／共享解鎖／中毒／毒發／毒死主將／森林免懲／城市座標）；另更新 7 檔既有測試（節點數 28→29、兵種數 18→19、起手數、臨安探測點、巴格達座標、SE-13 設施）。驗證：`npx tsc -b` 0 錯誤、全套測試 **1033/1033**（69 檔）、`npm run build` 通過（僅既有 chunk 警告）。SPEC §3.1 兵種表 18→19 並補毒箭弓手一列。
+
+### 華北平原去沙漠化（邏輯＋大地圖 G 視覺）與南宋三城南移長江以南（2027-01-01；基底 9f3d0a8）
+- `src/data/eurasiaBakedData.ts`：修正 `BAKED_TERRAIN_ROWS` 華北平原區（`row 44..61, col 178..196`）誤判為 `d`（desert）的格子——平原低地 `d→p`（131 格）、太行／黃土東緣過渡 `d→h`（36 格），保留蒙古戈壁與興慶／敦煌沙漠不動。
+- `public/assets/maps/eurasia_style_g.png`：新增純 Pillow 腳本 `scripts/fix-style-g-north-china.py`，以柔和羽化遮罩將華北平原沙黃像素轉為原 256 色盤暖綠／麥田平原色，保留河流、海域、山脈陰影、西方戈壁與無損 `P` 模式（未動其他地圖風格）。
+- `src/data/eurasiaMap.ts`：對齊大地圖 G 長江實線，南宋三城移至長江以南——成都 `(170,61)→(177,69)`、襄陽 `(184,60)→(185,69)`、臨安 `(194,62)→(196,68)`（鄰接東海 `(197,68):o` 維持海港資格）；同步更新 `carvePass`、`yangtze` 河道點位與 `prioritySpots`。
+- 測試同步：`poisonArcher.test.ts`（更新南宋座標＋新增華北非沙漠／長江以南／海港／興慶敦煌沙漠驗證）、`cultureMap.test.ts`（臨安探測點 `(196,68)`）、`seasonalEncounters.test.ts`（SE-13 成都鄰格 `hexKey(178, 69)` 仍為 `market`）。
