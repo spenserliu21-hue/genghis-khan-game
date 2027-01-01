@@ -535,3 +535,9 @@ npm run dev
 - 修復：外交由 `Math.round(((prestige−50)/10)*3)` 改為階梯式 `Math.floor((prestige−50)/10)*3`（夾 ±15%）：55→0（原 +2）、65→+3（原 +5）、45→−3、39→−6、90→+12、100→+15。注意：Math.floor 在負值側向下取整，41–49 點皆為 −3%（「每滿 10 點」嚴格讀法應為 0；若使用者要該讀法，改 `Math.trunc` 即可，僅此一行）。
 - `DiplomacyChanceBreakdown` 新增 `prestigeBonus` 欄位；聲望項不再併入 `situationalBonus`，外交視窗明細分開顯示「聲望 ±X%」（贈禮／宣戰不擲骰，prestigeBonus 記 0）。尋訪（已是 `Math.floor` 階梯）與開戰士氣（戰術 `tacticalBattleSession.ts`、大會戰 `grandBattle.ts` 皆已是 ≥80 +5／≤20 −5）皆符合定案數字，未動邏輯，只補釘選測試。
 - 測試（新增 4 項）：外交階梯邊界 16 值（50／55／59／60／65／69／70／90／100／110／45／40／39／30／20／0）與聲望／情勢分開列示（`diplomacy.test.ts`）；尋訪 50／55／60／90／100／40（`searchAndWander.test.ts`）；開戰士氣 50／80／20／79／21（`sprint3CultureAndDomestic.test.ts`，經 `buildBattleFromWorldUnits`）。
+
+### SPEC 寫回 600 位（v9 擴充，SPEC-only，2027-01-01；基底 23f5011）
+- `docs/PHASE3_4_SPEC.md` 與 `src/data/generals400.ts` 現況對齊（500→600 位）：補 100 位新武將、套用 28 位重評四維與 20 位移駐、特產表 28→39 項、父子表 80→82 組、表頭版本 v8→v9（與 Phase 3B-13 稱呼一致）。未執行 `scripts/generate-generals400.mjs`、未動程式碼。
+- 驗證：比對腳本總數 600、姓名零重複、28 位重評／20 位移駐／隨機 20 位抽核一致；`npx tsc -b` 0 錯誤；全套測試 975 項全數通過。
+- 留待生成器修正（未動程式碼）：`records.length !== 500` 硬檢查與位置編號 `gen_NNN` 位移、頭像 `.svg` vs 全 `.jpg`、卒年 < 1208 延至 1222（3 位卒年 1207）、`CITY_MAP` 缺薩萊／提比里斯、`FATHER_LINKS` 缺 2 組。詳見 SPEC §5.2 第 5 條。
+- 此 commit 不單獨出 bundle，搭下一版 final bundle。
