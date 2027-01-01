@@ -1,5 +1,5 @@
 /**
- * Phase 3C-4 — 季節奇遇 12 類（引擎＋資料表）。
+ * Phase 3C-4 — 季節奇遇 13 類（引擎＋資料表）。
  *
  * 純函式、不可變狀態：每個效果函式都回傳一份新的 GameState。
  * 效果摘要取自 docs/PHASE3_4_SPEC.md §1.3 原文；效果摘要對映到遊戲
@@ -11,7 +11,7 @@
  * 最多觸發 1 類、每勢力每季最多觸發 3 類（補的上限，避免刷屏）。
  * 條件型（SE-01／02／07／08，另 SE-12 以觸發來源為條件）符合即觸發，
  * 機率型走種子 RNG（不用 `Math.random`）；玩家所屬勢力的選擇型奇遇
- * （SE-03／SE-09）寫入 `GameState.pendingEncounter`（沿用 pendingEvent
+ * （SE-03／SE-09／SE-13）寫入 `GameState.pendingEncounter`（沿用 pendingEvent
  * 模式，App 用 effect 消費、彈選擇視窗，玩家選分支後才由
  * `applyEncounterChoice` 套用效果）；AI 勢力（或玩家已有待決奇遇時）
  * 的選擇型奇遇當場按既定規則選分支並套用、寫編年史。奇遇可重複發生，
@@ -85,10 +85,26 @@ export const SE03_CARGO_BASE_VALUE = 150;
 export const SE03_ESCORT_COST = 80;
 /** SE-03 AI 選分支規則（補的）：國庫 ≥500 時選 B（僱傭護衛），否則選 A。 */
 export const SE03_AI_ESCORT_GOLD = 500;
-/** SE-09 A 海盜勒索（SPEC 原有）。 */
-export const SE09_RAID_COST = 150;
+/** SE-09 A 海盜勒索下限（2027-01-01 扣金事件批：改按國庫比例後，國庫少時至少扣 150）。 */
+export const SE09_RAID_MIN = 150;
+/** SE-09 A 海盜勒索比例（2027-01-01 扣金事件批：國庫 10%，不設上限）。 */
+export const SE09_RAID_PCT = 0.1;
 /** SE-09 B 清剿獲金（SPEC 原有）。 */
 export const SE09_CLEAR_REWARD = 300;
+/** SE-13 城市大火：每季觸發機率（2027-01-01 扣金事件批，比海盜 25% 低，因更痛）。 */
+export const SE13_FIRE_CHANCE = 0.12;
+/** SE-13 A 撥款救災比例（2027-01-01 扣金事件批：國庫 10%，不設上限）。 */
+export const SE13_FIRE_PCT = 0.1;
+/** SE-13 A 撥款救災下限（2027-01-01 扣金事件批：國庫少時至少扣 150，與 SE-09 同口徑）。 */
+export const SE13_FIRE_MIN = 150;
+/** SE-13 觸發條件：都市規模 ≥2（2027-01-01 扣金事件批）。 */
+export const SE13_FIRE_MIN_SCALE = 2;
+/** SE-13 A 撥款救災：人口 −2%（少量，設施保住）。 */
+export const SE13_FIRE_RELIEF_POP_LOSS = -0.02;
+/** SE-13 B 放任火勢：人口 −8%（與 SE-07 同量級）。 */
+export const SE13_FIRE_UNCHECKED_POP_LOSS = -0.08;
+/** SE-13 AI 選分支：國庫 ≥2000 選 A（撥款救災），否則選 B（補的規則）。 */
+export const SE13_AI_RELIEF_GOLD = 2000;
 /** SE-12 王室大婚／慶典費用（SPEC 原有）；國庫不足時不觸發。 */
 export const SE12_CELEBRATION_COST = 150;
 /** SE-05 汗血寶馬已有主時的備選收益（SPEC 原有）。 */
@@ -523,6 +539,18 @@ function calcRobberyLoss(caravan: Caravan): number {
   return Math.round((caravan.totalGoldEarned + SE03_CARGO_BASE_VALUE) * 0.35);
 }
 
+/** SE-09 A 勒索額（2027-01-01 扣金事件批）：國庫 10% 取整，下限 150。 */
+export function calcPirateRansom(state: GameState, factionId: string): number {
+  const gold = state.factions[factionId]?.gold ?? 0;
+  return Math.max(Math.floor(gold * SE09_RAID_PCT), SE09_RAID_MIN);
+}
+
+/** SE-13 A 撥款救災額（2027-01-01 扣金事件批）：國庫 10% 取整，下限 150。 */
+export function calcFireReliefCost(state: GameState, factionId: string): number {
+  const gold = state.factions[factionId]?.gold ?? 0;
+  return Math.max(Math.floor(gold * SE13_FIRE_PCT), SE13_FIRE_MIN);
+}
+
 export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
   {
     id: 'SE-01',
@@ -837,8 +865,10 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
     branches: [
       {
         id: 'A',
-        label: '金 -150（海盜退去）',
-        effectText: () => ['金 -150，海盜退去'],
+        label: '付贖金求和（國庫 10%，至少 150）',
+        effectText: (state, factionId) => [
+          `金 -${calcPirateRansom(state, factionId)}，海盜退去`,
+        ],
       },
       {
         id: 'B',
@@ -871,8 +901,9 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
           notes: [`派艦隊清剿獲金 +${SE09_CLEAR_REWARD}（「${ship.name}」兵力 -10%）`],
         };
       }
-      const s = adjustFactionResource(state, factionId, -SE09_RAID_COST, 0);
-      return { state: s, notes: [`金 -${SE09_RAID_COST}（海盜退去）`] };
+      const cost = calcPirateRansom(state, factionId);
+      const s = adjustFactionResource(state, factionId, -cost, 0);
+      return { state: s, notes: [`金 -${cost}（海盜退去）`] };
     },
   },
   {
@@ -972,6 +1003,82 @@ export const SEASONAL_ENCOUNTERS: SeasonalEncounterDef[] = [
       };
     },
   },
+  {
+    id: 'SE-13',
+    name: '城市大火',
+    narrative:
+      '深夜城中忽起大火，火借風勢蔓延，木構房舍接連起火，百姓攜家帶口奔逃，救火水龍四處奔忙。',
+    targetKind: 'city',
+    evaluation: 'seasonal',
+    choice: true,
+    branches: [
+      {
+        id: 'A',
+        label: '撥款救災（國庫 10%，至少 150）',
+        effectText: (state, factionId) => {
+          const cost = calcFireReliefCost(state, factionId);
+          return [`金 -${cost}（救災與財損），設施保住`, '人口 -2%'];
+        },
+      },
+      {
+        id: 'B',
+        label: '不撥款／放任火勢',
+        effectText: () => ['不花錢，隨機拆除該城一座設施、人口 -8%'],
+      },
+    ],
+    condition: (state, factionId, targetId) => {
+      const city = targetId ? state.cities[targetId] : undefined;
+      if (!city || city.factionId !== factionId) return false;
+      return city.scale >= SE13_FIRE_MIN_SCALE;
+    },
+    chance: (_state, _factionId, _targetId, rng) => rng() < SE13_FIRE_CHANCE,
+    apply: (state, factionId, targetId, branch, rng) => {
+      const city = targetId ? state.cities[targetId] : undefined;
+      if (!city) return { state, notes: ['都市不存在，奇遇未生效'] };
+      if (branch === 'A') {
+        const cost = calcFireReliefCost(state, factionId);
+        const { state: s0, newPopulation } = adjustCityPopulationPct(
+          state,
+          city.id,
+          SE13_FIRE_RELIEF_POP_LOSS,
+          SE07_POPULATION_MIN
+        );
+        const s = adjustFactionResource(s0, factionId, -cost, 0);
+        return {
+          state: s,
+          notes: [
+            `金 -${cost}（救災與財損），設施保住`,
+            `人口 -2%（${city.population}→${newPopulation}）`,
+          ],
+        };
+      }
+      // B：放任火勢——隨機拆除領土內一座設施（道路保留，沿用 SE-07 口徑）＋人口 −8%。
+      const { state: s0, newPopulation } = adjustCityPopulationPct(
+        state,
+        city.id,
+        SE13_FIRE_UNCHECKED_POP_LOSS,
+        SE07_POPULATION_MIN
+      );
+      let s = s0;
+      const notes = [`人口 -8%（${city.population}→${newPopulation}）`];
+      const candidates = getTerritoryFacilityTiles(s, city);
+      if (candidates.length > 0) {
+        const picked = candidates[Math.floor(rng() * candidates.length)];
+        const label = IMPROVEMENT_LABELS[picked.improvement];
+        s = {
+          ...s,
+          tiles: {
+            ...s.tiles,
+            [hexKey(picked.col, picked.row)]: { ...picked, improvement: 'none' },
+          },
+        };
+        notes.push(`${label}焚毀（已拆除，道路保留）`);
+      } else {
+        notes.push('領土內無設施可毀');
+      }
+      return { state: s, notes };
+    },
+  },
 ];
 
 export function getSeasonalEncounter(encounterId: string): SeasonalEncounterDef | undefined {
@@ -984,7 +1091,7 @@ export function getSeasonalEncounter(encounterId: string): SeasonalEncounterDef 
 
 /**
  * 分支可用性：SE-03 B 須國庫 ≥80；SE-09 B 須擁有至少 1 支戰船。
- * 其餘分支恆可用（A 的金損扣到 0 為止，不設下限）。
+ * 其餘分支恆可用（A 的金損扣到 0 為止）。
  */
 export function getEncounterBranchAvailability(
   state: GameState,
@@ -1017,7 +1124,7 @@ export function getEncounterBranchAvailability(
   return out;
 }
 
-/** AI 選擇型奇遇的分支規則（補的）：SE-03 金 ≥500 選 B 否則選 A；SE-09 有戰船選 B 否則選 A。 */
+/** AI 選擇型奇遇的分支規則（補的）：SE-03 金 ≥500 選 B 否則選 A；SE-09 有戰船選 B 否則選 A；SE-13 金 ≥2000 選 A（撥款救災）否則選 B。 */
 function chooseAiBranch(
   state: GameState,
   factionId: string,
@@ -1028,6 +1135,9 @@ function chooseAiBranch(
   }
   if (encounter.id === 'SE-09') {
     return getFactionWarships(state, factionId).length > 0 ? 'B' : 'A';
+  }
+  if (encounter.id === 'SE-13') {
+    return (state.factions[factionId]?.gold ?? 0) >= SE13_AI_RELIEF_GOLD ? 'A' : 'B';
   }
   return 'A';
 }
@@ -1060,7 +1170,7 @@ interface FiredEncounter {
   notes: string[];
 }
 
-const CITY_ENCOUNTER_IDS = ['SE-01', 'SE-02', 'SE-05', 'SE-06', 'SE-07', 'SE-08', 'SE-09', 'SE-11'];
+const CITY_ENCOUNTER_IDS = ['SE-01', 'SE-02', 'SE-05', 'SE-06', 'SE-07', 'SE-08', 'SE-09', 'SE-11', 'SE-13'];
 const CARAVAN_ENCOUNTER_IDS = ['SE-03', 'SE-04'];
 
 /**

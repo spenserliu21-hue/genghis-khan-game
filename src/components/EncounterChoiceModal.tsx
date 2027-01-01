@@ -19,7 +19,7 @@ interface EncounterChoiceModalProps {
 }
 
 /**
- * 季節奇遇選擇視窗（Phase 3C-4，SE-03／SE-09 用）。
+ * 季節奇遇選擇視窗（Phase 3C-4，SE-03／SE-09／SE-13 用）。
  * 沿用 pendingEvent 的消費模式：視窗開啟時阻擋其他操作，直到玩家選完
  * 分支（無關閉按鈕、點 backdrop 亦不關閉）；不可用的分支顯示原因
  * （例如 SE-03 B 國庫不足、SE-09 B 無戰船）。

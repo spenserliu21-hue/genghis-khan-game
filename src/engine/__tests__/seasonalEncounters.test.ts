@@ -1,7 +1,7 @@
 /**
- * Phase 3C-4 — 季節奇遇 12 類（引擎＋UI 邏輯層）。
+ * Phase 3C-4 — 季節奇遇 13 類（引擎＋UI 邏輯層）。
  *
- * 覆蓋：12 類每類的觸發條件（成立＋不成立）、每類效果套用、SE-03／SE-09
+ * 覆蓋：13 類每類的觸發條件（成立＋不成立）、每類效果套用、SE-03／SE-09／SE-13
  * 兩分支選擇、每城每季 1 類與每勢力每季 3 類上限、SE-07 設施真實破壞、
  * SE-10 寶物授予與全有主替代、SE-06 壽命延長、SE-08 的 foodIncome 與
  * 學堂減半進結算、SE-12 兩種觸發來源、pendingEncounter 流程與舊存檔遷移、
@@ -224,6 +224,11 @@ function missSeed(): number {
   return findSeed((f) => f >= 0.25);
 }
 
+/** 機率 15%／25% 的奇遇命中、SE-13（12%）與 SE-10（8%）不命中的種子（首擲 ∈ [0.12, 0.25)）。 */
+function midSeed(): number {
+  return findSeed((f) => f >= 0.12 && f < 0.25);
+}
+
 /** 哈拉和林周邊三格農田（領土半徑 3 內），供 SE-01 佈置用。 */
 function withKarakorumFarms(state: GameState): GameState {
   return placeNearCity(state, 'karakorum', [[1, 0], [-1, 0], [0, 1]], {
@@ -233,22 +238,22 @@ function withKarakorumFarms(state: GameState): GameState {
 }
 
 describe('奇遇表完整性', () => {
-  it('共 12 類，SE-01～SE-12 無缺漏、無重複', () => {
-    expect(SEASONAL_ENCOUNTERS).toHaveLength(12);
+  it('共 13 類，SE-01～SE-13 無缺漏、無重複', () => {
+    expect(SEASONAL_ENCOUNTERS).toHaveLength(13);
     const ids = SEASONAL_ENCOUNTERS.map((e) => e.id);
-    expect(new Set(ids).size).toBe(12);
-    for (let i = 1; i <= 12; i++) {
+    expect(new Set(ids).size).toBe(13);
+    for (let i = 1; i <= 13; i++) {
       expect(ids).toContain(`SE-${String(i).padStart(2, '0')}`);
     }
   });
 
-  it('每類皆有名稱／敘述／觸發條件／效果；選擇型 SE-03／SE-09 有 A/B 兩分支，非選擇型無分支', () => {
+  it('每類皆有名稱／敘述／觸發條件／效果；選擇型 SE-03／SE-09／SE-13 有 A/B 兩分支，非選擇型無分支', () => {
     for (const e of SEASONAL_ENCOUNTERS) {
       expect(e.name.length).toBeGreaterThan(0);
       expect(e.narrative.length).toBeGreaterThan(0);
       expect(typeof e.condition).toBe('function');
       expect(typeof e.apply).toBe('function');
-      if (e.id === 'SE-03' || e.id === 'SE-09') {
+      if (e.id === 'SE-03' || e.id === 'SE-09' || e.id === 'SE-13') {
         expect(e.choice).toBe(true);
         expect(e.branches).toHaveLength(2);
         expect(e.branches![0].id).toBe('A');
@@ -426,7 +431,7 @@ describe('SE-03 絲路商隊遇劫', () => {
 
   it('玩家流程：評估後進 pendingEncounter 且未扣款；選 A 扣款並清除待決', () => {
     const { state, caravan } = robberySetup(withSeason(mongolState(), 'winter'));
-    const ev = evaluateSeasonalEncounters(state, hitSeed());
+    const ev = evaluateSeasonalEncounters(state, midSeed());
     expect(ev.state.pendingEncounter).toEqual({
       encounterId: 'SE-03',
       factionId: 'mongol',
@@ -445,7 +450,7 @@ describe('SE-03 絲路商隊遇劫', () => {
 
   it('玩家流程：選 B 花金 80 免損', () => {
     const { state } = robberySetup(withSeason(mongolState(), 'winter'));
-    const ev = evaluateSeasonalEncounters(state, hitSeed());
+    const ev = evaluateSeasonalEncounters(state, midSeed());
     const res = applyEncounterChoice(ev.state, 'SE-03', 'mongol', 'B');
     expect(res.ok).toBe(true);
     expect(res.state.factions['mongol'].gold).toBe(1050 - 80);
@@ -454,12 +459,12 @@ describe('SE-03 絲路商隊遇劫', () => {
 
   it('AI：金 ≥500 選 B，否則選 A；不進 pendingEncounter', () => {
     const { state: rich } = robberySetup(withSeason(jinPlayerState(), 'winter'));
-    const evRich = evaluateSeasonalEncounters(rich, hitSeed());
+    const evRich = evaluateSeasonalEncounters(rich, midSeed());
     expect(evRich.state.pendingEncounter).toBeNull();
     expect(evRich.state.factions['mongol'].gold).toBe(1050 - 80);
     const { state: poorBase } = robberySetup(withSeason(jinPlayerState(), 'winter'));
     const poor = patchFaction(poorBase, 'mongol', { gold: 400 });
-    const evPoor = evaluateSeasonalEncounters(poor, hitSeed());
+    const evPoor = evaluateSeasonalEncounters(poor, midSeed());
     expect(evPoor.state.pendingEncounter).toBeNull();
     expect(evPoor.state.factions['mongol'].gold).toBe(400 - Math.round((850 + 150) * 0.35));
   });
@@ -781,10 +786,13 @@ describe('SE-09 海盜侵擾商港', () => {
     expect(enc('SE-09').chance!(s, 'song', 'linan', rngVal(0.25))).toBe(false);
   });
 
-  it('A：金 -150，國庫不足時扣到 0 為止', () => {
+  it('A：金 -國庫 10%（至少 150），國庫不足時扣到 0 為止', () => {
     const s = songPlayerState();
     const res = enc('SE-09').apply(s, 'song', 'linan', 'A', rngVal(0.5));
     expect(res.state.factions['song'].gold).toBe(1450 - 150);
+    const rich = patchFaction(s, 'song', { gold: 5000 });
+    const resRich = enc('SE-09').apply(rich, 'song', 'linan', 'A', rngVal(0.5));
+    expect(resRich.state.factions['song'].gold).toBe(5000 - 500);
     const poor = patchFaction(s, 'song', { gold: 100 });
     const res2 = enc('SE-09').apply(poor, 'song', 'linan', 'A', rngVal(0.5));
     expect(res2.state.factions['song'].gold).toBe(0);
@@ -818,8 +826,9 @@ describe('SE-09 海盜侵擾商港', () => {
   it('玩家流程：評估後進 pendingEncounter；選 B 獲金 +300 且戰船 -10%', () => {
     let s = withSeason(songPlayerState(), 'spring');
     s = patchCity(s, 'linan', { loyalty: 50 });
-    s = patchCity(s, 'chengdu', { loyalty: 50 });
-    s = patchCity(s, 'xiangyang', { loyalty: 50 });
+    // 成都／襄陽規模壓到 1，避免 SE-13 先搶 pending（本測試只測 SE-09）。
+    s = patchCity(s, 'chengdu', { loyalty: 50, scale: 1 });
+    s = patchCity(s, 'xiangyang', { loyalty: 50, scale: 1 });
     const { state: s2, unit: ship } = spawnUnit(s, {
       factionId: 'song',
       type: 'warship',
@@ -842,11 +851,12 @@ describe('SE-09 海盜侵擾商港', () => {
     expect(res.state.pendingEncounter).toBeNull();
   });
 
-  it('玩家流程：無戰船時選 B 被拒絕、待決不清除；選 A 扣金 150', () => {
+  it('玩家流程：無戰船時選 B 被拒絕、待決不清除；選 A 扣國庫 10%（至少 150）', () => {
     let s = withSeason(songPlayerState(), 'spring');
     s = patchCity(s, 'linan', { loyalty: 50 });
-    s = patchCity(s, 'chengdu', { loyalty: 50 });
-    s = patchCity(s, 'xiangyang', { loyalty: 50 });
+    // 成都／襄陽規模壓到 1，避免 SE-13 先搶 pending（本測試只測 SE-09）。
+    s = patchCity(s, 'chengdu', { loyalty: 50, scale: 1 });
+    s = patchCity(s, 'xiangyang', { loyalty: 50, scale: 1 });
     const ev = evaluateSeasonalEncounters(s, hitSeed());
     expect(ev.state.pendingEncounter?.encounterId).toBe('SE-09');
     const bad = applyEncounterChoice(ev.state, 'SE-09', 'song', 'B');
@@ -858,8 +868,11 @@ describe('SE-09 海盜侵擾商港', () => {
     expect(res.state.factions['song'].gold).toBe(1450 - 150);
   });
 
-  it('AI：有戰船選 B，否則選 A；不進 pendingEncounter', () => {
-    const base = withSeason(jinPlayerState(), 'spring');
+  it('AI：有戰船選 B，否則選 A（A 扣國庫 10%，至少 150）；不進 pendingEncounter', () => {
+    let base = withSeason(jinPlayerState(), 'spring');
+    // 成都／襄陽規模壓到 1，避免 SE-13 介入（本測試只測 SE-09）。
+    base = patchCity(base, 'chengdu', { scale: 1 });
+    base = patchCity(base, 'xiangyang', { scale: 1 });
     const withShip = spawnUnit(base, {
       factionId: 'song',
       type: 'warship',
@@ -868,13 +881,103 @@ describe('SE-09 海盜侵擾商港', () => {
       strength: 105,
       name: '測試戰船',
     });
-    const evShip = evaluateSeasonalEncounters(withShip.state, hitSeed());
+    const evShip = evaluateSeasonalEncounters(withShip.state, midSeed());
     expect(evShip.state.pendingEncounter).toBeNull();
     expect(evShip.state.factions['song'].gold).toBe(1450 + 300);
     expect(evShip.state.units[withShip.unit.id].strength).toBe(Math.floor(105 * 0.9));
-    const evNoShip = evaluateSeasonalEncounters(base, hitSeed());
+    const evNoShip = evaluateSeasonalEncounters(base, midSeed());
     expect(evNoShip.state.pendingEncounter).toBeNull();
     expect(evNoShip.state.factions['song'].gold).toBe(1450 - 150);
+  });
+});
+
+describe('SE-13 城市大火', () => {
+  it('條件：規模 ≥2 的自家都市成立；規模 1／他勢力都市不成立；機率 12%', () => {
+    const s = songPlayerState();
+    expect(enc('SE-13').condition(s, 'song', 'chengdu')).toBe(true);
+    const small = patchCity(s, 'chengdu', { scale: 1 });
+    expect(enc('SE-13').condition(small, 'song', 'chengdu')).toBe(false);
+    expect(enc('SE-13').condition(s, 'jin', 'chengdu')).toBe(false);
+    expect(enc('SE-13').chance!(s, 'song', 'chengdu', rngVal(0.11))).toBe(true);
+    expect(enc('SE-13').chance!(s, 'song', 'chengdu', rngVal(0.12))).toBe(false);
+  });
+
+  it('A：撥款救災——金 -國庫 10%（至少 150），人口 -2%，設施保住', () => {
+    const s = songPlayerState();
+    const res = enc('SE-13').apply(s, 'song', 'chengdu', 'A', rngVal(0.5));
+    expect(res.state.factions['song'].gold).toBe(1450 - 150);
+    expect(res.state.cities['chengdu'].population).toBe(480000 - 9600);
+    expect(res.state.tiles[hexKey(177, 61)].improvement).toBe('farm');
+    expect(res.notes.join('')).toContain('救災與財損');
+    const rich = patchFaction(s, 'song', { gold: 5000 });
+    const resRich = enc('SE-13').apply(rich, 'song', 'chengdu', 'A', rngVal(0.5));
+    expect(resRich.state.factions['song'].gold).toBe(5000 - 500);
+    const poor = patchFaction(s, 'song', { gold: 100 });
+    const resPoor = enc('SE-13').apply(poor, 'song', 'chengdu', 'A', rngVal(0.5));
+    expect(resPoor.state.factions['song'].gold).toBe(0);
+  });
+
+  it('B：放任火勢——不花錢，領土內唯一農田焚毀，人口 -8%', () => {
+    const s = songPlayerState();
+    const res = enc('SE-13').apply(s, 'song', 'chengdu', 'B', rngVal(0.5));
+    expect(res.state.factions['song'].gold).toBe(1450);
+    expect(res.state.cities['chengdu'].population).toBe(480000 - 38400);
+    expect(res.state.tiles[hexKey(177, 61)].improvement).toBe('none');
+    expect(res.notes.join('')).toContain('焚毀');
+  });
+
+  it('B：領土內無設施時只扣人口', () => {
+    const s0 = songPlayerState();
+    const s = setTile(s0, 177, 61, { improvement: 'none' });
+    const res = enc('SE-13').apply(s, 'song', 'chengdu', 'B', rngVal(0.5));
+    expect(res.state.cities['chengdu'].population).toBe(480000 - 38400);
+    expect(res.notes.join('')).toContain('無設施可毀');
+  });
+
+  it('玩家流程：評估後進 pendingEncounter；選 A 撥款救災', () => {
+    let s = withSeason(songPlayerState(), 'spring');
+    // 只留成都可觸發 SE-13：襄陽規模壓到 1；臨安民忠 40＋重稅，先觸發 SE-07 佔住該城
+    // （臨安為具名沿海城，改地形也避不開 SE-09，須用編號更小的 SE-07 先佔）。
+    s = patchCity(s, 'chengdu', { loyalty: 50 });
+    s = patchCity(s, 'xiangyang', { loyalty: 50, scale: 1 });
+    s = patchCity(s, 'linan', { loyalty: 40, scale: 1, taxRate: 'high' });
+    const ev = evaluateSeasonalEncounters(s, hitSeed());
+    expect(ev.state.pendingEncounter).toEqual({
+      encounterId: 'SE-13',
+      factionId: 'song',
+      cityId: 'chengdu',
+    });
+    expect(ev.state.factions['song'].gold).toBe(1450);
+    const res = applyEncounterChoice(ev.state, 'SE-13', 'song', 'A');
+    expect(res.ok).toBe(true);
+    expect(res.state.factions['song'].gold).toBe(1450 - 150);
+    expect(res.state.cities['chengdu'].population).toBe(480000 - 9600);
+    expect(res.state.tiles[hexKey(177, 61)].improvement).toBe('farm');
+    expect(res.state.pendingEncounter).toBeNull();
+  });
+
+  it('AI：國庫 ≥2000 選 A（撥款救災），否則選 B（放任火勢）；不進 pendingEncounter', () => {
+    // 只留成都可觸發 SE-13（襄陽規模壓到 1；臨安民忠 40＋重稅，先觸發 SE-07 佔住該城——
+    // 臨安為具名沿海城，改地形也避不開 SE-09，須用編號更小的 SE-07 先佔）。
+    // 玩家用蒙古：春季 SE-05 先佔住蒙古兩城，不會另排 pending（金國三城皆 ≥2 規模會搶 pending）。
+    let rich = withSeason(mongolState(), 'spring');
+    rich = patchCity(rich, 'xiangyang', { scale: 1 });
+    rich = patchCity(rich, 'linan', { scale: 1, loyalty: 40, taxRate: 'high' });
+    rich = patchFaction(rich, 'song', { gold: 5000 });
+    const evRich = evaluateSeasonalEncounters(rich, hitSeed());
+    expect(evRich.state.pendingEncounter).toBeNull();
+    expect(evRich.state.factions['song'].gold).toBe(5000 - 500);
+    expect(evRich.state.cities['chengdu'].population).toBe(480000 - 9600);
+    expect(evRich.state.tiles[hexKey(177, 61)].improvement).toBe('farm');
+
+    let poor = withSeason(mongolState(), 'spring');
+    poor = patchCity(poor, 'xiangyang', { scale: 1 });
+    poor = patchCity(poor, 'linan', { scale: 1, loyalty: 40, taxRate: 'high' });
+    const evPoor = evaluateSeasonalEncounters(poor, hitSeed());
+    expect(evPoor.state.pendingEncounter).toBeNull();
+    expect(evPoor.state.factions['song'].gold).toBe(1450);
+    expect(evPoor.state.cities['chengdu'].population).toBe(480000 - 38400);
+    expect(evPoor.state.tiles[hexKey(177, 61)].improvement).toBe('none');
   });
 });
 
@@ -1152,7 +1255,7 @@ describe('上限與季末摘要', () => {
     });
     let s4 = setTile(s3, 150, 40, { terrain: 'desert', ownerFactionId: null });
     s4 = setTile(s4, 152, 40, { terrain: 'desert', ownerFactionId: null });
-    const ev = evaluateSeasonalEncounters(s4, hitSeed());
+    const ev = evaluateSeasonalEncounters(s4, midSeed());
     // 2 城 SE-01 已用 2 額度，第一支商隊 SE-03 進待決（第 3 額度），第二支被跳過。
     expect(ev.state.pendingEncounter).toEqual({
       encounterId: 'SE-03',
@@ -1208,7 +1311,7 @@ describe('pendingEncounter 流程與舊存檔遷移', () => {
     });
     let s4 = setTile(s3, 150, 40, { terrain: 'desert', ownerFactionId: null });
     s4 = setTile(s4, 152, 40, { terrain: 'desert', ownerFactionId: null });
-    const ev = evaluateSeasonalEncounters(s4, hitSeed());
+    const ev = evaluateSeasonalEncounters(s4, midSeed());
     expect(ev.state.pendingEncounter).toEqual({
       encounterId: 'SE-03',
       factionId: 'mongol',

@@ -81,8 +81,8 @@ export const IMPROVEMENT_ART_STYLE_F: Record<
 };
 
 /**
- * 34 則事件配圖（Phase 3C 劇場）。
- * 歷史事件 EV-01～EV-22、季節奇遇 SE-01～SE-12 各一張，寫實歷史油畫風、
+ * 36 則事件配圖（Phase 3C 劇場）。
+ * 歷史事件 EV-01～EV-23、季節奇遇 SE-01～SE-13 各一張，寫實歷史油畫風、
  * 寬 800px webp，存入 public/assets/events/，檔名即事件 id。
  * 遊戲內事件視窗（EventChoiceModal／EncounterChoiceModal）與標題畫面
  * 事件劇場瀏覽器共用同一份對照表，另見 src/utils/eventArt.ts。
@@ -123,6 +123,7 @@ export const EVENT_ART: Record<string, string> = {
   'SE-10': assetUrl('/assets/events/SE-10.webp'),
   'SE-11': assetUrl('/assets/events/SE-11.webp'),
   'SE-12': assetUrl('/assets/events/SE-12.webp'),
+  'SE-13': assetUrl('/assets/events/SE-13.webp'),
 };
 
 /**
