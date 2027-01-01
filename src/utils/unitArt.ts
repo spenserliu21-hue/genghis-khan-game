@@ -1,4 +1,5 @@
 import type { UnitType } from '../types/game';
+import { assetUrl } from './assetPath';
 
 /**
  * 3D 地圖單位代表圖（方案 C · 戰棋底座雕像風，12 款細分兵種＋勢力色外框底座）。
@@ -38,18 +39,18 @@ export const UNIT_ICON_IDS: UnitIconId[] = [
 ];
 
 export const UNIT_ICON_ART: Record<UnitIconId, string> = {
-  cavalry: '/assets/units/cavalry.webp',
-  horse_archer: '/assets/units/horse_archer.webp',
-  infantry: '/assets/units/infantry.webp',
-  archer: '/assets/units/archer.webp',
-  samurai: '/assets/units/samurai.webp',
-  elephant: '/assets/units/elephant.webp',
-  camel: '/assets/units/camel.webp',
-  siege: '/assets/units/siege.webp',
-  warship: '/assets/units/warship.webp',
-  assassin: '/assets/units/assassin.webp',
-  worker: '/assets/units/worker.webp',
-  caravan: '/assets/units/caravan.webp',
+  cavalry: assetUrl('/assets/units/cavalry.webp'),
+  horse_archer: assetUrl('/assets/units/horse_archer.webp'),
+  infantry: assetUrl('/assets/units/infantry.webp'),
+  archer: assetUrl('/assets/units/archer.webp'),
+  samurai: assetUrl('/assets/units/samurai.webp'),
+  elephant: assetUrl('/assets/units/elephant.webp'),
+  camel: assetUrl('/assets/units/camel.webp'),
+  siege: assetUrl('/assets/units/siege.webp'),
+  warship: assetUrl('/assets/units/warship.webp'),
+  assassin: assetUrl('/assets/units/assassin.webp'),
+  worker: assetUrl('/assets/units/worker.webp'),
+  caravan: assetUrl('/assets/units/caravan.webp'),
 };
 
 const UNIT_TYPE_TO_ICON: Record<UnitType, UnitIconId> = {

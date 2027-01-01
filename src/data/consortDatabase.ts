@@ -1,4 +1,5 @@
 import type { ConsortTendency, CultureId } from '../types/game';
+import { assetUrl } from '../utils/assetPath';
 
 /** 歐亞后妃資料庫上限（日後可擴充此上限並補齊照片檔）。 */
 export const CONSORT_DATABASE_LIMIT = 300;
@@ -186,7 +187,7 @@ function buildConsortDatabase(): readonly ConsortDatabaseEntry[] {
       culture,
       tendency,
       photoFile,
-      portraitUrl: `/assets/consorts/${photoFile}`,
+      portraitUrl: assetUrl(`/assets/consorts/${photoFile}`),
       ...(initialFactionId ? { initialFactionId } : {}),
       ...(eventOnly ? { eventOnly: true } : {}),
       initialAffection,

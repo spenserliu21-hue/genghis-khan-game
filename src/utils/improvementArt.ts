@@ -1,5 +1,6 @@
 import { IMPROVEMENT_ART, IMPROVEMENT_ART_STYLE_F } from '../data/assets';
 import type { CultureId, ImprovementType, MapStyleId } from '../types/game';
+import { assetUrl } from './assetPath';
 
 /**
  * 設施 3D 貼圖載入快取（9 種可建設施）。
@@ -77,7 +78,7 @@ export function getImprovementArtStyleDPath(
   type: ImprovementArtType,
   cultureId: CultureId = 'west_european',
 ): string {
-  return `/assets/improvements/d/${cultureId}/${type}.webp`;
+  return assetUrl(`/assets/improvements/d/${cultureId}/${type}.webp`);
 }
 
 /** 風格 F 某文化圈的專屬單棟圖路徑（下一批 104 張圖的落點）。 */
@@ -85,7 +86,7 @@ export function getImprovementArtCulturePath(
   type: ImprovementArtType,
   cultureId: CultureId,
 ): string {
-  return `/assets/improvements/f/${cultureId}/${type}.webp`;
+  return assetUrl(`/assets/improvements/f/${cultureId}/${type}.webp`);
 }
 
 /**

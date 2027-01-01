@@ -1,25 +1,26 @@
 import type { CultureId } from '../types/game';
+import { assetUrl } from './assetPath';
 
 /** 全部 13 文化圈與寢宮之 16:9 寫實宴會場景靜態圖路徑（1280×720 WebP）。
  * 目前已產出 8 大核心場景（蒙古、華北、華南、伊斯蘭、印度、日本、西歐、寢宮），
  * 其餘 6 文化圈共用最相近的核心場景圖，待日後補圖時可直接替換對應路徑。 */
 export const BANQUET_SCENE_URLS: Record<CultureId, string> = {
-  mongol: '/assets/banquet/scenes/mongol.webp',
-  north_chinese: '/assets/banquet/scenes/north_chinese.webp',
-  south_chinese: '/assets/banquet/scenes/south_chinese.webp',
-  islamic: '/assets/banquet/scenes/islamic.webp',
-  indian: '/assets/banquet/scenes/indian.webp',
-  japanese: '/assets/banquet/scenes/japanese.webp',
-  southeast: '/assets/banquet/scenes/indian.webp',
-  west_european: '/assets/banquet/scenes/west_european.webp',
-  east_european: '/assets/banquet/scenes/west_european.webp',
-  byzantine: '/assets/banquet/scenes/islamic.webp',
-  egyptian: '/assets/banquet/scenes/islamic.webp',
-  north_european: '/assets/banquet/scenes/west_european.webp',
-  korean: '/assets/banquet/scenes/north_chinese.webp',
+  mongol: assetUrl('/assets/banquet/scenes/mongol.webp'),
+  north_chinese: assetUrl('/assets/banquet/scenes/north_chinese.webp'),
+  south_chinese: assetUrl('/assets/banquet/scenes/south_chinese.webp'),
+  islamic: assetUrl('/assets/banquet/scenes/islamic.webp'),
+  indian: assetUrl('/assets/banquet/scenes/indian.webp'),
+  japanese: assetUrl('/assets/banquet/scenes/japanese.webp'),
+  southeast: assetUrl('/assets/banquet/scenes/indian.webp'),
+  west_european: assetUrl('/assets/banquet/scenes/west_european.webp'),
+  east_european: assetUrl('/assets/banquet/scenes/west_european.webp'),
+  byzantine: assetUrl('/assets/banquet/scenes/islamic.webp'),
+  egyptian: assetUrl('/assets/banquet/scenes/islamic.webp'),
+  north_european: assetUrl('/assets/banquet/scenes/west_european.webp'),
+  korean: assetUrl('/assets/banquet/scenes/north_chinese.webp'),
 };
 
-export const BANQUET_BEDCHAMBER_SCENE_URL = '/assets/banquet/scenes/bedchamber.webp';
+export const BANQUET_BEDCHAMBER_SCENE_URL = assetUrl('/assets/banquet/scenes/bedchamber.webp');
 
 /** 場景底圖載入失敗時的相近核心文化回退表。 */
 export const BANQUET_SCENE_FALLBACK_CULTURE: Record<CultureId, CultureId> = {
@@ -44,8 +45,8 @@ export function getBanquetSceneImageUrl(culture: CultureId): string {
 
 export function getBanquetSceneVideoCandidates(culture: CultureId | 'bedchamber'): string[] {
   return [
-    `/assets/banquet/videos/${culture}.mp4`,
-    `/assets/banquet/videos/${culture}.webm`,
+    assetUrl(`/assets/banquet/videos/${culture}.mp4`),
+    assetUrl(`/assets/banquet/videos/${culture}.webm`),
   ];
 }
 
@@ -63,18 +64,18 @@ export function getConsortVideoCandidates(
   consortName?: string
 ): string[] {
   const candidates: string[] = [
-    `/assets/consorts/videos/${consortId}_${state}.mp4`,
-    `/assets/consorts/videos/${consortId}_${state}.webm`,
-    `/assets/consorts/videos/${consortId}.mp4`,
-    `/assets/consorts/videos/${consortId}.webm`,
+    assetUrl(`/assets/consorts/videos/${consortId}_${state}.mp4`),
+    assetUrl(`/assets/consorts/videos/${consortId}_${state}.webm`),
+    assetUrl(`/assets/consorts/videos/${consortId}.mp4`),
+    assetUrl(`/assets/consorts/videos/${consortId}.webm`),
   ];
   const trimmedName = consortName?.trim();
   if (trimmedName) {
     candidates.push(
-      `/assets/consorts/videos/${trimmedName}_${state}.mp4`,
-      `/assets/consorts/videos/${trimmedName}_${state}.webm`,
-      `/assets/consorts/videos/${trimmedName}.mp4`,
-      `/assets/consorts/videos/${trimmedName}.webm`
+      assetUrl(`/assets/consorts/videos/${trimmedName}_${state}.mp4`),
+      assetUrl(`/assets/consorts/videos/${trimmedName}_${state}.webm`),
+      assetUrl(`/assets/consorts/videos/${trimmedName}.mp4`),
+      assetUrl(`/assets/consorts/videos/${trimmedName}.webm`)
     );
   }
   return candidates;

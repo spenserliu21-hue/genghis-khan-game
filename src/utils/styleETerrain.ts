@@ -1,4 +1,5 @@
 import type { CultureId } from '../types/game';
+import { assetUrl } from './assetPath';
 
 /**
  * 風格 E · 文化分區繪畫地形（方案 b：合成總貼圖）。
@@ -26,19 +27,19 @@ import type { CultureId } from '../types/game';
 
 /** 13 個文化圈的分區地形質感貼圖（合成來源資產）。 */
 export const STYLE_E_ZONE_TILES: Record<CultureId, string> = {
-  mongol: '/assets/zones/mongol.webp',
-  north_chinese: '/assets/zones/north_chinese.webp',
-  south_chinese: '/assets/zones/south_chinese.webp',
-  islamic: '/assets/zones/islamic.webp',
-  indian: '/assets/zones/indian.webp',
-  japanese: '/assets/zones/japanese.webp',
-  southeast: '/assets/zones/southeast.webp',
-  west_european: '/assets/zones/west_european.webp',
-  east_european: '/assets/zones/east_european.webp',
-  byzantine: '/assets/zones/byzantine.webp',
-  egyptian: '/assets/zones/egyptian.webp',
-  north_european: '/assets/zones/north_european.webp',
-  korean: '/assets/zones/korean.webp',
+  mongol: assetUrl('/assets/zones/mongol.webp'),
+  north_chinese: assetUrl('/assets/zones/north_chinese.webp'),
+  south_chinese: assetUrl('/assets/zones/south_chinese.webp'),
+  islamic: assetUrl('/assets/zones/islamic.webp'),
+  indian: assetUrl('/assets/zones/indian.webp'),
+  japanese: assetUrl('/assets/zones/japanese.webp'),
+  southeast: assetUrl('/assets/zones/southeast.webp'),
+  west_european: assetUrl('/assets/zones/west_european.webp'),
+  east_european: assetUrl('/assets/zones/east_european.webp'),
+  byzantine: assetUrl('/assets/zones/byzantine.webp'),
+  egyptian: assetUrl('/assets/zones/egyptian.webp'),
+  north_european: assetUrl('/assets/zones/north_european.webp'),
+  korean: assetUrl('/assets/zones/korean.webp'),
 };
 
 /** 合成時分區貼圖疊在底圖上的透明度（底圖地理資訊仍透出）。 */

@@ -30,6 +30,7 @@ import type { GameState } from '../types/game';
 import { isLoyaltyExempt, RELATION_STATUS_LABELS } from '../types/game';
 import { GeneralDetailModal } from './GeneralDetailModal';
 import { FactionColorButton } from './FactionColorButton';
+import { assetUrl } from '../utils/assetPath';
 
 interface IntelligenceModalProps {
   state: GameState;
@@ -631,7 +632,7 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                               alt={g.name}
                               className="intel-mini-avatar"
                               onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
+                                (e.currentTarget as HTMLImageElement).src = assetUrl('/assets/portraits/custom/custom_01.svg');
                               }}
                             />
                             <button

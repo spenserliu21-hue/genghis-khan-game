@@ -4,6 +4,7 @@ import {
   type ConsortDatabaseEntry,
 } from '../data/consortDatabase';
 import type { ConsortTendency } from '../types/game';
+import { assetUrl } from './assetPath';
 
 const CONSORT_OVERRIDES_KEY = 'eurasia_conquest_consort_overrides_v1';
 
@@ -125,7 +126,7 @@ export function resolveConsortPortraitUrl(
     if (entryOv?.portraitDataUrl) return entryOv.portraitDataUrl;
     if (entry.portraitUrl) return entry.portraitUrl;
   }
-  return fallbackUrl ?? '/assets/consorts/consort_001.svg';
+  return fallbackUrl ?? assetUrl('/assets/consorts/consort_001.svg');
 }
 
 export function resolveConsortDisplay<

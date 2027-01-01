@@ -58,10 +58,11 @@ import {
   stopBanquetSpeech,
 } from '../utils/banquetVoice';
 import { BanquetStage } from './BanquetStage';
+import { assetUrl } from '../utils/assetPath';
 
 const SECRET_BEDCHAMBER_SLIDES = [
-  '/assets/consorts/JPG/224751_0.jpg',
-  '/assets/consorts/JPG/224752_0.jpg',
+  assetUrl('/assets/consorts/JPG/224751_0.jpg'),
+  assetUrl('/assets/consorts/JPG/224752_0.jpg'),
 ] as const;
 const SECRET_SLIDE_DURATION_MS = 10000;
 

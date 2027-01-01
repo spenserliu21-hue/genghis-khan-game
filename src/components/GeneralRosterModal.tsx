@@ -11,6 +11,7 @@ import {
 } from '../engine/gameEngine';
 import type { GameState } from '../types/game';
 import { isLoyaltyExempt } from '../types/game';
+import { assetUrl } from '../utils/assetPath';
 
 interface GeneralRosterModalProps {
   state: GameState;
@@ -427,7 +428,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                         alt={g.name}
                         className={`general-roster-avatar ${g.status === 'deceased' ? 'is-deceased' : ''}`}
                         onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
+                          (e.currentTarget as HTMLImageElement).src = assetUrl('/assets/portraits/custom/custom_01.svg');
                         }}
                       />
                       <div style={{ flex: 1, minWidth: 0 }}>

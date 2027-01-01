@@ -7,6 +7,7 @@ import { normalizeRelations } from '../engine/gameEngine';
 import { ensureCityWarehouse } from '../engine/militaryLogistics';
 import { defaultMonthForSeason, HALF_MONTH_LABELS } from './calendar';
 import { hexDistance } from './hex';
+import { assetUrl } from './assetPath';
 import type { City, CustomGeneralDraft, GameState, General, Unit } from '../types/game';
 
 export interface SaveSlotMeta {
@@ -21,6 +22,14 @@ export interface SaveSlotMeta {
 
 const STORAGE_PREFIX = 'eurasia_conquest_save_v1_';
 const CUSTOM_GENERALS_KEY = 'eurasia_conquest_custom_generals_v1';
+
+/**
+ * 舊存檔的 portraitUrl 是未加 base 的 '/assets/...'；Pages 部署後的新存檔則帶 base
+ *（'/genghis-khan-game/assets/...'）。遷移邏輯一律先還原為 '/assets/...' 形式處理，
+ * 最後再由 assetUrl() 加上 base，避免新舊混雜與重複加 base。
+ */
+const stripAssetBase = (url: string): string =>
+  url.replace(/^\/(?:[^/]+\/)?assets\//, '/assets/');
 export const AUTO_SAVE_SLOT = 'auto';
 export const MANUAL_SLOTS = ['slot1', 'slot2', 'slot3'] as const;
 
@@ -118,9 +127,9 @@ export function migrateGameState(raw: GameState): GameState {
     };
   }
 
-  const customPortraitByUrl = new Map(CUSTOM_PORTRAITS.map((p) => [p.url, p]));
+  const customPortraitByUrl = new Map(CUSTOM_PORTRAITS.map((p) => [stripAssetBase(p.url), p]));
   const historicalPortraitById = new Map(
-    HISTORICAL_GENERALS_400.map((hg) => [hg.id, hg.portraitUrl])
+    HISTORICAL_GENERALS_400.map((hg) => [hg.id, stripAssetBase(hg.portraitUrl)])
   );
 
   const generals: Record<string, General> = {};
@@ -137,7 +146,7 @@ export function migrateGameState(raw: GameState): GameState {
     const exempt = status === 'active' && Boolean(g.factionId) && (isRuler || role === 'royal');
     const gender = g.gender ?? 'male';
     const regionTag = g.regionTag ?? 'chinese';
-    let portraitUrl = g.portraitUrl ?? CUSTOM_PORTRAITS[0].url;
+    let portraitUrl = stripAssetBase(g.portraitUrl ?? CUSTOM_PORTRAITS[0].url);
     if (id === 'gen_416' && portraitUrl.endsWith('.svg')) {
       portraitUrl = '/assets/portraits/southeast.jpg';
     } else if (id === 'gen_449' && portraitUrl.endsWith('.svg')) {
@@ -157,9 +166,11 @@ export function migrateGameState(raw: GameState): GameState {
         const match =
           CUSTOM_PORTRAITS.find((cp) => cp.gender === gender && cp.region === regionTag) ??
           CUSTOM_PORTRAITS.find((cp) => cp.gender === gender);
-        if (match) portraitUrl = match.url;
+        if (match) portraitUrl = stripAssetBase(match.url);
       }
     }
+    // 遷移在本段結束前統一由 assetUrl() 加上 base（上方沿革轉換皆以 '/assets/...' 形式處理）。
+    portraitUrl = assetUrl(portraitUrl);
     generals[id] = {
       ...g,
       homeCityId: g.homeCityId ?? g.cityId,
@@ -238,11 +249,16 @@ export function migrateGameState(raw: GameState): GameState {
           ...f,
           culture: migrateLegacyCulture(id, f.culture) ?? f.culture,
           rulerPortraitUrl: (() => {
-            const rawUrl = f.rulerPortraitUrl ?? CUSTOM_PORTRAITS[0].url;
-            if (id === 'southeast' && rawUrl.endsWith('.svg')) return '/assets/portraits/southeast.jpg';
-            if (id === 'frontier' && rawUrl.endsWith('.svg')) return '/assets/portraits/frontier.jpg';
-            if (id === 'north_europe' && rawUrl.endsWith('.svg')) return '/assets/portraits/north_europe.jpg';
-            return rawUrl.replace(/^(\/assets\/portraits\/custom\/custom_\d{2})\.svg$/, '$1.jpg');
+            const rawUrl = stripAssetBase(f.rulerPortraitUrl ?? CUSTOM_PORTRAITS[0].url);
+            if (id === 'southeast' && rawUrl.endsWith('.svg'))
+              return assetUrl('/assets/portraits/southeast.jpg');
+            if (id === 'frontier' && rawUrl.endsWith('.svg'))
+              return assetUrl('/assets/portraits/frontier.jpg');
+            if (id === 'north_europe' && rawUrl.endsWith('.svg'))
+              return assetUrl('/assets/portraits/north_europe.jpg');
+            return assetUrl(
+              rawUrl.replace(/^(\/assets\/portraits\/custom\/custom_\d{2})\.svg$/, '$1.jpg')
+            );
           })(),
           prestige: typeof f.prestige === 'number' ? f.prestige : 50,
           modifiers: Array.isArray(f.modifiers) ? f.modifiers : [],

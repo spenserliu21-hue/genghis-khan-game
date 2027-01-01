@@ -75,6 +75,7 @@ import type {
   TaxRate,
   UnitType,
 } from '../types/game';
+import { assetUrl } from '../utils/assetPath';
 
 export type DrawerMode = 'inspect' | 'cities' | 'units' | 'caravans';
 
@@ -1282,7 +1283,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         src={g.portraitUrl || RULER_PORTRAITS[tileCity.factionId]}
                         alt={g.name}
                         onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
+                          (e.currentTarget as HTMLImageElement).src = assetUrl('/assets/portraits/custom/custom_01.svg');
                         }}
                       />
                       <div style={{ minWidth: 0 }}>
@@ -1319,7 +1320,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           src={g.portraitUrl}
                           alt={g.name}
                           onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
+                            (e.currentTarget as HTMLImageElement).src = assetUrl('/assets/portraits/custom/custom_01.svg');
                           }}
                         />
                         <div style={{ minWidth: 0 }}>
@@ -1629,7 +1630,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             src={g.portraitUrl || RULER_PORTRAITS[tileCity.factionId]}
                             alt={g.name}
                             onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
+                              (e.currentTarget as HTMLImageElement).src = assetUrl('/assets/portraits/custom/custom_01.svg');
                             }}
                           />
                           <div style={{ flex: 1, minWidth: 0 }}>

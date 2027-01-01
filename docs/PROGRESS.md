@@ -500,7 +500,7 @@ npm run dev
 - L5：興文振武攻防修正到期改 `state.turn + TURNS_PER_SEASON`（原硬編碼 +6）。
 - L6：AI 無可解節點且 CP > 300 時頒行興文振武（原僅全樹解鎖後才頒行）；每季 1 次與 CP ≥ 150 的把關不變。
 - L7：無城勢力仍有野戰部隊時照算軍糧消耗與斷糧懲罰（僅既無城又無野戰部隊時跳過）。
-- L8：金 40 拆除未指定格時改拆最近的（原拆最遠的）；不限次數（收費與次數上限二選一、已選收費，不另加限制）。注意：金 40 拆除路徑目前無 UI 入口（僅測試呼叫），玩家介面走免費工作隊拆除；是否接進都市 UI 待使用者決定。
+- L8：金 40 拆除未指定格時改拆最近的（原拆最遠的）；不限次數（收費與次數上限二選一、已選收費，不另加限制）。金 40 拆除 UI 入口已於 2027-01-01 接進都市 UI（見下節）。
 - L9：供需浮動夾值 0.72–1.45 不動（使用者已定案；頂端單季庫存到不了是固有特性）。
 - L10：領域被動不均不動（平衡設計觀察，無明確正確修法；改動會動已定數字）。
 - L11：SPEC 宴飲數字同步新制（§2.4.1、指令表、§4）：將軍每人金 100、妃子每人金 500，每勢力每回合限 1 次，同房受孕 80%、懷孕期 18 回合（3 季）後誕生；舊 `holdBanquet` 已停用。
@@ -521,3 +521,12 @@ npm run dev
 - 支援改動（不動規則）：`CityIncomePreview` 新增 `nearbyCaravanserais／nearbyCanals／nearbyHorseBreedings／nearbyCitadels`（選填，舊存檔沿用 0），`calculateCityPreview` 回傳四種特殊設施分項數量；新增純函式 `getDemolishableImprovements(preview)`（只列數量 > 0 的種類，固定順序農→要塞），供面板與測試共用。
 - 不動：拆除費用金 40、次數不限、未指定格拆最近的；免費工作隊拆除（扣 AP 1）原樣保留，兩條路並存。
 - 測試：`sprint3CultureAndDomestic.test.ts` 新增「都市金 40 拆除 UI 入口」5 項（選項清單過濾／順序／標籤、特殊設施分項數量、UI 路徑不帶 tileKey 拆最近＋扣金 40、金 39 拒絕且狀態不動、無該類設施拒絕並報出名稱）；全套測試 971 項通過（65 檔；基準 966＋新增 5），`npx tsc -b` 0 錯誤、`npm run build` 通過（僅既有 chunk 過大警告）。
+
+### GitHub Pages 部署（2027-01-01，使用者決定要部署；基底 81a4d4c）
+- 新增 `.github/workflows/deploy-pages.yml`：push 到 main 或手動觸發即部署；checkout → setup-node 20（cache npm）→ `npm ci` → `GITHUB_PAGES=true npm run build` → upload-pages-artifact（dist）→ deploy-pages。permissions：contents: read、pages: write、id-token: write。啟用步驟：推上 main 後，到 repo Settings → Pages → Build and deployment → Source 選「GitHub Actions」，之後每次推 main 自動部署；站址 https://<user>.github.io/genghis-khan-game/。
+- `vite.config.ts`：`GITHUB_PAGES=true` 時 base 為 `/genghis-khan-game/`，否則 `/`；本機開發（`npm run dev`）與本機建置不受影響。為此新增 `@types/node`（devDependency，vite.config 需 `process.env` 型別）。
+- 靜態資源路徑：Vite 的 base 不改寫執行期字串（public/ 下的 '/assets/...' 全為硬編碼絕對路徑，約 900 處），故新增 `src/utils/assetPath.ts` 的 `assetUrl()`（`import.meta.env.BASE_URL` 加上路徑；本機與測試環境 BASE_URL 為 '/'，回傳值與原字串相同），並套用到全部執行期定義點：`data/assets.ts`（文化／設施／事件／橫幅／君主／自訂頭像／地圖風格貼圖）、`data/cultureTree.ts`（節點 artPath）、`data/consortDatabase.ts`（后妃 portraitUrl）、`utils/battlefieldArt.ts`、`utils/banquetMedia.ts`、`utils/unitArt.ts`、`utils/improvementArt.ts`、`utils/styleETerrain.ts`、元件 onError 備援頭像（InspectorPanel／IntelligenceModal／GeneralRosterModal／GeneralDetailModal）、BanquetModal 彩蛋圖、`utils/consortPhotoStore.ts`（備援頭像）。
+- `src/data/generals400.ts`（生成檔，不可直接重生成——SPEC 仍寫 500 人，生成檔已有 600 人與重評，執行會抹掉）：600 個 portraitUrl 改為 `assetUrl(...)` 呼叫；`scripts/generate-generals400.mjs` 同步改為生成此形式（header 加 import、輸出時 regex 替換；僅以 `node --check` 驗語法，未執行），待 SPEC 寫回 600 人後重生成仍保留。
+- `src/utils/storage.ts` 舊存檔遷移：新增 `stripAssetBase()`——遷移邏輯先把新舊兩種 portraitUrl 還原為 '/assets/...' 形式處理（沿革轉換 .svg→.jpg、gen_416／449／480 特例、customPortraitByUrl／historicalPortraitById 比對），結束前統一由 `assetUrl()` 加 base，避免重複加 base；`rulerPortraitUrl` 同理。
+- 驗證：全套測試 975 項通過（65 檔；基準 971＋新增 4，見 M7），`npx tsc -b` 0 錯誤；本機建置通過（dist/index.html 用 `/assets/...`）；`GITHUB_PAGES=true npm run build` 通過（dist/index.html 用 `/genghis-khan-game/assets/...`，JS 內 assetUrl 的 base 常數為 `/genghis-khan-game/`）；另以本機靜態伺服器把 Pages 版 dist 掛在 `/genghis-khan-game/` 下實測，首頁、文化圖、頭像、事件圖、地圖皆回 200。
+

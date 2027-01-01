@@ -32,6 +32,7 @@ import { getDebutAge } from '../engine/royalFamily';
 import { ACQUIRED_TRAIT_META, NEMESIS_KIND_LABELS } from '../engine/warProgression';
 import type { AptitudeGrade, GameState, UnitAptitudes } from '../types/game';
 import { isLoyaltyExempt } from '../types/game';
+import { assetUrl } from '../utils/assetPath';
 
 interface GeneralDetailModalProps {
   state: GameState;
@@ -240,7 +241,7 @@ export const GeneralDetailModal: React.FC<GeneralDetailModalProps> = ({
               alt={general.name}
               className="general-detail-avatar"
               onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = '/assets/portraits/custom/custom_01.svg';
+                (e.currentTarget as HTMLImageElement).src = assetUrl('/assets/portraits/custom/custom_01.svg');
               }}
             />
             <div className="general-detail-hero-info">

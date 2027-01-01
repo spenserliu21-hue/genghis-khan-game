@@ -1,4 +1,5 @@
 import type { GrandBattleMode, GrandTerrain } from '../engine/grandBattle';
+import { assetUrl } from './assetPath';
 
 export type BattlefieldSceneId =
   | 'siege_large'
@@ -35,12 +36,12 @@ export type BattlefieldPropId =
 
 /** 路線 B：6 張 1600×900 電影級 Style 1 寫實戰場大圖 */
 export const BATTLEFIELD_SCENES: Record<BattlefieldSceneId, string> = {
-  siege_large: '/assets/battlefield/scenes/siege_large.webp',
-  siege_small: '/assets/battlefield/scenes/siege_small.webp',
-  field: '/assets/battlefield/scenes/field.webp',
-  river_ford: '/assets/battlefield/scenes/river_ford.webp',
-  naval_sea: '/assets/battlefield/scenes/naval_sea.webp',
-  naval_landing: '/assets/battlefield/scenes/naval_landing.webp',
+  siege_large: assetUrl('/assets/battlefield/scenes/siege_large.webp'),
+  siege_small: assetUrl('/assets/battlefield/scenes/siege_small.webp'),
+  field: assetUrl('/assets/battlefield/scenes/field.webp'),
+  river_ford: assetUrl('/assets/battlefield/scenes/river_ford.webp'),
+  naval_sea: assetUrl('/assets/battlefield/scenes/naval_sea.webp'),
+  naval_landing: assetUrl('/assets/battlefield/scenes/naval_landing.webp'),
 };
 
 /** 依戰場模式與城市規模取得對應的電影級底圖 URL */
@@ -62,31 +63,31 @@ export function getBattlefieldSceneUrl(mode: GrandBattleMode, cityScale = 3): st
 
 /** Style 1：日光黃金時刻寫實風 — 12 張無縫地形材質貼圖 */
 export const BATTLEFIELD_TEXTURES: Record<BattlefieldTextureId, string> = {
-  plains: '/assets/battlefield/textures/plains.webp',
-  hill: '/assets/battlefield/textures/hill.webp',
-  highland: '/assets/battlefield/textures/highland.webp',
-  forest: '/assets/battlefield/textures/forest.webp',
-  marsh: '/assets/battlefield/textures/marsh.webp',
-  beach: '/assets/battlefield/textures/beach.webp',
-  river: '/assets/battlefield/textures/river.webp',
-  ocean: '/assets/battlefield/textures/ocean.webp',
-  shoal: '/assets/battlefield/textures/shoal.webp',
-  moat: '/assets/battlefield/textures/moat.webp',
-  courtyard: '/assets/battlefield/textures/courtyard.webp',
-  stone: '/assets/battlefield/textures/stone.webp',
+  plains: assetUrl('/assets/battlefield/textures/plains.webp'),
+  hill: assetUrl('/assets/battlefield/textures/hill.webp'),
+  highland: assetUrl('/assets/battlefield/textures/highland.webp'),
+  forest: assetUrl('/assets/battlefield/textures/forest.webp'),
+  marsh: assetUrl('/assets/battlefield/textures/marsh.webp'),
+  beach: assetUrl('/assets/battlefield/textures/beach.webp'),
+  river: assetUrl('/assets/battlefield/textures/river.webp'),
+  ocean: assetUrl('/assets/battlefield/textures/ocean.webp'),
+  shoal: assetUrl('/assets/battlefield/textures/shoal.webp'),
+  moat: assetUrl('/assets/battlefield/textures/moat.webp'),
+  courtyard: assetUrl('/assets/battlefield/textures/courtyard.webp'),
+  stone: assetUrl('/assets/battlefield/textures/stone.webp'),
 };
 
 /** Style 1：日光黃金時刻寫實風 — 9 張 2.5D 斜俯視去背物件圖 */
 export const BATTLEFIELD_PROPS: Record<BattlefieldPropId, string> = {
-  forest_grove: '/assets/battlefield/props/forest_grove.webp',
-  highland_crag: '/assets/battlefield/props/highland_crag.webp',
-  bridge: '/assets/battlefield/props/bridge.webp',
-  wall: '/assets/battlefield/props/wall.webp',
-  gate: '/assets/battlefield/props/gate.webp',
-  tower: '/assets/battlefield/props/tower.webp',
-  granary: '/assets/battlefield/props/granary.webp',
-  keep: '/assets/battlefield/props/keep.webp',
-  breached_rubble: '/assets/battlefield/props/breached_rubble.webp',
+  forest_grove: assetUrl('/assets/battlefield/props/forest_grove.webp'),
+  highland_crag: assetUrl('/assets/battlefield/props/highland_crag.webp'),
+  bridge: assetUrl('/assets/battlefield/props/bridge.webp'),
+  wall: assetUrl('/assets/battlefield/props/wall.webp'),
+  gate: assetUrl('/assets/battlefield/props/gate.webp'),
+  tower: assetUrl('/assets/battlefield/props/tower.webp'),
+  granary: assetUrl('/assets/battlefield/props/granary.webp'),
+  keep: assetUrl('/assets/battlefield/props/keep.webp'),
+  breached_rubble: assetUrl('/assets/battlefield/props/breached_rubble.webp'),
 };
 
 /** 20 種戰場地形對應的無縫紋理貼圖 */
