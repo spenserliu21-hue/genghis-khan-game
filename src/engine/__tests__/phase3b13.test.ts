@@ -80,9 +80,9 @@ describe('Phase 3B-13: roster 500, skill alignment', () => {
     expect(byRegion('east_europe')).toBe(38);
     expect(byRegion('north_europe')).toBe(39);
     expect(byRegion('west_europe')).toBe(46);
-    // v10：穆瓦希德 39 位（factionId 計 29 位，2 位開局在野＋8 位（後）在野無 factionId）、
+    // v10：穆瓦希德 39 位（factionId 計 30 位，1 位開局在野＋8 位（後）在野無 factionId）、
     // 馬里 37 位（v10 補充史詩口傳 16 位：factionId 計 31 位，4 位開局在野＋2 位（後）在野無 factionId）
-    expect(byFaction('almohad')).toBe(29);
+    expect(byFaction('almohad')).toBe(30);
     expect(byFaction('mali')).toBe(31);
     expect(byRegion('north_africa')).toBe(39);
     expect(byRegion('west_africa')).toBe(37);
@@ -115,6 +115,7 @@ describe('Phase 3B-13: roster 500, skill alignment', () => {
       'loyalty', 'isRuler', 'title', 'aptitudes', 'traits', 'traitNote',
     ] as const;
     // 開局現役卻誤駐他國城市的 20 位已知資料錯配，已修正改駐己方都市。
+    // 2027-01-01 零現役城補駐城（使用者點頭）：金允侯、趙沖自開城移駐慶州。
     const fixedStation = new Set([
       '嚴實', '張柔',
       '薩迦·班智達',
@@ -123,6 +124,7 @@ describe('Phase 3B-13: roster 500, skill alignment', () => {
       '塔瑪爾女王', '喬治四世', '扎卡雷·姆哈爾格爾澤利', '利奧一世',
       '狄奧多爾一世·拉斯卡利斯', '阿萊克修斯一世·科穆寧',
       '狄奧多爾·科穆寧·杜卡斯', '伊凡·扎卡良',
+      '金允侯', '趙沖',
     ]);
     // 2026-12-25 13 世紀名將重評：明確核准上調數值／適性者放行數值欄位檢查
     const rebalancedStats = new Set([

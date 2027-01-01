@@ -701,14 +701,14 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     expect(byName.get('威廉·馬歇爾')!.combat).toBe(94);
     expect(byName.get('休伯特·德·伯格')!.aptitudes.naval).toBe('S');
     expect(byName.get('瓦爾德馬二世')!.aptitudes.naval).toBe('S');
-    // 開局可用人數：211 → 239（600 名冊擴充）→ 250（v10：穆瓦希德開局現役 3 位、馬里 8 位）→ 261（v10 補充史詩口傳：馬里現役 +11 位）
+    // 開局可用人數：211 → 239（600 名冊擴充）→ 250（v10：穆瓦希德開局現役 3 位、馬里 8 位）→ 261（v10 補充史詩口傳：馬里現役 +11 位）→ 262（v10 補充移駐：阿卜杜·哈克一世在野→現役）
     const state = createInitialGameState('mongol');
     const generals = Object.values(state.generals);
-    expect(generals.filter((g) => g.status === 'active')).toHaveLength(261);
+    expect(generals.filter((g) => g.status === 'active')).toHaveLength(262);
     // 北歐現役：15 → 18
     expect(generals.filter((g) => g.factionId === 'north_europe' && g.status === 'active')).toHaveLength(18);
-    // v10：穆瓦希德開局現役 3 位（納賽爾、阿布·穆罕默德、阿布·阿巴斯）、馬里 19 位（8 位＋史詩口傳 11 位）
-    expect(generals.filter((g) => g.factionId === 'almohad' && g.status === 'active')).toHaveLength(3);
+    // v10：穆瓦希德開局現役 4 位（納賽爾、阿布·穆罕默德、阿布·阿巴斯、阿卜杜·哈克一世）、馬里 19 位（8 位＋史詩口傳 11 位）
+    expect(generals.filter((g) => g.factionId === 'almohad' && g.status === 'active')).toHaveLength(4);
     expect(generals.filter((g) => g.factionId === 'mali' && g.status === 'active')).toHaveLength(19);
     // v10：兩新勢力君主皆為開局現役君主
     const nasir = byName.get('穆罕默德·納賽爾')!;

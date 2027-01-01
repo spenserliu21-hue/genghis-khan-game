@@ -127,16 +127,16 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
     expect(seOpening.length).toBe(9);
   });
 
-  it('raises faction-assigned generals to 616 (>= 340) and cuts wandering to 20', () => {
+  it('raises faction-assigned generals to 617 (>= 340) and cuts wandering to 19', () => {
     const state = createInitialGameState('mongol');
     const generals = Object.values(state.generals);
     const assigned = generals.filter((g) => g.factionId !== null);
     const wandering = generals.filter((g) => g.status === 'wandering');
     const active = generals.filter((g) => g.status === 'active');
     expect(assigned.length).toBeGreaterThanOrEqual(340);
-    expect(assigned.length).toBe(616);
-    expect(wandering.length).toBe(20);
-    expect(active.length).toBe(261);
+    expect(assigned.length).toBe(617);
+    expect(wandering.length).toBe(19);
+    expect(active.length).toBe(262);
   });
 
   it('leaves no J/K general wandering; only envoy 周達觀 stays factionless', () => {

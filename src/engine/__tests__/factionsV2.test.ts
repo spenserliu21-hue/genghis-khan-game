@@ -81,8 +81,8 @@ describe('Phase 3B-14 v10: Almohad + Mali (two new factions, West African circle
     expect(byName.get('阿克薩塔夫')).toBeDefined();
     expect(byName.get('阿布·賽義德·奧斯曼一世')).toBeDefined();
     expect(byName.get('阿布·賽義德·奧斯曼·伊本·亞格穆拉森')).toBeDefined();
-    // 傑內暫無駐城武將（設計允許，城市本身存在）
-    expect(HISTORICAL_GENERALS_400.filter((g) => g.cityId === 'djenne')).toHaveLength(0);
+    // 傑內現有 2 位駐城武將（2027-01-01 移駐：多·曼薩·格內莫·迪亞拉、曼詹·貝雷特）
+    expect(HISTORICAL_GENERALS_400.filter((g) => g.cityId === 'djenne')).toHaveLength(2);
   });
 
   it('adds 5 new specialties (44 total) with the intended seasons and values', () => {
