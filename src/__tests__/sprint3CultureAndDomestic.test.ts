@@ -61,7 +61,7 @@ import {
   getSearchableWanderingGenerals,
 } from '../engine/gameEngine';
 import { applyEncounterChoice } from '../engine/seasonalEncounters';
-import { applyBattleResultToState, createBattleSession } from '../engine/tacticalBattleSession';
+import { applyBattleResultToState, buildBattleFromWorldUnits, createBattleSession } from '../engine/tacticalBattleSession';
 import { migrateGameState } from '../utils/storage';
 import { getNeighbors, hexDistance, hexKey } from '../utils/hex';
 import type { CityIncomePreview, GameState, ImprovementType } from '../types/game';
@@ -445,6 +445,53 @@ describe('Sprint 3 — 勢力文化解鎖樹、都市多回合督建/研鑽、�
     expect(state.cities.zhongdu.defense).toBe(80);
     // 保留 import 引用
     expect(typeof applyEncounterChoice).toBe('function');
+  });
+
+  it('M7 開戰士氣：聲望 ≥80 +5、≤20 −5（戰術戰鬥，基準士氣 80）', () => {
+    const base = createInitialGameState('mongol');
+    const withUnits = (prestigeMongol: number, prestigeJin: number): GameState => ({
+      ...base,
+      factions: {
+        ...base.factions,
+        mongol: { ...base.factions.mongol, prestige: prestigeMongol },
+        jin: { ...base.factions.jin, prestige: prestigeJin },
+      },
+      units: {
+        ...base.units,
+        test_atk: {
+          id: 'test_atk',
+          name: '蒙古先鋒',
+          factionId: 'mongol',
+          type: 'mongol_light_cav',
+          col: 10,
+          row: 10,
+          ap: 4,
+          maxAp: 4,
+          strength: 3000,
+          homeCityId: 'karakorum',
+        },
+        test_def: {
+          id: 'test_def',
+          name: '金軍先鋒',
+          factionId: 'jin',
+          type: 'chinese_heavy_inf',
+          col: 11,
+          row: 10,
+          ap: 4,
+          maxAp: 4,
+          strength: 3000,
+          homeCityId: 'zhongdu',
+        },
+      },
+    });
+    const moraleOf = (s: GameState, id: string) =>
+      buildBattleFromWorldUnits(s, ['test_atk'], ['test_def'], 'field', 7).units[id].morale;
+    expect(moraleOf(withUnits(50, 50), 'test_atk')).toBe(80);
+    expect(moraleOf(withUnits(50, 50), 'test_def')).toBe(80);
+    expect(moraleOf(withUnits(80, 20), 'test_atk')).toBe(85);
+    expect(moraleOf(withUnits(80, 20), 'test_def')).toBe(75);
+    expect(moraleOf(withUnits(79, 21), 'test_atk')).toBe(80);
+    expect(moraleOf(withUnits(79, 21), 'test_def')).toBe(80);
   });
 
   it('妃子宴會文化啟迪：互動與答題觸發並寫回勢力文化點（每場限 1 次）', () => {

@@ -394,6 +394,53 @@ describe('締結同盟 ally', () => {
   });
 });
 
+describe('聲望加成 M7（階梯式，2027-01-01 使用者定案）', () => {
+  /** 只改蒙古聲望，其餘條件不變，隔離聲望加成。 */
+  function withPrestige(state: GameState, prestige: number): GameState {
+    return {
+      ...state,
+      factions: { ...state.factions, mongol: { ...state.factions.mongol, prestige } },
+    };
+  }
+
+  it('外交：每 ±10 點 ±3%，階梯式（55→0、65→+3），夾 ±15%', () => {
+    const state = mongolState();
+    const executor = idleMongolAt(state, 'karakorum');
+    const bonus = (prestige: number) =>
+      getDiplomacyChanceBreakdown(withPrestige(state, prestige), 'trade', 'jin', executor.id)
+        .prestigeBonus;
+    expect(bonus(50)).toBe(0);
+    expect(bonus(55)).toBe(0);
+    expect(bonus(59)).toBe(0);
+    expect(bonus(60)).toBe(3);
+    expect(bonus(65)).toBe(3);
+    expect(bonus(69)).toBe(3);
+    expect(bonus(70)).toBe(6);
+    expect(bonus(90)).toBe(12);
+    expect(bonus(100)).toBe(15);
+    expect(bonus(110)).toBe(15);
+    expect(bonus(45)).toBe(-3);
+    expect(bonus(40)).toBe(-3);
+    expect(bonus(39)).toBe(-6);
+    expect(bonus(30)).toBe(-6);
+    expect(bonus(20)).toBe(-9);
+    expect(bonus(0)).toBe(-15);
+  });
+
+  it('外交：聲望項與情勢項分開列示，total 仍含聲望加成', () => {
+    const state = mongolState();
+    const executor = idleMongolAt(state, 'karakorum');
+    const p50 = getDiplomacyChanceBreakdown(state, 'trade', 'jin', executor.id);
+    const p90 = getDiplomacyChanceBreakdown(withPrestige(state, 90), 'trade', 'jin', executor.id);
+    // 貿易無情勢加成：聲望 90 也不應混進 situationalBonus
+    expect(p50.situationalBonus).toBe(0);
+    expect(p90.situationalBonus).toBe(0);
+    expect(p90.prestigeBonus).toBe(12);
+    // total 含聲望加成，但受上限 90% 夾住
+    expect(p90.total).toBe(Math.min(90, p50.total + 12));
+  });
+});
+
 describe('議和停戰 truce', () => {
   it('非交戰狀態拒絕議和', () => {
     const state = mongolState();

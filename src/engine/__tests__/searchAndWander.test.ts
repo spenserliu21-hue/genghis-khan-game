@@ -380,6 +380,21 @@ describe('尋訪成功率明細 getSearchChanceBreakdown（UI 共用）', () => 
     const state = mongolState();
     expect(getSearchChanceBreakdown(state, 'no-such-city').total).toBe(0);
   });
+
+  it('M7 聲望：高於 50 每 +10 點 +2%，上限 +10%；50 以下不加', () => {
+    const state = mongolState();
+    const withPrestige = (prestige: number) => ({
+      ...state,
+      factions: { ...state.factions, mongol: { ...state.factions.mongol, prestige } },
+    });
+    // kerulen、無執行武將：基準 35，其餘加成皆為 0，只剩聲望差
+    expect(getSearchChanceBreakdown(withPrestige(50), 'kerulen').total).toBe(35);
+    expect(getSearchChanceBreakdown(withPrestige(55), 'kerulen').total).toBe(35);
+    expect(getSearchChanceBreakdown(withPrestige(60), 'kerulen').total).toBe(37);
+    expect(getSearchChanceBreakdown(withPrestige(90), 'kerulen').total).toBe(43);
+    expect(getSearchChanceBreakdown(withPrestige(100), 'kerulen').total).toBe(45);
+    expect(getSearchChanceBreakdown(withPrestige(40), 'kerulen').total).toBe(35);
+  });
 });
 
 describe('方案 A：隱藏人才池保留與延攬他城在野賢士', () => {

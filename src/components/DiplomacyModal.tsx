@@ -429,6 +429,10 @@ export const DiplomacyModal: React.FC<DiplomacyModalProps> = ({
                                       bd.strengthBonus !== 0
                                         ? ` ＋ 實力 ${bd.strengthBonus > 0 ? '+' : ''}${bd.strengthBonus}%`
                                         : ''
+                                    }${
+                                      bd.prestigeBonus !== 0
+                                        ? ` ＋ 聲望 ${bd.prestigeBonus > 0 ? '+' : ''}${bd.prestigeBonus}%`
+                                        : ''
                                     }，上限 ${bd.cap}%）`}
                               </span>
                               <span

@@ -7275,6 +7275,8 @@ export interface DiplomacyChanceBreakdown {
   /** 實力加成（僅共同出兵：盟友戰力與目標戰力比較，見
    * DIPLOMACY_JOINT_WAR_STRONG_ALLY_BONUS；其餘命令為 0） */
   strengthBonus: number;
+  /** 聲望加成（以 50 為基準，每 ±10 點 ±3%，夾 ±15%；階梯式，與 DESIGN.md 一致） */
+  prestigeBonus: number;
   /** 上限 */
   cap: number;
   /** 合計（已夾在 0～上限） */
@@ -7313,6 +7315,8 @@ export function getFactionPower(state: GameState, factionId: string): number {
  * - 聯姻：60% ＋ 政治×0.3%，上限 90%
  * - 共同出兵：50% ＋（關係−40）×0.5 ＋ 政治×0.3% ＋ 實力加成（Phase 3C-5：
  *   盟友戰力 ≥ 目標時 +15%、盟友戰力 < 目標×0.8 時 -20%，其餘 0%），上限 90%
+ * 另加聲望加成（所有命令皆適用）：以 50 為基準，每 ±10 點 ±3%（夾 ±15%），
+ * 階梯式（55→0、65→+3、45→−3），明細分開列示，不併入情勢加成。
  */
 export function getDiplomacyChanceBreakdown(
   state: GameState,
@@ -7327,6 +7331,7 @@ export function getDiplomacyChanceBreakdown(
     politicsBonus: 0,
     situationalBonus: 0,
     strengthBonus: 0,
+    prestigeBonus: 0,
     cap: 100,
     total: 100,
   };
@@ -7387,7 +7392,9 @@ export function getDiplomacyChanceBreakdown(
       break;
   }
   const actingPrestige = state.factions[actingFactionId]?.prestige ?? 50;
-  const prestigeBonus = Math.max(-15, Math.min(15, Math.round(((actingPrestige - 50) / 10) * 3)));
+  // M7（2027-01-01 使用者定案）：階梯式，每 ±10 點 ±3%，夾 ±15%。
+  // Math.floor 向下取整：55→0、65→+3；低於 50 同理，45→−3、39→−6。
+  const prestigeBonus = Math.max(-15, Math.min(15, Math.floor((actingPrestige - 50) / 10) * 3));
   const total = clamp(
     base + relationBonus + politicsBonus + situationalBonus + strengthBonus + prestigeBonus,
     0,
@@ -7397,8 +7404,9 @@ export function getDiplomacyChanceBreakdown(
     base,
     relationBonus,
     politicsBonus,
-    situationalBonus: situationalBonus + prestigeBonus,
+    situationalBonus,
     strengthBonus,
+    prestigeBonus,
     cap,
     total,
   };

@@ -512,7 +512,7 @@ npm run dev
 - db9a2b8 L13：分支 A 撤退備援鏈——本城鄰格無空格時先找撤退城鄰格，真的都沒有才疊到撤退城格。
 - db9a2b8 L17：督建完工優先用開工選定的格子（`CityConstructionJob.tileKey`，完工時驗格有效否則重選）。
 - db9a2b8 L20：戰術戰鬥回寫同步部曲傷兵／士氣——士氣取戰場殘值；傷兵依大會戰陸戰死傷比（亡 60%／傷 40%）由戰損推導新增（損失×40%），按兵力占比分攤並累加到既有傷兵，主帥部曲吃四捨五入差額（兵力與傷兵皆然）。
-- 未做：M7（聲望外交加成四捨五入——聲望細項數字未確認，不自行定數）。
+- M7：已於 2027-01-01 修復（使用者定案數字，見下節「M7 聲望細項數字定案與階梯式修復」）。
 - 驗證：全套測試 966 項通過（65 檔；基準 951＋新增 15），`npx tsc -b` 0 錯誤、`npm run build` 通過（JS 2,301.92 kB，僅既有 chunk 過大警告）。50 年模擬（1200 回合，1206→1256，315.3 秒，`vite-node scripts/sim50y-fix-4904fc6.ts`，數據 `/tmp/sim50y-fix-4904fc6.json`）：無 crash、無拋錯、0 健全性檢查失敗；野戰 271／攻城 180／跳過 9、易手 28、滅亡 4（東南亞 1212、大金 1214、高麗 1215、西夏 1227）、無統一；終局存活 9 勢力、人口 22.21M、金 1,556k、糧 271k、0 勢力斷糧；文化樹存活勢力共 232／252 節點、四領域多為 Lv.5（含商貿／學術 Lv.5）；CP 終值 18,202（無膨脹；L6 頒行消耗發揮作用）；0 糧懲罰 113 次、85.1% 回合至少一勢力低糧煞車；AI 買糧 1,180 次、1,279,150 石；糧價事件 109 次、事件乘數 0.76–1.48；完工 2,153、戰損降級 2。與 4904fc6 審查數據同量級、無異常偏離（單次運行變異範圍內；研鑽完成計數 0 為量測關鍵字漏判——快照顯示每期皆有 7–16 項研鑽進行中，實際有完成）。
 
 ### 都市金 40 拆除接進都市 UI（2027-01-01，使用者決定；基底 6b74697）
@@ -530,3 +530,8 @@ npm run dev
 - `src/utils/storage.ts` 舊存檔遷移：新增 `stripAssetBase()`——遷移邏輯先把新舊兩種 portraitUrl 還原為 '/assets/...' 形式處理（沿革轉換 .svg→.jpg、gen_416／449／480 特例、customPortraitByUrl／historicalPortraitById 比對），結束前統一由 `assetUrl()` 加 base，避免重複加 base；`rulerPortraitUrl` 同理。
 - 驗證：全套測試 975 項通過（65 檔；基準 971＋新增 4，見 M7），`npx tsc -b` 0 錯誤；本機建置通過（dist/index.html 用 `/assets/...`）；`GITHUB_PAGES=true npm run build` 通過（dist/index.html 用 `/genghis-khan-game/assets/...`，JS 內 assetUrl 的 base 常數為 `/genghis-khan-game/`）；另以本機靜態伺服器把 Pages 版 dist 掛在 `/genghis-khan-game/` 下實測，首頁、文化圖、頭像、事件圖、地圖皆回 200。
 
+### M7 聲望細項數字定案與階梯式修復（2027-01-01，使用者定案；基底 81a4d4c）
+- 定案數字（使用者 2027-01-01「照這樣定」）：外交每 ±10 點 ±3%，夾 ±15%；尋訪 50 以上每 +10 點 +2%，上限 +10%；開戰士氣 ≥80 +5、≤20 −5。DESIGN.md:63 原已如此記載。
+- 修復：外交由 `Math.round(((prestige−50)/10)*3)` 改為階梯式 `Math.floor((prestige−50)/10)*3`（夾 ±15%）：55→0（原 +2）、65→+3（原 +5）、45→−3、39→−6、90→+12、100→+15。注意：Math.floor 在負值側向下取整，41–49 點皆為 −3%（「每滿 10 點」嚴格讀法應為 0；若使用者要該讀法，改 `Math.trunc` 即可，僅此一行）。
+- `DiplomacyChanceBreakdown` 新增 `prestigeBonus` 欄位；聲望項不再併入 `situationalBonus`，外交視窗明細分開顯示「聲望 ±X%」（贈禮／宣戰不擲骰，prestigeBonus 記 0）。尋訪（已是 `Math.floor` 階梯）與開戰士氣（戰術 `tacticalBattleSession.ts`、大會戰 `grandBattle.ts` 皆已是 ≥80 +5／≤20 −5）皆符合定案數字，未動邏輯，只補釘選測試。
+- 測試（新增 4 項）：外交階梯邊界 16 值（50／55／59／60／65／69／70／90／100／110／45／40／39／30／20／0）與聲望／情勢分開列示（`diplomacy.test.ts`）；尋訪 50／55／60／90／100／40（`searchAndWander.test.ts`）；開戰士氣 50／80／20／79／21（`sprint3CultureAndDomestic.test.ts`，經 `buildBattleFromWorldUnits`）。
