@@ -131,10 +131,8 @@ describe('Full 676-general realistic oil-painting portraits', () => {
 
     const factions = Object.entries(RULER_PORTRAITS);
     expect(factions).toHaveLength(15);
-    // v10：君主頭像 15 項、磁碟上 13 張（穆瓦希德／馬里暫用花剌子模／德里圖佔位，共用檔案）
-    expect(rulerKeys).toHaveLength(13);
-    expect(RULER_PORTRAITS.almohad).toBe(RULER_PORTRAITS.khwarazm);
-    expect(RULER_PORTRAITS.mali).toBe(RULER_PORTRAITS.delhi);
+    // 君主頭像 15 項、磁碟上 15 張（含穆瓦希德／馬里專屬頭像）
+    expect(rulerKeys).toHaveLength(15);
     for (const [fid, url] of factions) {
       expect(url.endsWith('.jpg'), `faction ${fid} should be jpg: ${url}`).toBe(true);
       expect(

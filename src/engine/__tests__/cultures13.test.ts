@@ -589,8 +589,7 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     expect(Object.keys(CITY_BANNERS)).toHaveLength(14);
     for (const id of Object.keys(CULTURES)) {
       // Phase 3B-14：橫幅改用十三圈 3D 文化貼圖，不再是舊佔位圖
-      // v10：西非圈尚無專屬圖，暫用伊斯蘭圖佔位（已知缺口）
-      const expected = id === 'west_african' ? '/assets/cultures/islamic.webp' : `/assets/cultures/${id}.webp`;
+      const expected = `/assets/cultures/${id}.webp`;
       expect(CITY_BANNERS[id as keyof typeof CITY_BANNERS]).toBe(expected);
     }
     expect(CITY_BANNERS.north_european).toBe('/assets/cultures/north_european.webp');

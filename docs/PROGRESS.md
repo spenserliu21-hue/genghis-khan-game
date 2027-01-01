@@ -550,7 +550,7 @@ npm run dev
 - 特產 5 種：西非金礦 230／冬（尼亞尼）、阿特拉斯銀礦 170／夏（馬拉喀什）、摩洛哥皮革 150／春（非斯）、尼日河鹽 140／冬（傑內）、西非可樂果 120／秋（加奧）。新城繼承地區池：西非（金礦／鹽二選一）、北非（銀礦／皮革／橄欖銀礦／香料棉花）。錫吉勒馬薩寫進伊斯蘭圈新城名池。
 - 事件效果：新增 `makeGeneralLeaveFaction`（`src/engine/historicalEvents.ts`，借用 gameEngine 城市陷落段寫法：status → 'wandering'、factionId → null；供第二階段「索索叛亂」「基里納之戰」事件調用，本批不做事件本體）。
 - 地圖 7（風格 G）校準：8 座新城在 G 底圖上皆為陸地（以 G 調色盤實測校準，海岸線與 A／烤好地形一致：G 與烤好地形差異 1.87%、A 為 1.63%，屬取樣雜訊；馬拉喀什距海 2.2 格、阿爾及爾 1.0 格，與烤好地形完全一致；34 座舊城在 G 上亦全數為陸地，無需移動）。
-- 西非圈設施圖（2027-01-01 補齊）：`d/west_african/` 9 張（384×384，含農田）、`f/west_african/` 8 張（800×800），`scripts/deback-west-african.py` 以風格 E/F 去背流程（圓形羽化＋地面混色，地面色沙地 (217,184,120)；citadel 羽化起點 0.70、horse_breeding 0.75；不做亮度去背）處理，原圖備份 `~/workspace/imagine_media/west-african-buildings-originals/`；驗收角落 alpha 0、中央 255、邊緣 r~0.86 處標準 195–196／horse_breeding 140–141／citadel 117，與伊斯蘭圈參考圖一致。`improvementArt.ts` 的西非圈→伊斯蘭佔位對應移除，查圖邏輯改回西非圈本圖；D 版 13×9＝117 張→14×9＝126 張，F 版 13×8＝104 張→14×8＝112 張。仍暫用伊斯蘭圖佔位者：西非圈文化圖／城市橫幅／風格 E 區域貼圖、穆瓦希德／馬里君主頭像（khwarazm／delhi）、武將頭像池。
+- 西非圈設施圖（2027-01-01 補齊）：`d/west_african/` 9 張（384×384，含農田）、`f/west_african/` 8 張（800×800），`scripts/deback-west-african.py` 以風格 E/F 去背流程（圓形羽化＋地面混色，地面色沙地 (217,184,120)；citadel 羽化起點 0.70、horse_breeding 0.75；不做亮度去背）處理，原圖備份 `~/workspace/imagine_media/west-african-buildings-originals/`；驗收角落 alpha 0、中央 255、邊緣 r~0.86 處標準 195–196／horse_breeding 140–141／citadel 117，與伊斯蘭圈參考圖一致。`improvementArt.ts` 的西非圈→伊斯蘭佔位對應移除，查圖邏輯改回西非圈本圖；D 版 13×9＝117 張→14×9＝126 張，F 版 13×8＝104 張→14×8＝112 張。西非圈文化圖／城市橫幅／風格 E 區域貼圖／君主頭像／宴會場景已於 2027-01-01 補專屬圖（見下方「西非圈專屬圖」一節）；僅武將頭像池仍共用伊斯蘭 custom 圖。
 - 驗證：`npx tsc -b` 0 錯誤；全套測試 986 項通過（基準 975＋新增 11；含新檔 `factionsV2.test.ts`）；`npm run build` 通過。重生成前後 diff 對照：600 位舊將姓名／四維／駐城／卒年／頭像一個不少、60 位新將全數在內、零重名。
 - 50 年模擬（15 勢力，1200 回合，1206→1256，494.6 秒，`node scripts/run-sim-50y.mjs`，報表 `/tmp/sim50y-v2.md`）：無 crash、無拋錯；野戰 467／攻城 315／跳過 7、易手 63、滅亡 3（東南亞 1216、高麗 1218、西夏 1220）、無統一；終局存活 12 勢力、人口 21.95M、金 1.25M、糧 19.3萬；馬里 4→6 城、穆瓦希德 4→2 城，兩新勢力皆存活。唯一警告為經濟膨脹（6 存活勢力國庫金 ≥ 100,000，全圖總金 1,245,588），與 13 勢力基線中位數（總金 1,217,322）同量級，數字僅供參考、不作平衡結論。
 - 此 commit 不出 bundle（使用者拉完 final bundle 後再出）。
@@ -606,4 +606,13 @@ npm run dev
 - 流程：名單寫進 SPEC §N 後用生成器重生成（絕不手改生成檔）；生成器 EXPECTED_TOTAL 660→676。Diff 驗證（`/tmp/diff-verify-generals.mjs`）：660 位舊將姓名／四維／駐城／生卒／id／role／status／忠誠／性別／文化圈零差異、16 位新將全數在內、零重名、新將頭像檔皆存在、馬里 37／穆瓦希德 39。
 - 測試：新增 `epicGenerals.test.ts` 6 項（總數 676 零重名、16 位欄位完整、90+ 僅 2 位、舊 660 位抽檢不變與父子 99 組不變、開局現役馬里 19 位、3 位（後）1230 年出仕）；既有計數測試同步更新（cultures13／gameEngine／factionsV2／jkFactions／phase3b13／battlefieldArt／generalBiographies：660→676、馬里 21→37、factionId 計 17→31、243→259）。
 - 驗證：`npx tsc -b` 0 錯誤；全套測試 1015 項通過（68 檔；基準 1009＋新增 6）；`npm run build` 通過（僅既有 chunk 過大警告）。
+- 此 commit 不出 bundle（搭下一版 final bundle）。
+
+### 西非圈專屬圖補齊（2027-01-01，使用者說「你先畫」；基底 1252e77）
+- 6 張專屬圖（蘇丹—薩赫勒泥磚建築、尼日河、金鹽貿易；圖內無文字，皆人工看過）：文化圖 `public/assets/cultures/west_african.webp`（800×800）、城市橫幅備援 `public/assets/cities/west_african.jpg`（1344×756）、風格 E 區域貼圖 `public/assets/zones/west_african.webp`（1024×1024，薩赫勒稀樹草原＋尼日河支流＋土路）、穆瓦希德君主頭像 `public/assets/portraits/almohad.jpg`（1024×1024，馬格里布／安達盧西亞君主風）、馬里君主頭像 `public/assets/portraits/mali.jpg`（1024×1024，曼薩金飾風）、宴會場景 `public/assets/banquet/scenes/west_african.webp`（1280×720，泥磚宮殿夜宴、griot 史詩；原任務 4 處之外多補 1 張——宴會場景也曾是伊斯蘭佔位）。
+- 接線：`CULTURE_ART`／`CULTURE_BANNER_FALLBACK`／`RULER_PORTRAITS`（`src/data/assets.ts`）、`STYLE_E_ZONE_TILES`（`src/utils/styleETerrain.ts`）、`BANQUET_SCENE_URLS`／`BANQUET_SCENE_FALLBACK_CULTURE`（`src/utils/banquetMedia.ts`）的西非圈→伊斯蘭佔位對應全數移除。風格 E 合成總貼圖（`eurasia_style_e.jpg`）不重建（靜態、僅反映開局 34 城分區，且風格 E 已自選單隱藏），新貼圖只作合成來源資產。
+- 測試同步：`styleETerrain.test.ts`（分區貼圖 13→14 張）、`cultureArt.test.ts`（文化貼圖 13→14 張、橫幅全數專屬圖）、`cityBoard.test.ts`（看板圖 13→14 張）、`cultures13.test.ts`（橫幅）、`battlefieldArt.test.ts`（君主頭像 13→15 張、移除 almohad＝khwarazm／mali＝delhi 斷言）；宴會場景測試與橫幅備援測試不須改（本來就按磁碟實檔驗證）。
+- 原圖備份：`~/workspace/imagine_media/west-african-placeholders/`。
+- 驗證：`npx tsc -b` 0 錯誤；全套測試通過；`npm run build` 通過。
+- 仍是伊斯蘭佔位者：僅武將頭像池（西非圈武將共用 custom_17–23 等伊斯蘭標籤頭像，無逐人專屬頭像）。
 - 此 commit 不出 bundle（搭下一版 final bundle）。

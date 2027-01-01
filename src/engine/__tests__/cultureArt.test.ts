@@ -20,18 +20,16 @@ describe('culture art on the map (Phase 3B-14)', () => {
   it('provides a 3D culture art path for all 14 cultures', () => {
     expect(Object.keys(CULTURE_ART)).toHaveLength(14);
     for (const id of Object.keys(CULTURES)) {
-      // v10：西非圈尚無專屬圖，暫用伊斯蘭圖佔位（已知缺口，見 SPEC §5.2 第 6 條）
-      const expected = id === 'west_african' ? '/assets/cultures/islamic.webp' : `/assets/cultures/${id}.webp`;
+      const expected = `/assets/cultures/${id}.webp`;
       expect(CULTURE_ART[id as keyof typeof CULTURE_ART]).toBe(expected);
     }
   });
 
   it('has a real art file on disk for every culture', () => {
     const keys = Object.keys(artFiles);
-    // v10：西非圈尚無專屬圖（暫用伊斯蘭圖佔位），磁碟上只有 13 張文化貼圖
-    expect(keys).toHaveLength(13);
+    // 14 張文化貼圖全數在磁碟上（含西非圈專屬圖）
+    expect(keys).toHaveLength(14);
     for (const id of Object.keys(CULTURES)) {
-      if (id === 'west_african') continue;
       const hit = keys.find((k) => k.endsWith(`/cultures/${id}.webp`));
       expect(hit, `${id} 缺少貼圖檔 /assets/cultures/${id}.webp`).toBeTruthy();
       expect(typeof artFiles[hit!]).toBe('string');
@@ -42,8 +40,7 @@ describe('culture art on the map (Phase 3B-14)', () => {
     expect(Object.keys(CITY_BANNERS)).toHaveLength(14);
     for (const id of Object.keys(CULTURES)) {
       const banner = CITY_BANNERS[id as keyof typeof CITY_BANNERS];
-      // v10：西非圈橫幅暫用伊斯蘭圖佔位（已知缺口）
-      const expected = id === 'west_african' ? '/assets/cultures/islamic.webp' : `/assets/cultures/${id}.webp`;
+      const expected = `/assets/cultures/${id}.webp`;
       expect(banner).toBe(expected);
       // 已退場的中華／歐洲舊圖不再是任何文化圈的主視覺
       expect(banner).not.toContain('chinese.jpg');

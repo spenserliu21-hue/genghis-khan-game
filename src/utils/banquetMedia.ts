@@ -1,8 +1,8 @@
 import type { CultureId } from '../types/game';
 import { assetUrl } from './assetPath';
 
-/** 全部 13 文化圈與寢宮之 16:9 寫實宴會場景靜態圖路徑（1280×720 WebP）。
- * 目前已產出 8 大核心場景（蒙古、華北、華南、伊斯蘭、印度、日本、西歐、寢宮），
+/** 全部 14 文化圈與寢宮之 16:9 寫實宴會場景靜態圖路徑（1280×720 WebP）。
+ * 目前已產出 9 大核心場景（蒙古、華北、華南、伊斯蘭、印度、日本、西歐、西非、寢宮），
  * 其餘 6 文化圈共用最相近的核心場景圖，待日後補圖時可直接替換對應路徑。 */
 export const BANQUET_SCENE_URLS: Record<CultureId, string> = {
   mongol: assetUrl('/assets/banquet/scenes/mongol.webp'),
@@ -18,8 +18,8 @@ export const BANQUET_SCENE_URLS: Record<CultureId, string> = {
   egyptian: assetUrl('/assets/banquet/scenes/islamic.webp'),
   north_european: assetUrl('/assets/banquet/scenes/west_european.webp'),
   korean: assetUrl('/assets/banquet/scenes/north_chinese.webp'),
-  // v10: 西非圈尚無專屬場景，暫用伊斯蘭場景佔位。
-  west_african: assetUrl('/assets/banquet/scenes/islamic.webp'),
+  // v11: 西非圈專屬場景（泥磚宮殿夜宴、griot 史詩）。
+  west_african: assetUrl('/assets/banquet/scenes/west_african.webp'),
 };
 
 export const BANQUET_BEDCHAMBER_SCENE_URL = assetUrl('/assets/banquet/scenes/bedchamber.webp');
@@ -39,7 +39,7 @@ export const BANQUET_SCENE_FALLBACK_CULTURE: Record<CultureId, CultureId> = {
   egyptian: 'islamic',
   north_european: 'west_european',
   korean: 'north_chinese',
-  west_african: 'islamic',
+  west_african: 'west_african',
 };
 
 export function getBanquetSceneImageUrl(culture: CultureId): string {

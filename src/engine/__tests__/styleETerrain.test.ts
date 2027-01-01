@@ -46,12 +46,11 @@ describe('風格 E · 文化分區繪畫地形（方案 b：合成總貼圖）',
   it('has a zone tile for all 14 cultures, on disk', () => {
     expect(Object.keys(STYLE_E_ZONE_TILES)).toHaveLength(14);
     const keys = Object.keys(zoneFiles);
-    // v10：西非圈尚無專屬分區貼圖（暫用伊斯蘭圖佔位），磁碟上只有 13 張
-    expect(keys).toHaveLength(13);
+    // 14 張分區貼圖全數在磁碟上（含西非圈專屬貼圖）
+    expect(keys).toHaveLength(14);
     for (const id of Object.keys(CULTURES)) {
-      const expected = id === 'west_african' ? '/assets/zones/islamic.webp' : `/assets/zones/${id}.webp`;
+      const expected = `/assets/zones/${id}.webp`;
       expect(STYLE_E_ZONE_TILES[id as keyof typeof STYLE_E_ZONE_TILES]).toBe(expected);
-      if (id === 'west_african') continue;
       expect(
         keys.some((k) => k.endsWith(`/zones/${id}.webp`)),
         `${id} 缺少分區貼圖 /assets/zones/${id}.webp`,

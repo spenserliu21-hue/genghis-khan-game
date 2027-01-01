@@ -8,7 +8,7 @@ import { assetUrl } from './assetPath';
  * 1. 底圖：風格 E 歐亞大畫（`public/assets/maps/eurasia_style_e.jpg`
  *    的底圖來源，預覽圖 `風格E-大地圖樣本`），帶海岸線、河流、山脈
  *    等地理資訊；
- * 2. 分區貼圖：13 個文化圈各一張地形質感貼圖
+ * 2. 分區貼圖：14 個文化圈各一張地形質感貼圖
  *    （`public/assets/zones/<文化 id>.webp`，1024×1024，暖光固定
  *    左上），按開局 Voronoi 分區（34 座城為中心）以
  *    `STYLE_E_ZONE_ALPHA` 透明度疊在底圖上，分區邊界經高斯模糊
@@ -40,8 +40,8 @@ export const STYLE_E_ZONE_TILES: Record<CultureId, string> = {
   egyptian: assetUrl('/assets/zones/egyptian.webp'),
   north_european: assetUrl('/assets/zones/north_european.webp'),
   korean: assetUrl('/assets/zones/korean.webp'),
-  // v10: 西非圈尚無專屬分區貼圖，暫用伊斯蘭貼圖佔位（風格 E/F 已自選單隱藏）。
-  west_african: assetUrl('/assets/zones/islamic.webp'),
+  // v11: 西非圈專屬分區貼圖（薩赫勒稀樹草原、尼日河支流；風格 E/F 已自選單隱藏）。
+  west_african: assetUrl('/assets/zones/west_african.webp'),
 };
 
 /** 合成時分區貼圖疊在底圖上的透明度（底圖地理資訊仍透出）。 */
