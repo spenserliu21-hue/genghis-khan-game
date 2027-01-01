@@ -782,6 +782,24 @@ describe('分支效果', () => {
       (g) => g.factionId === 'mongol' && g.cityId === 'xingqing' && g.status === 'active'
     );
     expect(defected.length).toBeGreaterThan(0);
+    // 滅國清理：西夏國庫歸零且半數繳獲給蒙古、無殘留領土格、蒙古仍僅 1 位君主
+    expect(agree.state.factions['xia'].gold).toBe(0);
+    expect(agree.state.factions['xia'].food).toBe(0);
+    expect(agree.state.factions['xia'].rulerName).toBe('（已滅亡）');
+    expect(agree.state.factions['mongol'].gold).toBe(
+      s.factions['mongol'].gold + Math.round(s.factions['xia'].gold * 0.5)
+    );
+    expect(agree.state.factions['mongol'].food).toBe(
+      s.factions['mongol'].food + Math.round(s.factions['xia'].food * 0.5)
+    );
+    expect(
+      Object.values(agree.state.tiles).filter((t) => t.ownerFactionId === 'xia')
+    ).toHaveLength(0);
+    expect(
+      Object.values(agree.state.generals).filter(
+        (g) => g.factionId === 'mongol' && g.status === 'active' && g.isRuler
+      )
+    ).toHaveLength(1);
     const refuse = ev('EV-08').apply(s, 'mongol', 'A', rngVal(0.9));
     expect(Object.values(refuse.state.cities).filter((c) => c.factionId === 'xia')).toHaveLength(
       xiaCityCount

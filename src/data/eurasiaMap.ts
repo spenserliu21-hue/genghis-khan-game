@@ -97,11 +97,11 @@ function generateEurasiaTerrain(cols: number, rows: number): Record<string, Terr
   // Caucasus Darial pass
   carvePass(88, 50, 91, 56, 'hills');
   // Pamir / Tianshan Silk Road pass (Samarkand <-> Dunhuang)
-  carvePass(118, 52, 134, 50, 'steppe');
-  carvePass(134, 50, 152, 48, 'desert');
+  carvePass(118, 52, 134, 51, 'steppe');
+  carvePass(134, 51, 165, 54, 'desert');
   // Hexi Corridor (Dunhuang <-> Xingqing <-> Taiyuan)
-  carvePass(152, 48, 171, 47, 'steppe');
-  carvePass(171, 47, 184, 49, 'hills');
+  carvePass(165, 54, 177, 56, 'steppe');
+  carvePass(177, 56, 185, 57, 'hills');
   // Sichuan / Qinling / Yangtze south corridor (Chengdu <-> Xiangyang)
   carvePass(177, 69, 185, 69, 'hills');
   // Khyber Pass (Samarkand <-> Lahore)
@@ -339,8 +339,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'karakorum',
     name: '哈拉和林',
-    col: 166,
-    row: 36,
+    col: 172,
+    row: 44,
     factionId: 'mongol',
     culture: 'mongol',
     scale: 5,
@@ -354,8 +354,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'kerulen',
     name: '克魯倫',
-    col: 180,
-    row: 35,
+    col: 183,
+    row: 45,
     factionId: 'mongol',
     culture: 'mongol',
     scale: 5,
@@ -371,8 +371,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'zhongdu',
     name: '中都',
-    col: 193,
-    row: 45,
+    col: 190,
+    row: 55,
     factionId: 'jin',
     culture: 'north_chinese',
     scale: 3,
@@ -386,8 +386,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'taiyuan',
     name: '太原',
-    col: 184,
-    row: 49,
+    col: 185,
+    row: 57,
     factionId: 'jin',
     culture: 'north_chinese',
     scale: 2,
@@ -401,8 +401,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'bianjing',
     name: '汴京',
-    col: 187,
-    row: 54,
+    col: 188,
+    row: 61,
     factionId: 'jin',
     culture: 'north_chinese',
     scale: 4,
@@ -465,8 +465,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'xingqing',
     name: '興慶',
-    col: 171,
-    row: 47,
+    col: 177,
+    row: 56,
     factionId: 'xia',
     culture: 'north_chinese',
     scale: 1,
@@ -480,8 +480,8 @@ export const CITY_SEEDS: CitySeed[] = [
   {
     id: 'dunhuang',
     name: '敦煌',
-    col: 152,
-    row: 48,
+    col: 165,
+    row: 54,
     factionId: 'xia',
     culture: 'north_chinese',
     scale: 1,
@@ -1085,11 +1085,13 @@ export const EURASIA_RIVERS: RiverDef[] = [
     id: 'yellow_river',
     name: '黃河',
     points: [
-      { col: 164, row: 50 },
-      { col: 171, row: 47 },
-      { col: 178, row: 47 },
-      { col: 187, row: 54 },
-      { col: 194, row: 50 },
+      { col: 170, row: 59 },
+      { col: 177, row: 56 },
+      { col: 180, row: 53 },
+      { col: 184, row: 56 },
+      { col: 184, row: 60 },
+      { col: 188, row: 61 },
+      { col: 194, row: 58 },
     ],
   },
   {
@@ -1108,11 +1110,11 @@ export const EURASIA_RIVERS: RiverDef[] = [
     id: 'onon_kerulen',
     name: '斡難－克魯倫河',
     points: [
-      { col: 162, row: 37 },
-      { col: 166, row: 36 },
-      { col: 174, row: 36 },
-      { col: 180, row: 35 },
-      { col: 188, row: 34 },
+      { col: 168, row: 44 },
+      { col: 172, row: 44 },
+      { col: 178, row: 45 },
+      { col: 183, row: 45 },
+      { col: 188, row: 44 },
     ],
   },
   {
@@ -1383,7 +1385,7 @@ export function buildEurasiaWorld(playerFactionId: string): {
     [45, 22],  // Scandinavia / Baltic (amber_honey)
     [130, 18], // Western Siberia (siberian_sable)
     [175, 18], // Eastern Siberia (siberian_sable)
-    [164, 38], // Near Karakorum (wild horses)
+    [170, 45], // Near Karakorum (wild horses)
     [193, 67], // Near Linan (silk)
     [175, 70], // Near Chengdu (tea)
     [30, 44],  // Near Paris (wine/wool)

@@ -314,17 +314,17 @@ describe('SE-01 五穀豐登', () => {
 describe('SE-02 草原白災', () => {
   it('條件：冬季草原／苔原都市成立；冬季平原、夏季草原、他勢力都市皆不成立', () => {
     const winter = withSeason(mongolState(), 'winter');
-    const steppe = setTile(winter, 166, 36, { terrain: 'steppe' });
+    const steppe = setTile(winter, 172, 44, { terrain: 'steppe' });
     expect(enc('SE-02').condition(steppe, 'mongol', 'karakorum')).toBe(true);
-    const tundra = setTile(winter, 166, 36, { terrain: 'tundra' });
+    const tundra = setTile(winter, 172, 44, { terrain: 'tundra' });
     expect(enc('SE-02').condition(tundra, 'mongol', 'karakorum')).toBe(true);
-    expect(enc('SE-02').condition(winter, 'mongol', 'karakorum')).toBe(false); // 哈拉和林為森林
-    expect(enc('SE-02').condition(withSeason(setTile(mongolState(), 166, 36, { terrain: 'steppe' }), 'summer'), 'mongol', 'karakorum')).toBe(false);
+    expect(enc('SE-02').condition(winter, 'mongol', 'karakorum')).toBe(false); // 哈拉和林為丘陵
+    expect(enc('SE-02').condition(withSeason(setTile(mongolState(), 172, 44, { terrain: 'steppe' }), 'summer'), 'mongol', 'karakorum')).toBe(false);
     expect(enc('SE-02').condition(steppe, 'jin', 'karakorum')).toBe(false);
   });
 
   it('效果：糧 -30%（以本季糧食收入計，扣到 0 為止）', () => {
-    const s = withSeason(setTile(mongolState(), 166, 36, { terrain: 'steppe' }), 'winter');
+    const s = withSeason(setTile(mongolState(), 172, 44, { terrain: 'steppe' }), 'winter');
     const preview = calculateCityPreview(s, 'karakorum');
     const expectedLoss = Math.round(preview.foodIncome * 0.3);
     const res = enc('SE-02').apply(s, 'mongol', 'karakorum', null, rngVal(0.5));
@@ -337,20 +337,20 @@ describe('SE-02 草原白災', () => {
   it(
     'endTurn：冬季觸發後野外部隊 AP -1、都市格上部隊不扣',
     async () => {
-      const base = withSeason(setTile(mongolState(), 166, 36, { terrain: 'steppe' }), 'winter');
-      // 野外：蒙古工作隊（現有部隊，領隊 gen_044）移至哈拉和林外兩格的平原。
+      const base = withSeason(setTile(mongolState(), 172, 44, { terrain: 'steppe' }), 'winter');
+      // 野外：蒙古工作隊移至哈拉和林外兩格的平原。
       const worker = Object.values(base.units).find((u) => u.factionId === 'mongol')!;
-      const field = setTile(base, 168, 36, { terrain: 'plains' });
+      const field = setTile(base, 174, 44, { terrain: 'plains' });
       const moved: GameState = {
         ...field,
-        units: { ...field.units, [worker.id]: { ...worker, col: 168, row: 36 } },
+        units: { ...field.units, [worker.id]: { ...worker, col: 174, row: 44 } },
       };
       // 都市格上：另派一支部隊駐守哈拉和林（領隊為成吉思汗）。
       const { state: ready, unit: cityUnit } = spawnUnit(moved, {
         factionId: 'mongol',
         type: 'worker',
-        col: 166,
-        row: 36,
+        col: 172,
+        row: 44,
         generalId: 'genghis',
       });
       const after = endTurn(ready);
@@ -695,7 +695,7 @@ describe('SE-07 重稅民變', () => {
     const popBefore = s.cities['karakorum'].population;
     const res = enc('SE-07').apply(s, 'mongol', 'karakorum', null, rngVal(0.5));
     expect(res.state.cities['karakorum'].population).toBe(Math.round(popBefore * 0.92));
-    const tile = res.state.tiles[hexKey(167, 36)];
+    const tile = res.state.tiles[hexKey(173, 44)];
     expect(tile.improvement).toBe('none');
     expect(tile.hasRoad).toBe(true);
     expect(res.notes.join('')).toContain('農田');
@@ -779,7 +779,7 @@ describe('SE-09 海盜侵擾商港', () => {
     expect(enc('SE-09').condition(s, 'song', 'chengdu')).toBe(false);
     const m = mongolState();
     expect(enc('SE-09').condition(m, 'mongol', 'karakorum')).toBe(false);
-    const coastal = setTile(m, 167, 36, { terrain: 'ocean' });
+    const coastal = setTile(m, 173, 44, { terrain: 'ocean' });
     expect(enc('SE-09').condition(coastal, 'mongol', 'karakorum')).toBe(true);
     // 機率 25%。
     expect(enc('SE-09').chance!(s, 'song', 'linan', rngVal(0.24))).toBe(true);

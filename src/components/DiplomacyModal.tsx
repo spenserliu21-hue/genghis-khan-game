@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Handshake, X } from 'lucide-react';
+import { Check, Handshake, ScrollText, X } from 'lucide-react';
 import {
   canPerformDiplomacy,
   canPerformStrategy,
@@ -51,13 +51,13 @@ const ACTION_ORDER: DiplomacyAction[] = [
 
 const ACTION_EFFECTS: Record<DiplomacyAction, string> = {
   gift: '關係 +15（上限 100），必定成功',
-  ally: '成功：締結同盟，關係 +10；失敗：關係 −5',
-  truce: '成功：停戰 8 季，關係 +10；失敗：關係 −5',
-  trade: '成功：雙方商隊利潤 +15%，持續 12 季；失敗：關係 −5',
-  vassal: '成功：對方成為附庸，每季納貢金 50，關係 +40；失敗：關係 −15',
-  marriage: '成功：關係 +40，交戰中同時停戰 12 季；失敗：關係 −5（嫁出待嫁公主：關係 +50、雙方聲望 +5）',
-  joint_war: '成功：盟友對目標宣戰；失敗：與盟友關係 −10',
-  declare_war: '立即交戰，關係 −40；對同盟／停戰／附庸宣戰為背盟，關係 −60 且其餘關係各 −5',
+  ally: '締結同盟，關係 +10／敗 −5',
+  truce: '停戰 8 季，關係 +10／敗 −5',
+  trade: '雙方商隊 +15%（12 季）／敗 −5',
+  vassal: '附庸納貢金 50/季，關係 +40／敗 −15',
+  marriage: '關係 +40 且停戰 12 季（嫁公主 +50・聲望 +5）',
+  joint_war: '邀盟友對我方敵國宣戰／敗 −10',
+  declare_war: '立即宣戰 −40；背盟毀約 −60（諸國 −5）',
 };
 
 const STRATEGY_ORDER: StrategyAction[] = [
@@ -74,18 +74,16 @@ const STRATEGY_ORDER: StrategyAction[] = [
 ];
 
 const STRATEGY_EFFECTS: Record<StrategyAction, string> = {
-  spy: '成功：回傳對方都市數、金、糧、部隊數與關係；失敗：僅得都市數，關係 −5',
-  rumor: '成功：該城市民忠 −8，關係 −10；失敗：敗露，關係 −15',
-  sow_discord: '成功：該武將忠誠 −15（具斡耳朵者只 −7），關係 −10；失敗：關係 −15',
-  infiltrate: '成功：該城城防 −20，下次攻城城門 HP 200（8 季內有效）；失敗：關係 −20',
-  burn_food: '成功：對方糧 −400，關係 −10；失敗：關係 −15',
-  wreck_city: '成功：該城城防 −15、人口 −5%，關係 −10；失敗：關係 −15',
-  incite_revolt:
-    '成功：該城市民忠 −12，民忠 <45 時觸發民變（人口 −8%、城防再 −5），關係 −10；失敗：關係 −15',
-  cut_trade: '成功：對方商隊利潤 −50%（4 季），關係 −10；失敗：關係 −15',
-  assassinate: '成功：目標武將死亡，關係 −20；失敗：敗露，關係 −25（君主不可暗殺）',
-  counter_spy:
-    '成功：該武將忠誠 −12（具斡耳朵者只 −6），對方 4 季內對我方策略 −10%，關係 −10；失敗：關係 −15',
+  spy: '刺探都市・金糧・部隊・關係／敗 −5',
+  rumor: '目標城民忠 −8，關係 −10／敗 −15',
+  sow_discord: '目標將忠誠 −15（斡耳朵 −7），關係 −10',
+  infiltrate: '城防 −20・攻城門 HP 200（8 季）／敗 −20',
+  burn_food: '對方糧 −400，關係 −10／敗 −15',
+  wreck_city: '目標城防 −15・人口 −5%，關係 −10',
+  incite_revolt: '民忠 −12（<45 觸發民變 −8% 人口）',
+  cut_trade: '對方商隊利潤 −50%（4 季），關係 −10',
+  assassinate: '目標武將死亡（君主除外），關係 −20／敗 −25',
+  counter_spy: '目標將忠誠 −12・對方策略 −10%（4 季）',
 };
 
 function relationColor(value: number): string {
@@ -103,20 +101,19 @@ export const DiplomacyModal: React.FC<DiplomacyModalProps> = ({
   onPerformStrategy,
 }) => {
   const [tab, setTab] = useState<'diplomacy' | 'strategy'>('diplomacy');
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedFactionId, setSelectedFactionId] = useState<string>('');
   const [executorId, setExecutorId] = useState<string>('');
   const [strategyExecutorId, setStrategyExecutorId] = useState<string>('');
   const [jointWarTargetByFaction, setJointWarTargetByFaction] = useState<Record<string, string>>({});
   const [targetCityByFaction, setTargetCityByFaction] = useState<Record<string, string>>({});
   const [targetGeneralByFaction, setTargetGeneralByFaction] = useState<Record<string, string>>({});
-  // Phase 4：外交聯姻嫁出的待嫁公主（空字串＝政治聯姻，不需公主）。
   const [marriagePrincessId, setMarriagePrincessId] = useState<string>('');
   const [lastResult, setLastResult] = useState<{ text: string; ok: boolean } | null>(null);
 
   const playerFactionId = state.playerFactionId;
-  const myPrincesses = state.factions[playerFactionId]?.princesses ?? [];
+  const playerFaction = state.factions[playerFactionId];
+  const myPrincesses = playerFaction?.princesses ?? [];
 
-  // 可指派的執行武將：我方現役閒置武將，駐紮於任一我方都市（政治高者優先）。
   const executors = useMemo(
     () =>
       Object.values(state.generals)
@@ -125,63 +122,90 @@ export const DiplomacyModal: React.FC<DiplomacyModalProps> = ({
             g.factionId === playerFactionId &&
             g.status === 'active' &&
             !isGeneralBusy(state, g.id) &&
-            state.cities[g.cityId]?.factionId === playerFactionId,
+            state.cities[g.cityId]?.factionId === playerFactionId
         )
         .sort(
           (a, b) =>
             getEffectiveGeneralStats(state, b).politics -
-            getEffectiveGeneralStats(state, a).politics,
+            getEffectiveGeneralStats(state, a).politics
         ),
-    [state, playerFactionId],
+    [state, playerFactionId]
   );
   const effectiveExecutorId = executors.some((e) => e.id === executorId)
     ? executorId
     : executors[0]?.id ?? '';
 
-  // 策略執行武將：同一閒置武將池，改以智謀高者優先（策略成功率吃智謀）。
   const strategyExecutors = useMemo(
     () =>
       [...executors].sort(
         (a, b) =>
           getEffectiveGeneralStats(state, b).intellect -
-          getEffectiveGeneralStats(state, a).intellect,
+          getEffectiveGeneralStats(state, a).intellect
       ),
-    [executors, state],
+    [executors, state]
   );
   const effectiveStrategyExecutorId = strategyExecutors.some((e) => e.id === strategyExecutorId)
     ? strategyExecutorId
     : strategyExecutors[0]?.id ?? '';
 
-  // 我方交戰對象（共同出兵的目標候選）。
   const warTargets = useMemo(
     () =>
       Object.values(state.factions).filter(
         (f) =>
           f.id !== playerFactionId &&
           countFactionCities(state, f.id) > 0 &&
-          getRelation(state, playerFactionId, f.id).status === 'war',
+          getRelation(state, playerFactionId, f.id).status === 'war'
       ),
-    [state, playerFactionId],
+    [state, playerFactionId]
   );
 
-  const factionRows = useMemo(() => {
-    const mine = state.factions[playerFactionId];
-    const others = Object.values(state.factions).filter(
-      (f) => f.id !== playerFactionId && countFactionCities(state, f.id) > 0
-    );
-    return mine ? [mine, ...others] : others;
-  }, [state.factions, playerFactionId]);
+  const otherFactions = useMemo(
+    () =>
+      Object.values(state.factions).filter(
+        (f) => f.id !== playerFactionId && countFactionCities(state, f.id) > 0
+      ),
+    [state, playerFactionId]
+  );
 
-  const handlePerform = (action: DiplomacyAction, targetFactionId: string) => {
+  const activeTargetId = otherFactions.some((f) => f.id === selectedFactionId)
+    ? selectedFactionId
+    : otherFactions[0]?.id ?? '';
+  const targetFaction = activeTargetId ? state.factions[activeTargetId] : null;
+  const targetRel = targetFaction ? getRelation(state, playerFactionId, targetFaction.id) : null;
+  const targetSuzerain = targetFaction ? getVassalSuzerain(state, targetFaction.id) : null;
+
+  const targetCities = useMemo(
+    () =>
+      targetFaction
+        ? Object.values(state.cities)
+            .filter((c) => c.factionId === targetFaction.id)
+            .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'))
+        : [],
+    [state.cities, targetFaction]
+  );
+
+  const targetGenerals = useMemo(
+    () =>
+      targetFaction
+        ? Object.values(state.generals)
+            .filter((g) => g.factionId === targetFaction.id && g.status === 'active')
+            .sort(
+              (a, b) =>
+                getEffectiveGeneralStats(state, b).intellect -
+                getEffectiveGeneralStats(state, a).intellect
+            )
+        : [],
+    [state.generals, targetFaction]
+  );
+
+  const handlePerform = (action: DiplomacyAction, targetId: string) => {
     if (!effectiveExecutorId) return;
     const res = onPerform({
       action,
-      targetFactionId,
+      targetFactionId: targetId,
       executorGeneralId: effectiveExecutorId,
-      jointWarTargetId:
-        action === 'joint_war' ? jointWarTargetByFaction[targetFactionId] : undefined,
-      princessId:
-        action === 'marriage' && marriagePrincessId ? marriagePrincessId : undefined,
+      jointWarTargetId: action === 'joint_war' ? jointWarTargetByFaction[targetId] : undefined,
+      princessId: action === 'marriage' && marriagePrincessId ? marriagePrincessId : undefined,
     });
     if (res) {
       setLastResult({ text: res.message, ok: res.ok && res.success });
@@ -190,14 +214,14 @@ export const DiplomacyModal: React.FC<DiplomacyModalProps> = ({
 
   const handlePerformStrategy = (
     action: StrategyAction,
-    targetFactionId: string,
+    targetId: string,
     targetCityId?: string,
-    targetGeneralId?: string,
+    targetGeneralId?: string
   ) => {
     if (!effectiveStrategyExecutorId || !onPerformStrategy) return;
     const res = onPerformStrategy({
       action,
-      targetFactionId,
+      targetFactionId: targetId,
       executorGeneralId: effectiveStrategyExecutorId,
       targetCityId,
       targetGeneralId,
@@ -207,592 +231,513 @@ export const DiplomacyModal: React.FC<DiplomacyModalProps> = ({
     }
   };
 
+  const selectedCityId = targetFaction
+    ? targetCityByFaction[targetFaction.id] ?? targetCities[0]?.id
+    : undefined;
+  const selectedGeneralId = targetFaction
+    ? targetGeneralByFaction[targetFaction.id] ?? targetGenerals[0]?.id
+    : undefined;
+  const nonRulerGenerals = targetGenerals.filter((g) => !g.isRuler);
+  const effectiveAssassinGenId =
+    selectedGeneralId && nonRulerGenerals.some((g) => g.id === selectedGeneralId)
+      ? selectedGeneralId
+      : nonRulerGenerals[0]?.id;
+
+  const truceLeft =
+    targetRel?.status === 'truce' && targetRel.truceUntilTurn !== undefined
+      ? Math.max(0, targetRel.truceUntilTurn - state.turn)
+      : null;
+  const tradeLeft =
+    targetRel?.tradeBonusUntilTurn !== undefined
+      ? Math.max(0, targetRel.tradeBonusUntilTurn - state.turn)
+      : null;
+  const tradeBlockLeft =
+    targetFaction && targetRel && hasActiveTradeBlock(state, targetFaction.id) && targetRel.tradeBlockUntilTurn !== undefined
+      ? Math.max(0, targetRel.tradeBlockUntilTurn - state.turn)
+      : null;
+  const counterIntelLeft =
+    targetFaction &&
+    targetRel &&
+    hasActiveCounterIntel(state, playerFactionId, targetFaction.id) &&
+    targetRel.counterIntelUntilTurn !== undefined
+      ? Math.max(0, targetRel.counterIntelUntilTurn - state.turn)
+      : null;
+  const sabotageLeft = selectedCityId ? getSabotageTurnsLeft(state, selectedCityId) : 0;
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <h2>
-            <Handshake size={17} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-            外交（{Object.keys(state.factions).length} 大勢力）
-          </h2>
-          <button type="button" className="btn btn-sm" onClick={onClose}>
-            <X size={15} />
-          </button>
-        </div>
-
-        <div className="modal-body">
-          <div className="sub-tabs" style={{ marginBottom: 10 }}>
-            <button
-              type="button"
-              className={`sub-tab ${tab === 'diplomacy' ? 'active' : ''}`}
-              onClick={() => setTab('diplomacy')}
-            >
-              外交
-            </button>
-            <button
-              type="button"
-              className={`sub-tab ${tab === 'strategy' ? 'active' : ''}`}
-              onClick={() => setTab('strategy')}
-            >
-              策略
+      <div className="koei-modal" onClick={(e) => e.stopPropagation()}>
+        {/* 頂部軍議標題列 */}
+        <div className="koei-header">
+          <div className="koei-header-left">
+            <div className="koei-title">
+              <Handshake size={16} color="#f5ce72" />
+              外交・計略軍議帳
+            </div>
+            <div className="koei-tab-strip">
+              <button
+                type="button"
+                className={`koei-tab-btn ${tab === 'diplomacy' ? 'active' : ''}`}
+                onClick={() => setTab('diplomacy')}
+              >
+                <Handshake size={13} /> 外交（8 式）
+              </button>
+              <button
+                type="button"
+                className={`koei-tab-btn ${tab === 'strategy' ? 'active' : ''}`}
+                onClick={() => setTab('strategy')}
+              >
+                <ScrollText size={13} /> 策略（10 式）
+              </button>
+            </div>
+          </div>
+          <div className="koei-header-right">
+            <span className="koei-meta-pill">國庫 金 {(playerFaction?.gold ?? 0).toLocaleString()}</span>
+            <span className="koei-meta-pill">聲望 {playerFaction?.prestige ?? 50}</span>
+            <span className="koei-meta-pill">諸國 {otherFactions.length}</span>
+            <button type="button" className="btn btn-sm" onClick={onClose}>
+              <X size={15} />
             </button>
           </div>
+        </div>
 
-          {tab === 'diplomacy' ? (
-            <>
-              <div className="panel-card" style={{ marginBottom: 10 }}>
+        {/* 左右雙欄 Master-Detail */}
+        <div className="koei-split" style={{ gridTemplateColumns: '300px 1fr' }}>
+          {/* 左欄：諸國一覽（最多 14 勢力，一頁全列） */}
+          <div className="koei-pane koei-pane-border">
+            <div className="koei-section-bar">
+              <span>諸國勢力一覽</span>
+              <span style={{ fontSize: 10.5, color: '#bba98b', fontWeight: 500 }}>
+                {tab === 'diplomacy' ? '外交' : '策略'}已用 ✓
+              </span>
+            </div>
+            <div className="koei-table-wrap">
+              <table className="koei-table">
+                <thead>
+                  <tr>
+                    <th>勢力 / 城</th>
+                    <th className="num">關係</th>
+                    <th className="ctr">狀態</th>
+                    <th className="ctr" style={{ width: 32 }}>季</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {otherFactions.map((f) => {
+                    const rel = getRelation(state, playerFactionId, f.id);
+                    const cities = countFactionCities(state, f.id);
+                    const isSelected = f.id === activeTargetId;
+                    const used =
+                      tab === 'diplomacy'
+                        ? rel.lastDiplomacyTurn === state.turn
+                        : rel.lastStrategyTurn === state.turn;
+                    return (
+                      <tr
+                        key={f.id}
+                        className={isSelected ? 'is-selected' : ''}
+                        onClick={() => setSelectedFactionId(f.id)}
+                      >
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
+                            <span
+                              className="faction-dot"
+                              style={{ backgroundColor: f.color, width: 8, height: 8, flexShrink: 0 }}
+                            />
+                            <strong style={{ fontSize: 12 }}>{f.name}</strong>
+                            <span style={{ fontSize: 10.5, color: '#a89677' }}>{cities}城</span>
+                          </div>
+                        </td>
+                        <td className="num" style={{ fontWeight: 700, color: relationColor(rel.value) }}>
+                          {rel.value > 0 ? `+${rel.value}` : rel.value}
+                        </td>
+                        <td className="ctr">
+                          <span className="culture-pill" style={{ fontSize: 10, padding: '1px 5px' }}>
+                            {RELATION_STATUS_LABELS[rel.status]}
+                          </span>
+                        </td>
+                        <td className="ctr" style={{ color: '#9cd177' }}>
+                          {used ? <Check size={13} /> : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 右欄：選定對象 + 執行使者 + 指令矩陣 */}
+          <div className="koei-pane">
+            {!targetFaction || !targetRel ? (
+              <div style={{ color: '#bba98b', fontSize: 13, padding: 20 }}>目前無其他在世勢力。</div>
+            ) : (
+              <>
+                {/* 目標概況 & 執行使者列 */}
                 <div
-                  style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}
+                  className="koei-desk-card"
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, padding: '7px 10px' }}
                 >
-                  <label htmlFor="diplomacy-executor" style={{ fontSize: 12, color: '#bba98b' }}>
-                    執行武將（須為駐紮我方都市的閒置武將；成功率吃政治）：
-                  </label>
-                  {executors.length === 0 ? (
-                    <span style={{ fontSize: 12, color: '#f5a599' }}>
-                      目前無可指派的閒置武將，無法執行外交命令。
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+                    <span
+                      className="faction-dot"
+                      style={{ backgroundColor: targetFaction.color, width: 12, height: 12 }}
+                    />
+                    <strong style={{ fontSize: 14.5, color: '#f7dc92' }}>{targetFaction.name}</strong>
+                    <span style={{ fontSize: 11.5, color: '#cbb894' }}>
+                      {targetFaction.rulerName} · {targetCities.length}城 · 聲望 {targetFaction.prestige ?? 50}
                     </span>
-                  ) : (
-                    <select
-                      id="diplomacy-executor"
-                      value={effectiveExecutorId}
-                      onChange={(e) => setExecutorId(e.target.value)}
-                    >
-                      {executors.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name}（政治 {getEffectiveGeneralStats(state, g).politics} · 駐
-                          {state.cities[g.cityId]?.name ?? ''}）
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <span style={{ fontSize: 12, color: '#bba98b' }}>
-                    每對對象每季限 1 次外交命令；費用無論成敗皆扣除。
-                  </span>
+                    <span style={{ fontSize: 12.5, fontWeight: 800, color: relationColor(targetRel.value) }}>
+                      關係 {targetRel.value > 0 ? `+${targetRel.value}` : targetRel.value}
+                    </span>
+                    <span className="culture-pill" style={{ fontSize: 10.5 }}>
+                      {RELATION_STATUS_LABELS[targetRel.status]}
+                    </span>
+                    {truceLeft !== null && truceLeft > 0 && (
+                      <span style={{ fontSize: 11, color: '#a8d5ff' }}>停戰{truceLeft}季</span>
+                    )}
+                    {tradeLeft !== null && tradeLeft > 0 && (
+                      <span style={{ fontSize: 11, color: '#ffd670' }}>貿易+15%({tradeLeft}季)</span>
+                    )}
+                    {targetSuzerain && (
+                      <span style={{ fontSize: 11, color: '#e8a06a' }}>
+                        {targetSuzerain === playerFactionId ? '我方附庸' : `附庸於${state.factions[targetSuzerain]?.name ?? targetSuzerain}`}
+                      </span>
+                    )}
+                    {tradeBlockLeft !== null && tradeBlockLeft > 0 && (
+                      <span style={{ fontSize: 11, color: '#f5a599' }}>斷商{tradeBlockLeft}季</span>
+                    )}
+                    {counterIntelLeft !== null && counterIntelLeft > 0 && (
+                      <span style={{ fontSize: 11, color: '#a8d5ff' }}>反間{counterIntelLeft}季</span>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                    <span style={{ fontSize: 11, color: '#bba98b' }}>
+                      {tab === 'diplomacy' ? '使者(政治)' : '策士(智謀)'}
+                    </span>
+                    {tab === 'diplomacy' ? (
+                      executors.length === 0 ? (
+                        <span style={{ fontSize: 11.5, color: '#f5a599' }}>無閒置武將</span>
+                      ) : (
+                        <select
+                          className="input-field"
+                          style={{ padding: '3px 6px', fontSize: 11.5 }}
+                          value={effectiveExecutorId}
+                          onChange={(e) => setExecutorId(e.target.value)}
+                        >
+                          {executors.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.name}（政{getEffectiveGeneralStats(state, g).politics}·{state.cities[g.cityId]?.name ?? ''}）
+                            </option>
+                          ))}
+                        </select>
+                      )
+                    ) : strategyExecutors.length === 0 ? (
+                      <span style={{ fontSize: 11.5, color: '#f5a599' }}>無閒置武將</span>
+                    ) : (
+                      <select
+                        className="input-field"
+                        style={{ padding: '3px 6px', fontSize: 11.5 }}
+                        value={effectiveStrategyExecutorId}
+                        onChange={(e) => setStrategyExecutorId(e.target.value)}
+                      >
+                        {strategyExecutors.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}（智{getEffectiveGeneralStats(state, g).intellect}·{state.cities[g.cityId]?.name ?? ''}）
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 </div>
+
                 {lastResult && (
                   <div
                     style={{
-                      marginTop: 8,
-                      fontSize: 13,
-                      color: lastResult.ok ? '#9cd177' : '#f5a599',
-                      lineHeight: 1.6,
+                      padding: '4px 9px',
+                      borderRadius: 4,
+                      fontSize: 12,
+                      color: lastResult.ok ? '#a8e695' : '#ffb0a4',
+                      background: lastResult.ok ? 'rgba(84,158,72,0.16)' : 'rgba(182,66,54,0.18)',
+                      border: `1px solid ${lastResult.ok ? 'rgba(130,210,115,0.4)' : 'rgba(225,115,100,0.42)'}`,
+                      flexShrink: 0,
                     }}
                   >
                     {lastResult.text}
                   </div>
                 )}
-              </div>
 
-              {factionRows.map((faction) => {
-                const isMine = faction.id === playerFactionId;
-                const rel = isMine
-                  ? null
-                  : getRelation(state, playerFactionId, faction.id);
-                const cityCount = countFactionCities(state, faction.id);
-                const usedThisTurn = rel?.lastDiplomacyTurn === state.turn;
-                const suzerain = getVassalSuzerain(state, faction.id);
-                const isExpanded = expandedId === faction.id;
-                const truceLeft =
-                  rel?.status === 'truce' && rel.truceUntilTurn !== undefined
-                    ? Math.max(0, rel.truceUntilTurn - state.turn)
-                    : null;
-                const tradeLeft =
-                  rel?.tradeBonusUntilTurn !== undefined
-                    ? Math.max(0, rel.tradeBonusUntilTurn - state.turn)
-                    : null;
-                return (
-                  <div key={faction.id} className="panel-card" style={{ marginBottom: 8 }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: 8,
-                        alignItems: 'center',
-                        cursor: isMine ? 'default' : 'pointer',
-                      }}
-                      onClick={() => {
-                        if (!isMine) setExpandedId(isExpanded ? null : faction.id);
-                      }}
-                    >
-                      {!isMine &&
-                        (isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
-                      <span
-                        className="faction-dot"
-                        style={{ backgroundColor: faction.color, width: 10, height: 10 }}
-                      />
-                      <strong>{faction.name}</strong>
-                      <span style={{ fontSize: 12, color: '#bba98b' }}>
-                        {faction.rulerName} · {cityCount} 城
-                      </span>
-                      <span style={{ fontSize: 12, color: '#e5c97a' }}>
-                        聲望 {faction.prestige ?? 50}
-                      </span>
-                      {isMine ? (
-                        <span className="culture-pill">本國</span>
-                      ) : (
-                        <>
-                          <span
-                            style={{
-                              fontSize: 13,
-                              fontWeight: 700,
-                              color: relationColor(rel!.value),
-                            }}
-                          >
-                            關係 {rel!.value > 0 ? `+${rel!.value}` : rel!.value}
-                          </span>
-                          <span className="culture-pill">
-                            {RELATION_STATUS_LABELS[rel!.status]}
-                          </span>
-                          {truceLeft !== null && truceLeft > 0 && (
-                            <span style={{ fontSize: 12, color: '#a8d5ff' }}>
-                              停戰剩 {truceLeft} 季
-                            </span>
-                          )}
-                          {tradeLeft !== null && tradeLeft > 0 && (
-                            <span style={{ fontSize: 12, color: '#ffd670' }}>
-                              貿易 +15% 剩 {tradeLeft} 季
-                            </span>
-                          )}
-                          {suzerain && (
-                            <span style={{ fontSize: 12, color: '#e8a06a' }}>
-                              {suzerain === playerFactionId
-                                ? '我方附庸'
-                                : `附庸於「${state.factions[suzerain]?.name ?? suzerain}」`}
-                            </span>
-                          )}
-                          {rel!.jointWarTarget && (
-                            <span style={{ fontSize: 12, color: '#f5a599' }}>
-                              共同出兵目標：「
-                              {state.factions[rel!.jointWarTarget]?.name ?? rel!.jointWarTarget}」
-                            </span>
-                          )}
-                          {usedThisTurn && (
-                            <span style={{ fontSize: 12, color: '#bba98b' }}>本季已用過</span>
-                          )}
-                        </>
+                {tab === 'diplomacy' ? (
+                  <>
+                    <div className="koei-section-bar">
+                      <span>外交敕令（每勢力每季限 1 次・費用無論成敗皆扣除）</span>
+                      {targetRel.lastDiplomacyTurn === state.turn && (
+                        <span style={{ color: '#9cd177', fontSize: 11 }}>本季已執行</span>
                       )}
                     </div>
+                    <div className="koei-cmd-grid-4">
+                      {ACTION_ORDER.map((action) => {
+                        const jointTargetId =
+                          jointWarTargetByFaction[targetFaction.id] ?? warTargets[0]?.id;
+                        const check = canPerformDiplomacy(
+                          state,
+                          action,
+                          targetFaction.id,
+                          effectiveExecutorId || undefined,
+                          jointTargetId
+                        );
+                        const bd = getDiplomacyChanceBreakdown(
+                          state,
+                          action,
+                          targetFaction.id,
+                          effectiveExecutorId || undefined,
+                          jointTargetId
+                        );
+                        const isNoRoll = action === 'gift' || action === 'declare_war';
+                        const formulaTip = isNoRoll
+                          ? '必定成功'
+                          : `基準 ${bd.base}% ＋ 關係 ${bd.relationBonus >= 0 ? '+' : ''}${Math.round(bd.relationBonus * 10) / 10}% ＋ 政治 ${Math.round(bd.politicsBonus * 10) / 10}%${bd.situationalBonus ? ` ＋ 情勢 ${bd.situationalBonus}%` : ''}${bd.strengthBonus ? ` ＋ 實力 ${bd.strengthBonus > 0 ? '+' : ''}${bd.strengthBonus}%` : ''}${bd.prestigeBonus ? ` ＋ 聲望 ${bd.prestigeBonus > 0 ? '+' : ''}${bd.prestigeBonus}%` : ''}（上限 ${bd.cap}%）`;
+                        return (
+                          <div
+                            key={action}
+                            className={`koei-cmd-tile ${action === 'declare_war' ? 'is-warn' : ''}`}
+                            title={formulaTip}
+                          >
+                            <div className="koei-cmd-tile-head">
+                              <span className="koei-cmd-tile-title">{DIPLOMACY_ACTION_LABELS[action]}</span>
+                              <span className="koei-cmd-tile-cost">金{DIPLOMACY_ACTION_COSTS[action]}</span>
+                            </div>
+                            <div className="koei-cmd-tile-rate">
+                              {isNoRoll ? '必定成功' : `成功率 ${Math.round(bd.total)}%`}
+                            </div>
+                            <div className="koei-cmd-tile-desc">{ACTION_EFFECTS[action]}</div>
 
-                    {isExpanded && !isMine && (
-                      <div style={{ marginTop: 8, borderTop: '1px solid #4a3823', paddingTop: 8 }}>
-                        {ACTION_ORDER.map((action) => {
-                          const jointTargetId =
-                            jointWarTargetByFaction[faction.id] ?? warTargets[0]?.id;
-                          const check = canPerformDiplomacy(
-                            state,
-                            action,
-                            faction.id,
-                            effectiveExecutorId || undefined,
-                            jointTargetId,
-                          );
-                          const bd = getDiplomacyChanceBreakdown(
-                            state,
-                            action,
-                            faction.id,
-                            effectiveExecutorId || undefined,
-                            jointTargetId,
-                          );
-                          const isNoRoll = action === 'gift' || action === 'declare_war';
-                          return (
-                            <div
-                              key={action}
-                              style={{
-                                display: 'flex',
-                                gap: 8,
-                                alignItems: 'center',
-                                padding: '6px 0',
-                                borderBottom: '1px solid rgba(74, 56, 35, 0.5)',
-                                flexWrap: 'wrap',
-                              }}
-                            >
-                              <strong style={{ width: 110, fontSize: 13 }}>
-                                {DIPLOMACY_ACTION_LABELS[action]}
-                              </strong>
-                              <span style={{ fontSize: 12, color: '#e5b95c', width: 52 }}>
-                                金 {DIPLOMACY_ACTION_COSTS[action]}
-                              </span>
-                              <span style={{ fontSize: 12, color: '#a8d5ff', width: 150 }}>
-                                {isNoRoll
-                                  ? '必定成功'
-                                  : `成功率 ${Math.round(bd.total)}%（基準 ${bd.base}%${
-                                      bd.relationBonus !== 0
-                                        ? ` ＋ 關係 ${bd.relationBonus > 0 ? '+' : ''}${Math.round(bd.relationBonus * 10) / 10}%`
-                                        : ''
-                                    }${
-                                      bd.politicsBonus !== 0
-                                        ? ` ＋ 政治 ${Math.round(bd.politicsBonus * 10) / 10}%`
-                                        : ''
-                                    }${
-                                      bd.situationalBonus !== 0
-                                        ? ` ＋ 情勢 ${bd.situationalBonus}%`
-                                        : ''
-                                    }${
-                                      bd.strengthBonus !== 0
-                                        ? ` ＋ 實力 ${bd.strengthBonus > 0 ? '+' : ''}${bd.strengthBonus}%`
-                                        : ''
-                                    }${
-                                      bd.prestigeBonus !== 0
-                                        ? ` ＋ 聲望 ${bd.prestigeBonus > 0 ? '+' : ''}${bd.prestigeBonus}%`
-                                        : ''
-                                    }，上限 ${bd.cap}%）`}
-                              </span>
-                              <span
-                                style={{ fontSize: 12, color: '#bba98b', flex: 1, minWidth: 200 }}
+                            {action === 'marriage' && myPrincesses.length > 0 && (
+                              <select
+                                className="input-field"
+                                style={{ fontSize: 10.5, padding: '2px 4px', width: '100%' }}
+                                value={marriagePrincessId}
+                                onChange={(e) => setMarriagePrincessId(e.target.value)}
                               >
-                                {ACTION_EFFECTS[action]}
+                                <option value="">政治聯姻（免公主）</option>
+                                {myPrincesses.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    公主：{p.name}（+50）
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            {action === 'joint_war' && (
+                              <select
+                                className="input-field"
+                                style={{ fontSize: 10.5, padding: '2px 4px', width: '100%' }}
+                                value={jointTargetId ?? ''}
+                                onChange={(e) =>
+                                  setJointWarTargetByFaction((prev) => ({
+                                    ...prev,
+                                    [targetFaction.id]: e.target.value,
+                                  }))
+                                }
+                              >
+                                {warTargets.length === 0 && <option value="">無交戰對象</option>}
+                                {warTargets.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    目標：{f.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, marginTop: 'auto' }}>
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  color: '#f5a599',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                  flex: 1,
+                                }}
+                                title={check.reason}
+                              >
+                                {!check.allowed ? check.reason : ''}
                               </span>
-                              {action === 'marriage' && myPrincesses.length > 0 && (
-                                <select
-                                  value={marriagePrincessId}
-                                  onChange={(e) => setMarriagePrincessId(e.target.value)}
-                                  title="嫁出待嫁公主（關係 +50、雙方聲望 +5）；不選則為政治聯姻（關係 +40）"
-                                >
-                                  <option value="">政治聯姻（不需公主）</option>
-                                  {myPrincesses.map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                      公主「{p.name}」嫁往外國（關係 +50）
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                              {action === 'joint_war' && (
-                                <select
-                                  value={jointTargetId ?? ''}
-                                  onChange={(e) =>
-                                    setJointWarTargetByFaction((prev) => ({
-                                      ...prev,
-                                      [faction.id]: e.target.value,
-                                    }))
-                                  }
-                                  title="我方交戰對象（共同出兵目標）"
-                                >
-                                  {warTargets.length === 0 && (
-                                    <option value="">（我方目前無交戰對象）</option>
-                                  )}
-                                  {warTargets.map((f) => (
-                                    <option key={f.id} value={f.id}>
-                                      目標：{f.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
                               <button
                                 type="button"
-                                className="btn btn-sm btn-primary"
+                                className={`koei-seal-btn ${action === 'declare_war' ? 'is-crimson' : 'is-gold'}`}
+                                style={{ padding: '3px 10px', fontSize: 11 }}
                                 disabled={!check.allowed}
-                                title={check.allowed ? undefined : check.reason}
-                                onClick={() => handlePerform(action, faction.id)}
+                                title={check.allowed ? formulaTip : check.reason}
+                                onClick={() => handlePerform(action, targetFaction.id)}
                               >
                                 執行
                               </button>
-                              {!check.allowed && check.reason && (
-                                <span style={{ fontSize: 12, color: '#f5a599', width: '100%' }}>
-                                  {check.reason}
-                                </span>
-                              )}
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              <p style={{ margin: '4px 0 0', fontSize: 12, color: '#bba98b', lineHeight: 1.7 }}>
-                同盟／停戰／附庸期間不得互相攻擊；攻擊中立對象會自動正式宣戰（關係 −30）。
-                宣戰本身免費，對同盟／停戰／附庸宣戰視為背盟／毀約：關係 −60、貿易協定立即失效、其餘關係各
-                −5。王室聯姻可為政治聯姻（不需公主，關係 +40），或嫁出待嫁公主（關係 +50、雙方聲望 +5）。
-              </p>
-            </>
-          ) : (
-            <>
-              <div className="panel-card" style={{ marginBottom: 10 }}>
-                <div
-                  style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}
-                >
-                  <label htmlFor="strategy-executor" style={{ fontSize: 12, color: '#bba98b' }}>
-                    執行武將（須為駐紮我方都市的閒置武將；成功率吃智謀）：
-                  </label>
-                  {strategyExecutors.length === 0 ? (
-                    <span style={{ fontSize: 12, color: '#f5a599' }}>
-                      目前無可指派的閒置武將，無法執行策略命令。
-                    </span>
-                  ) : (
-                    <select
-                      id="strategy-executor"
-                      value={effectiveStrategyExecutorId}
-                      onChange={(e) => setStrategyExecutorId(e.target.value)}
-                    >
-                      {strategyExecutors.map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name}（智謀 {getEffectiveGeneralStats(state, g).intellect} · 駐
-                          {state.cities[g.cityId]?.name ?? ''}）
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <span style={{ fontSize: 12, color: '#bba98b' }}>
-                    每對對象每季限 1 次策略命令（與外交分開計）；費用無論成敗皆扣除；策略永不自動宣戰。
-                  </span>
-                </div>
-                {lastResult && (
-                  <div
-                    style={{
-                      marginTop: 8,
-                      fontSize: 13,
-                      color: lastResult.ok ? '#9cd177' : '#f5a599',
-                      lineHeight: 1.6,
-                    }}
-                  >
-                    {lastResult.text}
-                  </div>
-                )}
-              </div>
-
-              {factionRows.map((faction) => {
-                const isMine = faction.id === playerFactionId;
-                const rel = isMine
-                  ? null
-                  : getRelation(state, playerFactionId, faction.id);
-                const cityCount = countFactionCities(state, faction.id);
-                const usedThisTurn = rel?.lastStrategyTurn === state.turn;
-                const isExpanded = expandedId === faction.id;
-                const tradeBlockLeft =
-                  rel && hasActiveTradeBlock(state, faction.id) && rel.tradeBlockUntilTurn !== undefined
-                    ? Math.max(0, rel.tradeBlockUntilTurn - state.turn)
-                    : null;
-                const counterIntelLeft =
-                  rel &&
-                  hasActiveCounterIntel(state, playerFactionId, faction.id) &&
-                  rel.counterIntelUntilTurn !== undefined
-                    ? Math.max(0, rel.counterIntelUntilTurn - state.turn)
-                    : null;
-                const targetCities = Object.values(state.cities)
-                  .filter((c) => c.factionId === faction.id)
-                  .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
-                const targetGenerals = Object.values(state.generals)
-                  .filter((g) => g.factionId === faction.id && g.status === 'active')
-                  .sort(
-                    (a, b) =>
-                      getEffectiveGeneralStats(state, b).intellect -
-                      getEffectiveGeneralStats(state, a).intellect,
-                  );
-                return (
-                  <div key={faction.id} className="panel-card" style={{ marginBottom: 8 }}>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {/* 共用目標都市 / 武將選擇列 */}
                     <div
                       style={{
-                        display: 'flex',
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr',
                         gap: 8,
-                        alignItems: 'center',
-                        cursor: isMine ? 'default' : 'pointer',
-                      }}
-                      onClick={() => {
-                        if (!isMine) setExpandedId(isExpanded ? null : faction.id);
+                        padding: '6px 9px',
+                        borderRadius: 4,
+                        background: 'rgba(12,9,6,0.58)',
+                        border: '1px solid rgba(201,162,82,0.28)',
+                        flexShrink: 0,
                       }}
                     >
-                      {!isMine &&
-                        (isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
-                      <span
-                        className="faction-dot"
-                        style={{ backgroundColor: faction.color, width: 10, height: 10 }}
-                      />
-                      <strong>{faction.name}</strong>
-                      <span style={{ fontSize: 12, color: '#bba98b' }}>
-                        {faction.rulerName} · {cityCount} 城
-                      </span>
-                      <span style={{ fontSize: 12, color: '#e5c97a' }}>
-                        聲望 {faction.prestige ?? 50}
-                      </span>
-                      {isMine ? (
-                        <span className="culture-pill">本國</span>
-                      ) : (
-                        <>
-                          <span
-                            style={{
-                              fontSize: 13,
-                              fontWeight: 700,
-                              color: relationColor(rel!.value),
-                            }}
-                          >
-                            關係 {rel!.value > 0 ? `+${rel!.value}` : rel!.value}
-                          </span>
-                          <span className="culture-pill">
-                            {RELATION_STATUS_LABELS[rel!.status]}
-                          </span>
-                          {tradeBlockLeft !== null && tradeBlockLeft > 0 && (
-                            <span style={{ fontSize: 12, color: '#f5a599' }}>
-                              商路切斷中（商隊利潤 −50%，剩 {tradeBlockLeft} 季）
-                            </span>
-                          )}
-                          {counterIntelLeft !== null && counterIntelLeft > 0 && (
-                            <span style={{ fontSize: 12, color: '#a8d5ff' }}>
-                              反間防禦（對我方策略 −10%，剩 {counterIntelLeft} 季）
-                            </span>
-                          )}
-                          {usedThisTurn && (
-                            <span style={{ fontSize: 12, color: '#bba98b' }}>本季已用過策略</span>
-                          )}
-                        </>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#d8c298' }}>
+                        <span style={{ whiteSpace: 'nowrap' }}>目標都市</span>
+                        <select
+                          className="input-field"
+                          style={{ flex: 1, fontSize: 11.5, padding: '2px 6px' }}
+                          value={selectedCityId ?? ''}
+                          onChange={(e) =>
+                            setTargetCityByFaction((prev) => ({
+                              ...prev,
+                              [targetFaction.id]: e.target.value,
+                            }))
+                          }
+                        >
+                          {targetCities.length === 0 && <option value="">（無都市）</option>}
+                          {targetCities.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                              {getSabotageTurnsLeft(state, c.id) > 0
+                                ? `（內應${getSabotageTurnsLeft(state, c.id)}季）`
+                                : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#d8c298' }}>
+                        <span style={{ whiteSpace: 'nowrap' }}>目標武將</span>
+                        <select
+                          className="input-field"
+                          style={{ flex: 1, fontSize: 11.5, padding: '2px 6px' }}
+                          value={selectedGeneralId ?? ''}
+                          onChange={(e) =>
+                            setTargetGeneralByFaction((prev) => ({
+                              ...prev,
+                              [targetFaction.id]: e.target.value,
+                            }))
+                          }
+                        >
+                          {targetGenerals.length === 0 && <option value="">（無武將）</option>}
+                          {targetGenerals.map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.name}（智{getEffectiveGeneralStats(state, g).intellect}·忠{isLoyaltyExempt(g) ? '—' : g.loyalty}{g.isRuler ? '·君' : ''}{g.traits.includes('斡耳朵') ? '·斡' : ''}）
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="koei-section-bar">
+                      <span>秘計策令（每勢力每季限 1 次・永不自動宣戰{sabotageLeft > 0 ? ` · 目標城內應剩 ${sabotageLeft} 季` : ''}）</span>
+                      {targetRel.lastStrategyTurn === state.turn && (
+                        <span style={{ color: '#9cd177', fontSize: 11 }}>本季已執行</span>
                       )}
                     </div>
 
-                    {isExpanded && !isMine && (
-                      <div style={{ marginTop: 8, borderTop: '1px solid #4a3823', paddingTop: 8 }}>
-                        {STRATEGY_ORDER.map((action) => {
-                          const isCityAction = STRATEGY_CITY_ACTIONS.includes(action);
-                          const isGeneralAction = STRATEGY_GENERAL_ACTIONS.includes(action);
-                          const generalOptions = isGeneralAction
+                    <div className="koei-cmd-grid-2">
+                      {STRATEGY_ORDER.map((action) => {
+                        const isCityAction = STRATEGY_CITY_ACTIONS.includes(action);
+                        const isGeneralAction = STRATEGY_GENERAL_ACTIONS.includes(action);
+                        const genArg =
+                          isGeneralAction
                             ? action === 'assassinate'
-                              ? targetGenerals.filter((g) => !g.isRuler)
-                              : targetGenerals
-                            : [];
-                          const selectedCityId =
-                            targetCityByFaction[faction.id] ?? targetCities[0]?.id;
-                          const selectedGeneralId =
-                            targetGeneralByFaction[faction.id] ?? generalOptions[0]?.id;
-                          const check = canPerformStrategy(
-                            state,
-                            action,
-                            faction.id,
-                            effectiveStrategyExecutorId || undefined,
-                            isCityAction ? selectedCityId : undefined,
-                            isGeneralAction ? selectedGeneralId : undefined,
-                          );
-                          const bd = getStrategyChanceBreakdown(
-                            state,
-                            action,
-                            faction.id,
-                            effectiveStrategyExecutorId || undefined,
-                            isCityAction ? selectedCityId : undefined,
-                            isGeneralAction ? selectedGeneralId : undefined,
-                          );
-                          const sabotageLeft =
-                            action === 'infiltrate' && selectedCityId
-                              ? getSabotageTurnsLeft(state, selectedCityId)
-                              : 0;
-                          const chanceText = `成功率 ${bd.total}%（基準 ${bd.base}% ＋ 智謀差 ${
-                            bd.intellectBonus > 0 ? '+' : ''
-                          }${bd.intellectBonus}%${
-                            bd.traitBonus !== 0 ? ` ＋ 特技 +${bd.traitBonus}%` : ''
-                          }${
-                            bd.loyaltyDefense !== 0 ? ` − 忠誠防禦 ${-bd.loyaltyDefense}%` : ''
-                          }${bd.ordoPenalty !== 0 ? ' − 斡耳朵 20%' : ''}${
-                            bd.assassinPenalty !== 0 ? ' − 暗殺 15%' : ''
-                          }${
-                            bd.counterIntelPenalty !== 0 ? ' − 反間防禦 10%' : ''
-                          }，夾 ${bd.floor}%～${bd.cap}%）`;
-                          return (
-                            <div
-                              key={action}
-                              style={{
-                                display: 'flex',
-                                gap: 8,
-                                alignItems: 'center',
-                                padding: '6px 0',
-                                borderBottom: '1px solid rgba(74, 56, 35, 0.5)',
-                                flexWrap: 'wrap',
-                              }}
-                            >
-                              <strong style={{ width: 110, fontSize: 13 }}>
-                                {STRATEGY_ACTION_LABELS[action]}
-                              </strong>
-                              <span style={{ fontSize: 12, color: '#e5b95c', width: 52 }}>
-                                金 {STRATEGY_ACTION_COSTS[action]}
-                              </span>
-                              <span style={{ fontSize: 12, color: '#a8d5ff', width: 340 }}>
-                                {chanceText}
-                              </span>
-                              <span style={{ fontSize: 12, color: '#bba98b', width: '100%' }}>
-                                我方智謀 {bd.myIntellect} ／ 敵方智謀 {bd.enemyIntellect} ·{' '}
-                                {STRATEGY_EFFECTS[action]}
-                                {action === 'assassinate' && '（君主不可暗殺）'}
-                                {sabotageLeft > 0 &&
-                                  `（該城內應已買通，剩 ${sabotageLeft} 季；再次買通將刷新期限）`}
-                              </span>
-                              {isCityAction && (
-                                <select
-                                  value={selectedCityId ?? ''}
-                                  onChange={(e) =>
-                                    setTargetCityByFaction((prev) => ({
-                                      ...prev,
-                                      [faction.id]: e.target.value,
-                                    }))
-                                  }
-                                  title="目標都市"
-                                >
-                                  {targetCities.length === 0 && (
-                                    <option value="">（對方無都市）</option>
-                                  )}
-                                  {targetCities.map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                      目標都市：{c.name}
-                                      {getSabotageTurnsLeft(state, c.id) > 0
-                                        ? `（內應已買通，剩 ${getSabotageTurnsLeft(state, c.id)} 季）`
-                                        : ''}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                              {isGeneralAction && (
-                                <select
-                                  value={selectedGeneralId ?? ''}
-                                  onChange={(e) =>
-                                    setTargetGeneralByFaction((prev) => ({
-                                      ...prev,
-                                      [faction.id]: e.target.value,
-                                    }))
-                                  }
-                                  title="目標武將"
-                                >
-                                  {generalOptions.length === 0 && (
-                                    <option value="">（對方無可選武將）</option>
-                                  )}
-                                  {generalOptions.map((g) => (
-                                    <option key={g.id} value={g.id}>
-                                      目標武將：{g.name}
-                                      （智謀 {getEffectiveGeneralStats(state, g).intellect} · 忠誠{' '}
-                                      {isLoyaltyExempt(g) ? '—' : g.loyalty}
-                                      {g.traits.includes('斡耳朵') ? ' · 斡耳朵' : ''}）
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
+                              ? effectiveAssassinGenId
+                              : selectedGeneralId
+                            : undefined;
+                        const cityArg = isCityAction ? selectedCityId : undefined;
+                        const check = canPerformStrategy(
+                          state,
+                          action,
+                          targetFaction.id,
+                          effectiveStrategyExecutorId || undefined,
+                          cityArg,
+                          genArg
+                        );
+                        const bd = getStrategyChanceBreakdown(
+                          state,
+                          action,
+                          targetFaction.id,
+                          effectiveStrategyExecutorId || undefined,
+                          cityArg,
+                          genArg
+                        );
+                        const formulaTip = `基準 ${bd.base}% ＋ 智差 ${bd.intellectBonus >= 0 ? '+' : ''}${bd.intellectBonus}%（我${bd.myIntellect}/敵${bd.enemyIntellect}）${bd.traitBonus ? ` ＋ 特技+${bd.traitBonus}%` : ''}${bd.loyaltyDefense ? ` − 忠防${-bd.loyaltyDefense}%` : ''}${bd.ordoPenalty ? ' − 斡耳朵20%' : ''}${bd.assassinPenalty ? ' − 暗殺15%' : ''}${bd.counterIntelPenalty ? ' − 反間10%' : ''}（夾 ${bd.floor}%～${bd.cap}%）`;
+                        return (
+                          <div
+                            key={action}
+                            className={`koei-cmd-tile ${action === 'assassinate' ? 'is-warn' : ''}`}
+                            style={{ padding: '5px 8px', gap: 2 }}
+                            title={formulaTip}
+                          >
+                            <div className="koei-cmd-tile-head">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                                <span className="koei-cmd-tile-title">{STRATEGY_ACTION_LABELS[action]}</span>
+                                <span className="koei-cmd-tile-cost">金{STRATEGY_ACTION_COSTS[action]}</span>
+                                <span className="koei-cmd-tile-rate" style={{ fontSize: 11 }}>
+                                  {bd.total}%
+                                </span>
+                                <span style={{ fontSize: 10, color: '#9e8f75' }}>
+                                  智{bd.myIntellect}/{bd.enemyIntellect}
+                                </span>
+                              </div>
                               <button
                                 type="button"
-                                className="btn btn-sm btn-primary"
+                                className={`koei-seal-btn ${action === 'assassinate' ? 'is-crimson' : 'is-gold'}`}
+                                style={{ padding: '2px 9px', fontSize: 10.5 }}
                                 disabled={!check.allowed}
-                                title={check.allowed ? undefined : check.reason}
+                                title={check.allowed ? formulaTip : check.reason}
                                 onClick={() =>
-                                  handlePerformStrategy(
-                                    action,
-                                    faction.id,
-                                    isCityAction ? selectedCityId : undefined,
-                                    isGeneralAction ? selectedGeneralId : undefined,
-                                  )
+                                  handlePerformStrategy(action, targetFaction.id, cityArg, genArg)
                                 }
                               >
                                 執行
                               </button>
+                            </div>
+                            <div
+                              className="koei-cmd-tile-desc"
+                              style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}
+                            >
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {STRATEGY_EFFECTS[action]}
+                              </span>
                               {!check.allowed && check.reason && (
-                                <span style={{ fontSize: 12, color: '#f5a599', width: '100%' }}>
+                                <span style={{ color: '#f5a599', fontSize: 10, whiteSpace: 'nowrap', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }} title={check.reason}>
                                   {check.reason}
                                 </span>
                               )}
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              <p style={{ margin: '4px 0 0', fontSize: 12, color: '#bba98b', lineHeight: 1.7 }}>
-                策略命令僅可對非同盟、非停戰期的他勢力使用（同盟／停戰／宗主↔附庸皆不可用）；與攻擊不同，策略永不自動宣戰，成功與失敗皆只扣關係值（不低於
-                −100）。成功率基準公式：20% ＋（我方智謀 − 敵方智謀）× 1.8% ＋ 特技加成（策士
-                +10%、奇謀 +10%、外交 +5%，可疊加）− 忠誠防禦（離間／暗殺：忠誠 ≥90 時 −20%、75–89
-                時 −10%），夾在 10%～92%。敵方智謀：武將目標用該武將智謀，都市目標用太守智謀（無太守用君主），勢力目標用軍師智謀（無軍師用君主）。
-              </p>
-            </>
-          )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="koei-footer">
+          <span>
+            {tab === 'diplomacy'
+              ? '滑鼠移至指令卡可查看完整成功率公式。攻擊中立勢力會自動宣戰（−30）；背盟宣戰關係 −60 且諸國 −5。'
+              : '滑鼠移至策令卡可查看智謀差與特技／忠誠防禦公式。策略僅限非同盟、非停戰、非附庸對象使用。'}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={onClose}>
+            關閉
+          </button>
         </div>
       </div>
     </div>

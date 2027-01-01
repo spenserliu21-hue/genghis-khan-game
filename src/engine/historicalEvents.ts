@@ -1306,18 +1306,23 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
         let s = state;
         for (const city of xiaCities) {
           s = patchCity(s, city.id, { factionId, governorGeneralId: city.governorGeneralId });
-          const tileKey = hexKey(city.col, city.row);
-          const tile = s.tiles[tileKey];
-          if (tile) {
-            s = {
-              ...s,
-              tiles: { ...s.tiles, [tileKey]: { ...tile, ownerFactionId: factionId } },
-            };
+        }
+        // 全圖所有西夏腹地色塊一併改屬事件勢力（與 captureCity 滅國清理一致）
+        const nextTiles = { ...s.tiles };
+        for (const [k, tile] of Object.entries(nextTiles)) {
+          if (tile.ownerFactionId === 'xia') {
+            nextTiles[k] = { ...tile, ownerFactionId: factionId };
           }
         }
+        s = { ...s, tiles: nextTiles };
+        // 西夏現役武將歸順；原君主降為一般武將，避免接收勢力出現雙君主
         for (const general of Object.values(s.generals)) {
           if (general.factionId === 'xia' && general.status === 'active') {
-            s = patchGeneral(s, general.id, { factionId });
+            s = patchGeneral(s, general.id, {
+              factionId,
+              isRuler: false,
+              role: general.role === 'ruler' ? 'general' : general.role,
+            });
           }
         }
         for (const unit of Object.values(s.units)) {
@@ -1336,28 +1341,57 @@ export const HISTORICAL_EVENTS_PART1: HistoricalEventDef[] = [
             };
           }
         }
-        // 招降即言和：蒙夏關係回中立。
-        {
-          const rel = getRelation(s, factionId, 'xia');
-          const key = factionId < 'xia' ? `${factionId}|xia` : `xia|${factionId}`;
-          s = {
-            ...s,
-            relations: {
-              ...s.relations,
-              [key]: {
-                ...rel,
-                status: 'neutral',
-                value: clamp(rel.value + 10, -100, 100),
-                truceUntilTurn: undefined,
-                jointWarTarget: null,
-              },
-            },
+        // 清理西夏殘留輸送隊與鎖定交戰
+        const nextSupplyConvoys = Object.fromEntries(
+          Object.entries(s.supplyConvoys ?? {}).filter(([, cv]) => cv.factionId !== 'xia')
+        );
+        const nextLockedEngagements = Object.fromEntries(
+          Object.entries(s.lockedEngagements ?? {}).filter(
+            ([, eng]) => eng.attackerFactionId !== 'xia' && eng.defenderFactionId !== 'xia'
+          )
+        );
+        // 繳獲半數國庫並歸零西夏、標記已滅亡（對齊 captureCity 分支 B）
+        const nextFactions = { ...s.factions };
+        const xiaFaction = nextFactions['xia'];
+        const receiver = nextFactions[factionId];
+        if (xiaFaction && receiver) {
+          const lootGold = Math.round(xiaFaction.gold * 0.5);
+          const lootFood = Math.round(xiaFaction.food * 0.5);
+          nextFactions['xia'] = {
+            ...xiaFaction,
+            gold: 0,
+            food: 0,
+            rulerName: '（已滅亡）',
+            advisorGeneralId: null,
+            modifiers: [],
+            princesses: [],
+            peaceSeasons: 0,
+          };
+          nextFactions[factionId] = {
+            ...receiver,
+            gold: receiver.gold + lootGold,
+            food: receiver.food + lootFood,
           };
         }
+        // 清除所有與西夏相關的外交關係
+        const nextRelations = { ...(s.relations ?? {}) };
+        for (const key of Object.keys(nextRelations)) {
+          const [a, b] = key.split('|');
+          if (a === 'xia' || b === 'xia') {
+            nextRelations[key] = { value: 0, status: 'neutral' };
+          }
+        }
+        s = {
+          ...s,
+          factions: nextFactions,
+          relations: nextRelations,
+          supplyConvoys: nextSupplyConvoys,
+          lockedEngagements: nextLockedEngagements,
+        };
         return {
           state: s,
           notes: [
-            `西夏同意歸順，${xiaCities.length} 座都市併入（人口保存），西夏將士一併歸順`,
+            `西夏同意歸順，${xiaCities.length} 座都市併入（人口保存），西夏將士一併歸順並繳獲半數國庫`,
           ],
         };
       }

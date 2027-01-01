@@ -144,10 +144,10 @@ function findAiSeed(
 }
 
 describe('AI 局勢衡量', () => {
-  it('鄰國＝都市最短距離最近的 3 個勢力（南宋移至長江以南後，金國前三鄰國為高麗／蒙古／西夏）', () => {
+  it('鄰國＝都市最短距離最近的 3 個勢力（東亞南移後，金國前三鄰國為南宋／西夏／高麗）', () => {
     const state = mongolState();
     const nearest = getNearestFactions(state, 'jin').map((n) => n.factionId);
-    expect(nearest).toEqual(['goryeo', 'mongol', 'xia']);
+    expect(nearest).toEqual(['song', 'xia', 'goryeo']);
   });
 
   it('戰力＝都市×100＋戰鬥部隊 strength（開局無戰鬥部隊時即為都市×100）', () => {

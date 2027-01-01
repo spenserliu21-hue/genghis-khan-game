@@ -86,7 +86,7 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
 
   return (
     <div className="modal-backdrop fc-backdrop" onClick={onClose}>
-      <div className="modal-card fc-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="fc-modal" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="fc-header">
           <div className="fc-header-left">
@@ -104,28 +104,28 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
                 勢力文化典章
                 <span className="fc-faction-tag">{faction.name}</span>
               </div>
-              <div className="fc-subtitle">
-                全勢力共享 · {CULTURE_NODE_ORDER.length} 項典章自由解鎖｜同領域每多解 1 項費用 +15%｜來源：學堂研鑽、商隊、宴會啟迪與軍工
+              <div className="fc-subtitle" style={{ margin: 0 }}>
+                全勢力共享 · {CULTURE_NODE_ORDER.length} 項典章｜同領域每多解 1 項費用 +15%
               </div>
             </div>
           </div>
           <div className="fc-header-right">
-            <div className="fc-cp-pill" title="目前可用勢力文化點">
-              <Sparkles size={15} color="#ffe078" />
+            <div className="fc-cp-pill" style={{ padding: '4px 10px' }} title="目前可用勢力文化點">
+              <Sparkles size={13} color="#ffe078" />
               <span className="fc-cp-label">文化點</span>
-              <strong className="fc-cp-value">{cp.toLocaleString()}</strong>
+              <strong className="fc-cp-value" style={{ fontSize: 15 }}>{cp.toLocaleString()}</strong>
             </div>
-            <div className="fc-progress-pill">
+            <div className="fc-progress-pill" style={{ padding: '4px 9px' }}>
               已通曉 <strong>{unlockedSet.size}</strong> / {CULTURE_NODE_ORDER.length}
             </div>
             <button type="button" className="btn btn-sm btn-icon" onClick={onClose} title="關閉">
-              <X size={16} />
+              <X size={15} />
             </button>
           </div>
         </div>
 
         <div className="fc-body">
-          {/* Legend: color = domain, state */}
+          {/* Legend: razor-thin color = domain, state */}
           <div className="fc-legend">
             <div className="fc-legend-domains">
               <span className="fc-legend-label">顏色 = 領域：</span>
@@ -317,26 +317,26 @@ export const FactionCultureModal: React.FC<FactionCultureModalProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 12,
-                padding: '10px 18px',
+                gap: 10,
+                padding: '6px 14px',
                 borderTop: '1px solid rgba(228,190,99,0.28)',
                 background: 'linear-gradient(90deg, rgba(168,125,40,0.16) 0%, rgba(28,20,12,0.5) 100%)',
               }}
             >
-              <div style={{ fontSize: 12, color: '#ead8b2' }}>
+              <div style={{ fontSize: 11.5, color: '#ead8b2' }}>
                 <strong style={{ color: '#ffe078', marginRight: 8 }}>興文振武（每季 1 次）</strong>
                 <span>消耗 {CULTURE_DECREE_COST} CP：聲望 +4 · 全城民忠 +5 · 武將忠誠 +4 · 全軍攻防 +6%（1 季）· 工程工期 -1 回合</span>
               </div>
               {onExecuteDecree && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="koei-seal-btn is-gold"
                   disabled={!decreeCheck.ok}
                   title={decreeCheck.ok ? '頒行「興文振武」' : decreeCheck.reason}
                   onClick={onExecuteDecree}
                   style={{ whiteSpace: 'nowrap' }}
                 >
-                  <Sparkles size={13} style={{ marginRight: 4, verticalAlign: '-2px' }} />
+                  <Sparkles size={12} />
                   {decreeCheck.ok ? `頒行（${CULTURE_DECREE_COST} CP）` : decreeCheck.reason}
                 </button>
               )}

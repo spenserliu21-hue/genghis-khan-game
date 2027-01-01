@@ -490,7 +490,7 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     expect(getCultureAt(state.cities, 40, 32)).toBe('north_european');
     expect(getNearestCity(state.cities, 40, 32)?.id).toBe('copenhagen');
     // 既有判定不變：臨安附近仍是華南、巴黎附近仍是西歐
-    expect(getCultureAt(state.cities, 192, 62)).toBe('south_chinese');
+    expect(getCultureAt(state.cities, 196, 68)).toBe('south_chinese');
     expect(getCultureAt(state.cities, 28, 45)).toBe('west_european');
   });
 

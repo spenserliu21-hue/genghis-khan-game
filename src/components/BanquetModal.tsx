@@ -15,7 +15,6 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { CULTURES } from '../data/cultures';
 import {
   buildBanquetActionBeats,
   buildBanquetOpeningBeats,
@@ -116,6 +115,8 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
 
   const [bedchamberChoiceId, setBedchamberChoiceId] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [genInvitePage, setGenInvitePage] = useState(0);
+  const [consortInvitePage, setConsortInvitePage] = useState(0);
   const [secretSlideIndex, setSecretSlideIndex] = useState<number | null>(null);
   const [secretRemainingSec, setSecretRemainingSec] = useState<number>(10);
   const [pendingFinishedSession, setPendingFinishedSession] = useState<BanquetSession | null>(null);
@@ -376,40 +377,62 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
 
   const inviteSceneImg = getBanquetSceneImageUrl(city.culture);
 
-  /* -------------------- 階段 1：邀請入席 -------------------- */
+  /* -------------------- 階段 1：邀請入席（KOEI 一頁雙欄版） -------------------- */
   if (!session) {
+    const INVITE_PAGE_SIZE = 10;
+    const genPages = Math.max(1, Math.ceil(candidates.generals.length / INVITE_PAGE_SIZE));
+    const safeGenPage = Math.min(genInvitePage, genPages - 1);
+    const visibleGens = candidates.generals.slice(
+      safeGenPage * INVITE_PAGE_SIZE,
+      (safeGenPage + 1) * INVITE_PAGE_SIZE
+    );
+    const consortPages = Math.max(
+      1,
+      Math.ceil(candidates.availableConsorts.length / INVITE_PAGE_SIZE)
+    );
+    const safeConsortPage = Math.min(consortInvitePage, consortPages - 1);
+    const visibleConsorts = candidates.availableConsorts.slice(
+      safeConsortPage * INVITE_PAGE_SIZE,
+      (safeConsortPage + 1) * INVITE_PAGE_SIZE
+    );
+
     return (
       <div className="modal-backdrop" onClick={onClose}>
         <div
-          className="modal-box modal-lg"
+          className="koei-modal koei-modal-md"
           onClick={(e) => e.stopPropagation()}
           style={{
             background: theme.bgGradient,
-            border: `1px solid ${theme.accentColor}`,
-            maxWidth: 940,
-            width: '94vw',
+            borderColor: theme.accentColor,
           }}
         >
-          <div className="modal-header" style={{ borderBottomColor: 'rgba(255,255,255,0.14)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Music size={19} color={theme.accentColor} />
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 16 }}>
-                  {theme.hallTitle}（{city.name}・宴會籌備）
-                </div>
-                <div style={{ fontSize: 11.5, color: '#e2d2b5', fontWeight: 400 }}>
-                  服飾：{theme.attireLabel} ｜ 樂隊：{theme.bandName}（
-                  {theme.instruments.join('・')}）
-                </div>
+          <div className="koei-header" style={{ borderBottomColor: 'rgba(255,255,255,0.16)' }}>
+            <div className="koei-header-left">
+              <Music size={17} color={theme.accentColor} />
+              <div className="koei-title">
+                {theme.hallTitle}（{city.name}・宴會籌備）
               </div>
+              <span style={{ fontSize: 11, color: '#e2d2b5' }}>
+                {theme.attireLabel} ｜ {theme.bandName}
+              </span>
             </div>
             <button type="button" className="btn btn-sm" onClick={onClose}>
               <X size={15} />
             </button>
           </div>
 
-          <div className="modal-body" style={{ overflowY: 'auto', maxHeight: '76vh' }}>
-            <div className="banquet-invite-banner">
+          <div className="koei-topbar" style={{ justifyContent: 'space-between', fontSize: 12 }}>
+            <div>
+              席位：<strong style={{ color: theme.accentColor }}>{totalSeats}</strong> / {BANQUET_MAX_SEATS} 人（將軍金 {BANQUET_GENERAL_COST}・妃子金 {BANQUET_CONSORT_COST}）
+            </div>
+            <div>
+              費用：<strong style={{ color: totalCost > faction.gold ? '#f5a599' : '#ffe375' }}>金 {totalCost.toLocaleString()}</strong> ／ 國庫金 {faction.gold.toLocaleString()}
+            </div>
+            <div style={{ color: '#e2d2b5' }}>體力：{BANQUET_MAX_STAMINA} 點</div>
+          </div>
+
+          <div className="koei-pane" style={{ gap: 7 }}>
+            <div className="banquet-invite-banner" style={{ height: 68, borderRadius: 5, margin: 0, flexShrink: 0 }}>
               <img
                 src={inviteSceneImg}
                 alt={theme.hallTitle}
@@ -421,86 +444,42 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                   if (!el.src.endsWith(fb)) el.src = fb;
                 }}
               />
-              <div className="banquet-invite-banner-overlay">
-                <strong style={{ fontSize: 16, color: '#fff3d6' }}>
+              <div className="banquet-invite-banner-overlay" style={{ padding: '6px 12px' }}>
+                <strong style={{ fontSize: 14.5, color: '#fff3d6' }}>
                   {theme.hallTitle}・電影級影像對話劇場
                 </strong>
-                <span style={{ fontSize: 11.5, color: '#e2d2b5' }}>
-                  支援雙人對談立繪、文化樂曲與語音朗讀，亦支援掛載自訂 MP4/WebM 背景與后妃動態影像
+                <span style={{ fontSize: 11, color: '#e2d2b5' }}>
+                  支援雙人對談立繪、文化樂曲、語音朗讀與自訂 MP4/WebM 動態影像
                 </span>
               </div>
             </div>
 
             {!startCheck.allowed && (
-              <div
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: 6,
-                  border: '1px solid rgba(245,165,153,0.6)',
-                  background: 'rgba(245,165,153,0.12)',
-                  color: '#ffd0c7',
-                  marginBottom: 10,
-                  fontSize: 13,
-                }}
-              >
+              <div style={{ padding: '5px 10px', borderRadius: 4, border: '1px solid rgba(245,165,153,0.6)', background: 'rgba(245,165,153,0.14)', color: '#ffd0c7', fontSize: 12 }}>
                 {startCheck.reason}
               </div>
             )}
 
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 8,
-                padding: '8px 12px',
-                borderRadius: 8,
-                background: 'rgba(0,0,0,0.32)',
-                marginBottom: 12,
-                fontSize: 12.5,
-              }}
-            >
-              <div>
-                席位：<strong style={{ color: theme.accentColor }}>{totalSeats}</strong> /{' '}
-                {BANQUET_MAX_SEATS} 人（將軍每人金 {BANQUET_GENERAL_COST}・妃子每人金{' '}
-                {BANQUET_CONSORT_COST}）
-              </div>
-              <div>
-                本場費用：
-                <strong
-                  style={{ color: totalCost > faction.gold ? '#f5a599' : '#ffe375' }}
-                >
-                  金 {totalCost.toLocaleString()}
-                </strong>{' '}
-                ／ 國庫 金 {faction.gold.toLocaleString()}
-              </div>
-              <div style={{ color: '#e2d2b5' }}>
-                君主體力：固定 {BANQUET_MAX_STAMINA} 點
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 12,
-              }}
-            >
-              {/* 左欄：將軍名單 */}
-              <div
-                className="panel-card"
-                style={{ background: 'rgba(0,0,0,0.28)', borderColor: 'rgba(255,255,255,0.14)' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                  <Users size={15} color={theme.accentColor} />
-                  <strong>駐城將軍（每人金 {BANQUET_GENERAL_COST}，提升忠誠）</strong>
+            <div className="koei-cmd-grid-2" style={{ gap: 10 }}>
+              {/* 左欄：將軍 2 欄緊湊網格 */}
+              <div className="koei-desk-card" style={{ background: 'rgba(0,0,0,0.3)', borderColor: 'rgba(255,255,255,0.14)', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
+                    <Users size={14} color={theme.accentColor} /> 駐城將軍（{candidates.generals.length}）
+                  </span>
+                  {genPages > 1 && (
+                    <span style={{ display: 'inline-flex', gap: 4, fontSize: 10.5 }}>
+                      <button type="button" className="koei-seal-btn" style={{ padding: '1px 5px', fontSize: 10 }} disabled={safeGenPage === 0} onClick={() => setGenInvitePage((p) => p - 1)}>上頁</button>
+                      <span>{safeGenPage + 1}/{genPages}</span>
+                      <button type="button" className="koei-seal-btn" style={{ padding: '1px 5px', fontSize: 10 }} disabled={safeGenPage >= genPages - 1} onClick={() => setGenInvitePage((p) => p + 1)}>下頁</button>
+                    </span>
+                  )}
                 </div>
                 {candidates.generals.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: '#bba98b' }}>此城暫無其他可邀請將軍。</div>
+                  <div style={{ fontSize: 12, color: '#bba98b' }}>此城暫無其他可邀請將軍。</div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
-                    {candidates.generals.map((g) => {
+                  <div className="koei-cmd-grid-2" style={{ gap: 5 }}>
+                    {visibleGens.map((g) => {
                       const picked = selectedGeneralIds.includes(g.id);
                       return (
                         <button
@@ -510,32 +489,35 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: 8,
-                            padding: '6px 8px',
-                            borderRadius: 6,
+                            gap: 6,
+                            padding: '5px 6px',
+                            borderRadius: 5,
                             border: `1px solid ${picked ? theme.accentColor : 'rgba(255,255,255,0.14)'}`,
-                            background: picked ? 'rgba(255,216,107,0.16)' : 'rgba(20,16,12,0.55)',
+                            background: picked ? 'rgba(255,216,107,0.18)' : 'rgba(20,16,12,0.6)',
                             color: '#fff5e0',
                             textAlign: 'left',
                             cursor: 'pointer',
+                            minWidth: 0,
                           }}
                         >
                           <img
                             src={g.portraitUrl}
                             alt={g.name}
-                            style={{ width: 34, height: 34, borderRadius: 5, objectFit: 'cover' }}
+                            style={{ width: 30, height: 30, borderRadius: 4, objectFit: 'cover', flexShrink: 0 }}
                             onError={(e) => {
                               (e.currentTarget as HTMLImageElement).style.display = 'none';
                             }}
                           />
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 12.5, fontWeight: 700 }}>{g.name}</div>
-                            <div style={{ fontSize: 11, color: '#d8c298' }}>
-                              忠誠 {g.loyalty} · 統{g.leadership} 武{g.combat} 智{g.intellect}
+                            <div style={{ fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {g.name}
+                            </div>
+                            <div style={{ fontSize: 10, color: '#d8c298' }}>
+                              忠{g.loyalty} · 統{g.leadership} 武{g.combat}
                             </div>
                           </div>
-                          <span style={{ fontSize: 11, color: picked ? theme.accentColor : '#aaa' }}>
-                            {picked ? '已入席' : '+ 邀請'}
+                          <span style={{ fontSize: 10, color: picked ? theme.accentColor : '#aaa', flexShrink: 0 }}>
+                            {picked ? '✓' : '+'}
                           </span>
                         </button>
                       );
@@ -544,112 +526,99 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                 )}
               </div>
 
-              {/* 右欄：後宮妃子名單 */}
-              <div
-                className="panel-card"
-                style={{ background: 'rgba(0,0,0,0.28)', borderColor: 'rgba(255,255,255,0.14)' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                  <Heart size={15} color="#ff9bb3" />
-                  <strong>後宮妃子（每人金 {BANQUET_CONSORT_COST}，滿好感入寢宮）</strong>
+              {/* 右欄：後宮妃子 2 欄緊湊網格 */}
+              <div className="koei-desk-card" style={{ background: 'rgba(0,0,0,0.3)', borderColor: 'rgba(255,255,255,0.14)', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700 }}>
+                    <Heart size={14} color="#ff9bb3" /> 後宮妃子（{candidates.availableConsorts.length}）
+                  </span>
+                  {consortPages > 1 && (
+                    <span style={{ display: 'inline-flex', gap: 4, fontSize: 10.5 }}>
+                      <button type="button" className="koei-seal-btn" style={{ padding: '1px 5px', fontSize: 10 }} disabled={safeConsortPage === 0} onClick={() => setConsortInvitePage((p) => p - 1)}>上頁</button>
+                      <span>{safeConsortPage + 1}/{consortPages}</span>
+                      <button type="button" className="koei-seal-btn" style={{ padding: '1px 5px', fontSize: 10 }} disabled={safeConsortPage >= consortPages - 1} onClick={() => setConsortInvitePage((p) => p + 1)}>下頁</button>
+                    </span>
+                  )}
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 260, overflowY: 'auto' }}>
-                  {candidates.availableConsorts.map((raw) => {
-                    const c = resolveConsortDisplay(raw);
-                    const cPhoto = resolveConsortPortraitUrl(raw.id, c.portraitUrl, raw.name);
-                    const picked = selectedConsortIds.includes(c.id);
-                    const meta = TENDENCY_META[c.tendency ?? 'scholarship'];
-                    const aff = c.affection ?? 20;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => toggleConsort(c.id)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '6px 8px',
-                          borderRadius: 6,
-                          border: `1px solid ${picked ? '#ff9bb3' : 'rgba(255,255,255,0.14)'}`,
-                          background: picked ? 'rgba(255,155,179,0.2)' : 'rgba(20,16,12,0.55)',
-                          color: '#fff5e0',
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {cPhoto && (
-                          <img
-                            src={cPhoto}
-                            alt={c.name}
-                            style={{ width: 34, height: 34, borderRadius: 5, objectFit: 'cover' }}
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        )}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 12.5, fontWeight: 700 }}>
-                            {c.name}{' '}
-                            <span style={{ fontSize: 11, color: '#f3d7c0', fontWeight: 400 }}>
-                              ({CULTURES[c.culture]?.shortName}・傾向：{meta.label})
-                            </span>
+                {candidates.availableConsorts.length === 0 && candidates.pregnantConsorts.length === 0 ? (
+                  <div style={{ fontSize: 11.5, color: '#bba98b' }}>後宮目前無可出席妃子。</div>
+                ) : (
+                  <div className="koei-cmd-grid-2" style={{ gap: 5 }}>
+                    {visibleConsorts.map((raw) => {
+                      const c = resolveConsortDisplay(raw);
+                      const cPhoto = resolveConsortPortraitUrl(raw.id, c.portraitUrl, raw.name);
+                      const picked = selectedConsortIds.includes(c.id);
+                      const meta = TENDENCY_META[c.tendency ?? 'scholarship'];
+                      const aff = c.affection ?? 20;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => toggleConsort(c.id)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '5px 6px',
+                            borderRadius: 5,
+                            border: `1px solid ${picked ? '#ff9bb3' : 'rgba(255,255,255,0.14)'}`,
+                            background: picked ? 'rgba(255,155,179,0.2)' : 'rgba(20,16,12,0.6)',
+                            color: '#fff5e0',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            minWidth: 0,
+                          }}
+                        >
+                          {cPhoto && (
+                            <img
+                              src={cPhoto}
+                              alt={c.name}
+                              style={{ width: 30, height: 30, borderRadius: 4, objectFit: 'cover', flexShrink: 0 }}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = 'none';
+                              }}
+                            />
+                          )}
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {c.name}
+                            </div>
+                            <div style={{ fontSize: 10, color: '#ffd0de', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              好感{aff}% · {meta.label}
+                            </div>
                           </div>
-                          <div style={{ fontSize: 11, color: '#ffd0de' }}>
-                            好感 {aff}% · {meta.hint}
-                          </div>
-                        </div>
-                        <span style={{ fontSize: 11, color: picked ? '#ff9bb3' : '#aaa' }}>
-                          {picked ? '已入席' : '+ 邀請'}
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <span style={{ fontSize: 10, color: picked ? '#ff9bb3' : '#aaa', flexShrink: 0 }}>
+                            {picked ? '✓' : '+'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
-                  {candidates.pregnantConsorts.map(({ consort, remainingTurns }) => (
-                    <div
-                      key={consort.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '6px 8px',
-                        borderRadius: 6,
-                        border: '1px dashed rgba(255,255,255,0.2)',
-                        background: 'rgba(0,0,0,0.25)',
-                        color: '#bba98b',
-                        fontSize: 11.5,
-                      }}
-                    >
-                      <span style={{ flex: 1 }}>
-                        {consort.name}（{CULTURES[consort.culture]?.shortName}）— 懷孕休養中
-                      </span>
-                      <span style={{ color: '#ffd86b' }}>尚餘 {remainingTurns} 回合臨盆</span>
-                    </div>
-                  ))}
-
-                  {candidates.availableConsorts.length === 0 &&
-                    candidates.pregnantConsorts.length === 0 && (
-                      <div style={{ fontSize: 12, color: '#bba98b' }}>
-                        後宮目前無可出席妃子（可透過開局皇后、戰場俘虜、滅國接收、歷史事件或年度伊斯蘭商人引介事件納入新妃）。
-                      </div>
-                    )}
-                </div>
+                {candidates.pregnantConsorts.length > 0 && (
+                  <div style={{ fontSize: 10.5, color: '#bba98b', paddingTop: 4, borderTop: '1px dashed rgba(255,255,255,0.15)' }}>
+                    懷孕休養：{candidates.pregnantConsorts.map(({ consort, remainingTurns }) => `${consort.name}(${remainingTurns}回)`).join('、')}
+                  </div>
+                )}
               </div>
             </div>
 
             {inviteError && (
-              <div style={{ marginTop: 8, fontSize: 12.5, color: '#ffb4a8' }}>{inviteError}</div>
+              <div style={{ fontSize: 12, color: '#ffb4a8' }}>{inviteError}</div>
             )}
+          </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-              <button type="button" className="btn" onClick={onClose}>
-                取消
-              </button>
+          <div className="san11-picker-footer">
+            <span style={{ fontSize: 11.5, color: '#e2d2b5' }}>
+              最多邀請 {BANQUET_MAX_SEATS} 席；與妃子好感達 100% 可進入夜晚寢宮。
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn btn-sm" onClick={onClose}>取消</button>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn san11-confirm-btn"
                 disabled={!startCheck.allowed || totalSeats === 0 || totalCost > faction.gold}
                 onClick={handleStart}
               >
@@ -912,16 +881,14 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
   return (
     <div className="modal-backdrop">
       <div
-        className="modal-box modal-lg"
+        className="koei-modal"
         onClick={(e) => e.stopPropagation()}
         style={{
+          position: 'relative',
           background: theme.bgGradient,
-          border: `1px solid ${theme.accentColor}`,
-          maxWidth: 1080,
-          width: '96vw',
+          borderColor: theme.accentColor,
+          maxWidth: 1120,
           maxHeight: '94vh',
-          display: 'flex',
-          flexDirection: 'column',
         }}
       >
         <div className="modal-header" style={{ borderBottomColor: 'rgba(255,255,255,0.14)', padding: '10px 14px' }}>
@@ -1001,7 +968,7 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
           </div>
         </div>
 
-        <div className="modal-body" style={{ padding: '10px 14px 12px', overflowY: 'auto' }}>
+        <div className="modal-body" style={{ padding: '10px 14px 12px', overflow: 'hidden' }}>
           {/* 上方席位切換列（最多 8 席） */}
           <div className="banquet-seat-strip" style={{ ['--banquet-accent' as string]: theme.accentColor }}>
             {session.guests.map((g) => {
@@ -1158,16 +1125,19 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
             </div>
           )}
 
-          {/* 方案 C：MP4/WebM 影像槽管理面板 */}
+          {/* 方案 C：MP4/WebM 影像槽浮動抽屜（不擠壓舞台、不產生捲軸） */}
           {showVideoSlots && (
-            <div className="banquet-slot-drawer">
-              <div style={{ fontWeight: 700, color: '#ffe39c', marginBottom: 6 }}>
-                真實影片槽（MP4 / WebM・有放影片自動播放，無影片自動回退寫實底圖）
+            <div className="koei-banquet-float">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <strong style={{ color: '#ffe39c' }}>真實影片槽（MP4 / WebM）</strong>
+                <button type="button" className="btn btn-sm" style={{ padding: '1px 6px' }} onClick={() => setShowVideoSlots(false)}>
+                  <X size={13} />
+                </button>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 10 }}>
                 <div>
                   <div>
-                    背景影片目錄：<code>public/assets/banquet/videos/{session.cityCulture}.mp4</code>
+                    背景影片：<code>public/assets/banquet/videos/{session.cityCulture}.mp4</code>
                   </div>
                   <label className="btn btn-sm" style={{ marginTop: 5, display: 'inline-flex', cursor: 'pointer' }}>
                     挑選本機背景影片預覽
@@ -1193,10 +1163,7 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
                   <div>
                     {activeGuest?.kind === 'consort' ? (
                       <>
-                        妃子影片目錄：
-                        <code>
-                          public/assets/consorts/videos/{activeGuest.id}_talk.mp4
-                        </code>
+                        妃子影片：<code>public/assets/consorts/videos/{activeGuest.id}_talk.mp4</code>
                       </>
                     ) : (
                       '請切換至妃子席位以掛載后妃動態影像。'
@@ -1238,15 +1205,21 @@ export const BanquetModal: React.FC<BanquetModalProps> = ({
             </div>
           )}
 
-          {/* 可收合對話紀錄抽屜 */}
+          {/* 浮動對話紀錄抽屜（不擠壓舞台、不產生捲軸） */}
           {showLogs && (
-            <div className="banquet-log-drawer">
+            <div className="koei-banquet-float">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <strong style={{ color: '#ffe39c' }}>宴會對話紀錄（{session.logs.length}）</strong>
+                <button type="button" className="btn btn-sm" style={{ padding: '1px 6px' }} onClick={() => setShowLogs(false)}>
+                  <X size={13} />
+                </button>
+              </div>
               {session.logs.map((line, i) => (
                 <div
                   key={`${i}-${line}`}
                   style={{
-                    borderBottom: '1px solid rgba(255,255,255,0.06)',
-                    padding: '2px 0',
+                    borderBottom: '1px solid rgba(255,255,255,0.08)',
+                    padding: '3px 0',
                   }}
                 >
                   {line}

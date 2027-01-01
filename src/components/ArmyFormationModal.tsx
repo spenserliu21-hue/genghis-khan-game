@@ -14,6 +14,7 @@ import {
 import { findIdleGeneralsAtCity } from '../engine/gameEngine';
 import { ensureCityWarehouse, isPortOrRiverCity } from '../engine/militaryLogistics';
 import type { ArmySlotRole, GameState, UnitType } from '../types/game';
+import { assetUrl } from '../utils/assetPath';
 
 interface ArmyFormationModalProps {
   state: GameState;
@@ -111,9 +112,10 @@ export const ArmyFormationModal: React.FC<ArmyFormationModalProps> = ({
 
   if (!city || !faction || !wh) return null;
 
+  const cmdGen = cmdGenId ? state.generals[cmdGenId] : null;
+  const stratGen = strategistId ? state.generals[strategistId] : null;
   const cmdMax = cmdGenId ? getDivisionMaxSoldiers(state, cmdGenId, true) : 1000;
-  const totalShipsNeed =
-    preview.equipmentCost.warships + preview.equipmentCost.transportShips;
+  const totalShipsNeed = preview.equipmentCost.warships + preview.equipmentCost.transportShips;
 
   const handleConfirm = () => {
     const res = formArmyCorps(state, draft);
@@ -126,135 +128,128 @@ export const ArmyFormationModal: React.FC<ArmyFormationModalProps> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-box modal-lg"
-        onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 940, width: '95vw' }}
-      >
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Swords size={18} color="#f0c067" />
-            <span>{city.name}・一軍六部軍團編組出征</span>
-          </div>
-          <button type="button" className="btn btn-sm" onClick={onClose}>
-            <X size={15} />
-          </button>
-        </div>
-
-        <div className="modal-body" style={{ overflowY: 'auto', maxHeight: '76vh' }}>
-          {/* 頂部即時預覽列 */}
-          <div
-            className={`san11-picker-preview ${!preview.allowed ? 'is-warn' : ''}`}
-            style={{ borderRadius: 8, marginBottom: 10 }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 13 }}>
-              <span>
-                總兵力：<strong>{preview.totalSoldiers.toLocaleString()} 人</strong>
-              </span>
-              <span>
-                木桶移動力：<strong>{preview.maxAp} AP</strong>（最慢：{UNIT_COSTS[preview.bottleneckUnitType]?.label}）
-              </span>
-              <span>
-                軍師 CP：<strong>{preview.cp.cpMax}（每回合+{preview.cp.cpRegen}）</strong>
-              </span>
-              <span>
-                開拔耗費：金 <strong>{preview.goldCost}</strong>・糧 <strong>{preview.foodCost}</strong>
-              </span>
-              {preview.canCrossOcean && (
-                <span style={{ color: '#8ce6ff' }}>
-                  <Ship size={12} style={{ verticalAlign: 'middle' }} /> 可跨海渡航
-                </span>
-              )}
+      <div className="koei-modal" onClick={(e) => e.stopPropagation()}>
+        {/* 頂部軍帳列：名稱與渡海直接併入 */}
+        <div className="koei-header">
+          <div className="koei-header-left">
+            <div className="koei-title">
+              <Swords size={16} color="#f5ce72" />
+              {city.name}・一軍六部編組
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: 11.5, marginTop: 5 }}>
-              <span style={{ color: wh.soldiers < preview.totalSoldiers ? '#ff9d90' : '#d8e6c8' }}>
-                兵 {preview.totalSoldiers}/{wh.soldiers}
-              </span>
-              <span style={{ color: wh.horses < preview.equipmentCost.horses ? '#ff9d90' : '#d8e6c8' }}>
-                馬 {preview.equipmentCost.horses}/{wh.horses}
-              </span>
-              <span style={{ color: wh.elephants < preview.equipmentCost.elephants ? '#ff9d90' : '#d8e6c8' }}>
-                象 {preview.equipmentCost.elephants}/{wh.elephants}
-              </span>
-              <span style={{ color: wh.bows < preview.equipmentCost.bows ? '#ff9d90' : '#d8e6c8' }}>
-                弓 {preview.equipmentCost.bows}/{wh.bows}
-              </span>
-              <span style={{ color: wh.siegeEngines < preview.equipmentCost.siegeEngines ? '#ff9d90' : '#d8e6c8' }}>
-                械 {preview.equipmentCost.siegeEngines}/{wh.siegeEngines}
-              </span>
-              <span style={{ color: wh.warships < totalShipsNeed ? '#ff9d90' : '#d8e6c8' }}>
-                艦 {totalShipsNeed}/{wh.warships}
-              </span>
-            </div>
-            {preview.synergies.length > 0 && (
-              <div style={{ fontSize: 12, color: '#ffe375', marginTop: 4 }}>
-                <Sparkles size={12} style={{ verticalAlign: 'middle' }} /> 羈絆連攜：
-                {preview.synergies.map((s) => `${s.label}(+${s.bonusPct}%)`).join(' ・ ')}
-              </div>
-            )}
-            {!preview.allowed && preview.reason && (
-              <div style={{ fontSize: 12, color: '#ffb4a8', marginTop: 4 }}>{preview.reason}</div>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
-            <label style={{ fontSize: 12.5 }}>
-              軍團名稱：
-              <input
-                className="input-field"
-                style={{ marginLeft: 6, width: 190 }}
-                placeholder="預設為主帥軍團"
-                value={corpsName}
-                onChange={(e) => setCorpsName(e.target.value)}
-              />
-            </label>
+            <input
+              className="input-field"
+              style={{ width: 170, padding: '3px 7px', fontSize: 12 }}
+              placeholder="軍團名稱（預設主帥）"
+              value={corpsName}
+              onChange={(e) => setCorpsName(e.target.value)}
+            />
             {isPort && (
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#9ee8ff', cursor: 'pointer' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: '#9ee8ff', cursor: 'pointer', whiteSpace: 'nowrap' }}>
                 <input
                   type="checkbox"
                   checked={equipTransportShips}
                   onChange={(e) => setEquipTransportShips(e.target.checked)}
                 />
-                配發運兵船渡海（每 1,000 陸軍需 5 艘戰艦）
+                <Ship size={13} /> 配發運兵船渡海（5艦/千人）
               </label>
             )}
           </div>
+          <div className="koei-header-right">
+            <span className="koei-meta-pill">閒置武將 {idleGenerals.length}</span>
+            <button type="button" className="btn btn-sm" onClick={onClose}>
+              <X size={15} />
+            </button>
+          </div>
+        </div>
 
-          {/* 一軍六部槽位 */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 10 }}>
-            {/* 1. 中軍主帥（必填） */}
-            <div className="panel-card" style={{ borderColor: 'rgba(240,192,103,0.65)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, color: '#ffe08a', fontWeight: 700, fontSize: 13.5 }}>
-                <Crown size={15} /> {ARMY_SLOT_LABELS.commander}（必填）
+        {/* 雙欄即時試算與軍庫狀態列 */}
+        <div
+          className="koei-topbar"
+          style={{
+            justifyContent: 'space-between',
+            background: !preview.allowed ? 'rgba(130, 42, 34, 0.25)' : 'rgba(26, 42, 22, 0.35)',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+            <span>總兵力：<strong style={{ color: '#ffe294' }}>{preview.totalSoldiers.toLocaleString()}</strong></span>
+            <span>移動力：<strong>{preview.maxAp} AP</strong> <span style={{ color: '#a89677', fontSize: 11 }}>({UNIT_COSTS[preview.bottleneckUnitType]?.label})</span></span>
+            <span>軍師 CP：<strong>{preview.cp.cpMax} (+{preview.cp.cpRegen}/回)</strong></span>
+            <span>開拔：<strong style={{ color: '#ffe294' }}>金{preview.goldCost}・糧{preview.foodCost}</strong></span>
+            {preview.synergies.length > 0 && (
+              <span style={{ color: '#ffe375' }}>
+                <Sparkles size={11} style={{ verticalAlign: '-1px' }} /> {preview.synergies.map((s) => `${s.label}+${s.bonusPct}%`).join('・')}
+              </span>
+            )}
+            {preview.canCrossOcean && (
+              <span style={{ color: '#8ce6ff' }}>
+                <Ship size={11} style={{ verticalAlign: '-1px' }} /> 可渡海
+              </span>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 11.5, fontVariantNumeric: 'tabular-nums' }}>
+            <span style={{ color: wh.soldiers < preview.totalSoldiers ? '#ff9d90' : '#cfe3c0' }}>兵 {preview.totalSoldiers}/{wh.soldiers}</span>
+            <span style={{ color: wh.horses < preview.equipmentCost.horses ? '#ff9d90' : '#cfe3c0' }}>馬 {preview.equipmentCost.horses}/{wh.horses}</span>
+            <span style={{ color: wh.elephants < preview.equipmentCost.elephants ? '#ff9d90' : '#cfe3c0' }}>象 {preview.equipmentCost.elephants}/{wh.elephants}</span>
+            <span style={{ color: wh.bows < preview.equipmentCost.bows ? '#ff9d90' : '#cfe3c0' }}>弓 {preview.equipmentCost.bows}/{wh.bows}</span>
+            <span style={{ color: wh.siegeEngines < preview.equipmentCost.siegeEngines ? '#ff9d90' : '#cfe3c0' }}>械 {preview.equipmentCost.siegeEngines}/{wh.siegeEngines}</span>
+            <span style={{ color: wh.warships < totalShipsNeed ? '#ff9d90' : '#cfe3c0' }}>艦 {totalShipsNeed}/{wh.warships}</span>
+          </div>
+        </div>
+
+        {/* 3×2 固定六部陣型格 */}
+        <div className="koei-pane">
+          {!preview.allowed && preview.reason && (
+            <div style={{ padding: '4px 9px', borderRadius: 4, fontSize: 12, color: '#ffb4a8', background: 'rgba(182,66,54,0.2)', border: '1px solid rgba(225,115,100,0.45)', flexShrink: 0 }}>
+              {preview.reason}
+            </div>
+          )}
+
+          <div className="koei-cmd-grid-3">
+            {/* 1. 中軍主帥 */}
+            <div className="koei-slot-card is-commander">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#ffe08a', fontWeight: 700, fontSize: 12.5 }}>
+                  <Crown size={14} /> {ARMY_SLOT_LABELS.commander}（必填）
+                </div>
+                <span style={{ fontSize: 10.5, color: '#d8c298' }}>上限 {cmdMax.toLocaleString()}</span>
               </div>
-              <select
-                className="input-field"
-                style={{ width: '100%', marginBottom: 6 }}
-                value={cmdGenId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setCmdGenId(id);
-                  if (id) {
-                    const max = getDivisionMaxSoldiers(state, id, true);
-                    setCmdSoldiers((cur) => Math.min(Math.max(500, cur), max));
-                  }
-                }}
-              >
-                {idleGenerals.length === 0 && <option value="">無閒置武將（禁無名副官）</option>}
-                {idleGenerals.map((g) => (
-                  <option
-                    key={g.id}
-                    value={g.id}
-                    disabled={g.id !== cmdGenId && usedIds.has(g.id)}
-                  >
-                    {g.name}（統{g.leadership} 武{g.combat} 智{g.intellect}・上限{getDivisionMaxSoldiers(state, g.id, true)}）
-                  </option>
-                ))}
-              </select>
-              <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                {cmdGen && (
+                  <img
+                    src={cmdGen.portraitUrl}
+                    alt={cmdGen.name}
+                    style={{ width: 34, height: 34, borderRadius: 4, objectFit: 'cover', border: '1px solid #e4be63', flexShrink: 0 }}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = assetUrl('/assets/portraits/custom/custom_01.svg');
+                    }}
+                  />
+                )}
                 <select
                   className="input-field"
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 0, fontSize: 12, padding: '4px 6px' }}
+                  value={cmdGenId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setCmdGenId(id);
+                    if (id) {
+                      const max = getDivisionMaxSoldiers(state, id, true);
+                      setCmdSoldiers((cur) => Math.min(Math.max(500, cur), max));
+                    }
+                  }}
+                >
+                  {idleGenerals.length === 0 && <option value="">無閒置武將（禁無名副官）</option>}
+                  {idleGenerals.map((g) => (
+                    <option key={g.id} value={g.id} disabled={g.id !== cmdGenId && usedIds.has(g.id)}>
+                      {g.name}（統{g.leadership} 武{g.combat} 智{g.intellect}・上限{getDivisionMaxSoldiers(state, g.id, true)}）
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                <select
+                  className="input-field"
+                  style={{ flex: 1, minWidth: 0, fontSize: 11.5, padding: '3px 5px' }}
                   value={cmdType}
                   onChange={(e) => setCmdType(e.target.value as UnitType)}
                 >
@@ -270,10 +265,18 @@ export const ArmyFormationModal: React.FC<ArmyFormationModalProps> = ({
                   max={cmdMax}
                   step={100}
                   className="input-field"
-                  style={{ width: 88 }}
+                  style={{ width: 72, fontSize: 11.5, padding: '3px 5px' }}
                   value={cmdSoldiers}
                   onChange={(e) => setCmdSoldiers(Math.max(500, Math.min(cmdMax, Number(e.target.value) || 500)))}
                 />
+                <button
+                  type="button"
+                  className="koei-seal-btn"
+                  style={{ padding: '3px 7px', fontSize: 10.5 }}
+                  onClick={() => setCmdSoldiers(cmdMax)}
+                >
+                  滿編
+                </button>
               </div>
               <input
                 type="range"
@@ -286,80 +289,115 @@ export const ArmyFormationModal: React.FC<ArmyFormationModalProps> = ({
               />
             </div>
 
-            {/* 2. 隨軍軍師（選配） */}
-            <div className="panel-card" style={{ borderColor: 'rgba(130,200,255,0.45)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, color: '#9ed8ff', fontWeight: 700, fontSize: 13.5 }}>
-                <Sparkles size={15} /> 隨軍軍師（選配・提供 CP 與奇謀）
+            {/* 2. 隨軍軍師 */}
+            <div className="koei-slot-card is-strategist">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#9ed8ff', fontWeight: 700, fontSize: 12.5 }}>
+                <Sparkles size={14} /> 隨軍軍師（選配・CP 與奇謀）
               </div>
-              <select
-                className="input-field"
-                style={{ width: '100%', marginBottom: 8 }}
-                value={strategistId}
-                onChange={(e) => setStrategistId(e.target.value)}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                {stratGen && (
+                  <img
+                    src={stratGen.portraitUrl}
+                    alt={stratGen.name}
+                    style={{ width: 34, height: 34, borderRadius: 4, objectFit: 'cover', border: '1px solid #7ec8f5', flexShrink: 0 }}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = assetUrl('/assets/portraits/custom/custom_01.svg');
+                    }}
+                  />
+                )}
+                <select
+                  className="input-field"
+                  style={{ flex: 1, minWidth: 0, fontSize: 12, padding: '4px 6px' }}
+                  value={strategistId}
+                  onChange={(e) => setStrategistId(e.target.value)}
+                >
+                  <option value="">（不配軍師：CP 3 / +1）</option>
+                  {idleGenerals.map((g) => (
+                    <option key={g.id} value={g.id} disabled={g.id !== strategistId && usedIds.has(g.id)}>
+                      {g.name}（智{g.intellect}・{g.traits.slice(0, 2).join('・') || '無特技'}）
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: '#cde2f5',
+                  lineHeight: 1.5,
+                  padding: '5px 8px',
+                  borderRadius: 4,
+                  background: 'rgba(10, 20, 32, 0.45)',
+                  border: '1px solid rgba(130, 200, 255, 0.22)',
+                  flex: 1,
+                }}
               >
-                <option value="">（不配軍師：CP 上限 3 / 回合+1）</option>
-                {idleGenerals.map((g) => (
-                  <option
-                    key={g.id}
-                    value={g.id}
-                    disabled={g.id !== strategistId && usedIds.has(g.id)}
-                  >
-                    {g.name}（智{g.intellect}・{g.traits.slice(0, 2).join('・') || '無特技'}）
-                  </option>
-                ))}
-              </select>
-              <div style={{ fontSize: 11.5, color: '#cde2f5', lineHeight: 1.6 }}>
-                已解鎖奇謀：{preview.cp.unlockedTactics.join('、')}
+                <div>已解鎖奇謀：{preview.cp.unlockedTactics.join('、')}</div>
                 {preview.cp.counterChancePct > 0 && (
-                  <div>看破反制率：{preview.cp.counterChancePct}%</div>
+                  <div style={{ color: '#9ee8ff', marginTop: 2 }}>
+                    看破反制率：{preview.cp.counterChancePct}%
+                  </div>
                 )}
               </div>
             </div>
 
-            {/* 3-6. 四部曲（選配） */}
+            {/* 3-6. 四部曲 */}
             {SUB_DIVISION_SLOTS.map((slot) => {
               const cur = subSlots[slot];
+              const subGen = cur.generalId ? state.generals[cur.generalId] : null;
               const max = cur.generalId ? getDivisionMaxSoldiers(state, cur.generalId, false) : 1000;
               return (
-                <div key={slot} className="panel-card">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, fontWeight: 700, fontSize: 13 }}>
-                    <Users size={14} color="#d8c298" /> {ARMY_SLOT_LABELS[slot]}（選配）
+                <div key={slot} className="koei-slot-card">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: 12.5, color: '#f0e0bd' }}>
+                      <Users size={13} color="#d8c298" /> {ARMY_SLOT_LABELS[slot]}（選配）
+                    </div>
+                    {cur.generalId && (
+                      <span style={{ fontSize: 10.5, color: '#b7a37f' }}>上限 {max.toLocaleString()}</span>
+                    )}
                   </div>
-                  <select
-                    className="input-field"
-                    style={{ width: '100%', marginBottom: 6 }}
-                    value={cur.generalId}
-                    onChange={(e) => {
-                      const gid = e.target.value;
-                      setSubSlots((prev) => ({
-                        ...prev,
-                        [slot]: {
-                          ...prev[slot],
-                          generalId: gid,
-                          soldiers: gid
-                            ? Math.min(Math.max(500, prev[slot].soldiers), getDivisionMaxSoldiers(state, gid, false))
-                            : 1000,
-                        },
-                      }));
-                    }}
-                  >
-                    <option value="">（空缺）</option>
-                    {idleGenerals.map((g) => (
-                      <option
-                        key={g.id}
-                        value={g.id}
-                        disabled={g.id !== cur.generalId && usedIds.has(g.id)}
-                      >
-                        {g.name}（統{g.leadership} 武{g.combat}・上限{getDivisionMaxSoldiers(state, g.id, false)}）
-                      </option>
-                    ))}
-                  </select>
-                  {cur.generalId && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    {subGen && (
+                      <img
+                        src={subGen.portraitUrl}
+                        alt={subGen.name}
+                        style={{ width: 34, height: 34, borderRadius: 4, objectFit: 'cover', border: '1px solid rgba(201,162,82,0.55)', flexShrink: 0 }}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = assetUrl('/assets/portraits/custom/custom_01.svg');
+                        }}
+                      />
+                    )}
+                    <select
+                      className="input-field"
+                      style={{ flex: 1, minWidth: 0, fontSize: 12, padding: '4px 6px' }}
+                      value={cur.generalId}
+                      onChange={(e) => {
+                        const gid = e.target.value;
+                        setSubSlots((prev) => ({
+                          ...prev,
+                          [slot]: {
+                            ...prev[slot],
+                            generalId: gid,
+                            soldiers: gid
+                              ? Math.min(Math.max(500, prev[slot].soldiers), getDivisionMaxSoldiers(state, gid, false))
+                              : 1000,
+                          },
+                        }));
+                      }}
+                    >
+                      <option value="">（空缺）</option>
+                      {idleGenerals.map((g) => (
+                        <option key={g.id} value={g.id} disabled={g.id !== cur.generalId && usedIds.has(g.id)}>
+                          {g.name}（統{g.leadership} 武{g.combat}・上限{getDivisionMaxSoldiers(state, g.id, false)}）
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {cur.generalId ? (
                     <>
-                      <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
+                      <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
                         <select
                           className="input-field"
-                          style={{ flex: 1 }}
+                          style={{ flex: 1, minWidth: 0, fontSize: 11.5, padding: '3px 5px' }}
                           value={cur.unitType}
                           onChange={(e) =>
                             setSubSlots((prev) => ({
@@ -380,7 +418,7 @@ export const ArmyFormationModal: React.FC<ArmyFormationModalProps> = ({
                           max={max}
                           step={100}
                           className="input-field"
-                          style={{ width: 84 }}
+                          style={{ width: 70, fontSize: 11.5, padding: '3px 5px' }}
                           value={cur.soldiers}
                           onChange={(e) =>
                             setSubSlots((prev) => ({
@@ -392,6 +430,19 @@ export const ArmyFormationModal: React.FC<ArmyFormationModalProps> = ({
                             }))
                           }
                         />
+                        <button
+                          type="button"
+                          className="koei-seal-btn"
+                          style={{ padding: '3px 7px', fontSize: 10.5 }}
+                          onClick={() =>
+                            setSubSlots((prev) => ({
+                              ...prev,
+                              [slot]: { ...prev[slot], soldiers: max },
+                            }))
+                          }
+                        >
+                          滿編
+                        </button>
                       </div>
                       <input
                         type="range"
@@ -408,6 +459,10 @@ export const ArmyFormationModal: React.FC<ArmyFormationModalProps> = ({
                         }
                       />
                     </>
+                  ) : (
+                    <div style={{ fontSize: 11, color: '#8f7f63', padding: '10px 4px', textAlign: 'center', border: '1px dashed rgba(201,162,82,0.18)', borderRadius: 4 }}>
+                      尚未指派部曲武將
+                    </div>
                   )}
                 </div>
               );
@@ -416,11 +471,11 @@ export const ArmyFormationModal: React.FC<ArmyFormationModalProps> = ({
         </div>
 
         <div className="san11-picker-footer">
-          <span style={{ fontSize: 12, color: '#cbb792' }}>
+          <span style={{ fontSize: 11.5, color: '#cbb792' }}>
             嚴禁無名偏將／副官補位；軍團移動力取最慢部曲（木桶效應）。
           </span>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn" onClick={onClose}>
+            <button type="button" className="btn btn-sm" onClick={onClose}>
               取消
             </button>
             <button

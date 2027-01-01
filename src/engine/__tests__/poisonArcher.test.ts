@@ -254,6 +254,17 @@ describe('城市座標修正（2027-01-01）', () => {
     expect(coords.size).toBe(42);
   });
 
+  it('蒙古、西夏、大金七城座標對齊地圖 G 真實地理且華北 plains/hills 非沙漠', () => {
+    const byId = new Map(CITY_SEEDS.map((c) => [c.id, c]));
+    expect([byId.get('karakorum')?.col, byId.get('karakorum')?.row]).toEqual([172, 44]);
+    expect([byId.get('kerulen')?.col, byId.get('kerulen')?.row]).toEqual([183, 45]);
+    expect([byId.get('zhongdu')?.col, byId.get('zhongdu')?.row]).toEqual([190, 55]);
+    expect([byId.get('taiyuan')?.col, byId.get('taiyuan')?.row]).toEqual([185, 57]);
+    expect([byId.get('bianjing')?.col, byId.get('bianjing')?.row]).toEqual([188, 61]);
+    expect([byId.get('xingqing')?.col, byId.get('xingqing')?.row]).toEqual([177, 56]);
+    expect([byId.get('dunhuang')?.col, byId.get('dunhuang')?.row]).toEqual([165, 54]);
+  });
+
   it('華北平原非沙漠且南宋三城位於長江以南、興慶與敦煌維持沙漠邊緣', () => {
     const state = createInitialGameState('jin');
     // 中都、太原、汴京自身與平原鄰格皆非 desert
@@ -265,8 +276,8 @@ describe('城市座標修正（2027-01-01）', () => {
     expect(state.tiles['188,52'].terrain).toBe('plains');
     expect(state.tiles['184,49'].terrain).toBe('plains');
     // 興慶／敦煌仍保留沙漠特徵
-    expect(state.tiles['171,47'].terrain).toBe('desert');
-    expect(state.tiles['152,48'].terrain).not.toBe('plains');
+    expect(state.tiles['177,56'].terrain).toBe('desert');
+    expect(state.tiles['165,54'].terrain).toBe('desert');
     // 南宋三城皆在長江以南（row >= 68）且臨安鄰接東海具海港條件
     for (const cid of ['chengdu', 'xiangyang', 'linan'] as const) {
       expect(state.cities[cid].row).toBeGreaterThanOrEqual(68);
