@@ -11,6 +11,7 @@
  * - 與妃子互動有機率觸發「後宮題庫（149 題）」考題，聽說話機率最高；答對好感度瞬間全滿 100%。
  * - 全是將軍則直接回大地圖；有妃子好感度滿 100 則進入「夜晚寢宮模式」，懷孕後 3 回合不出現於宴會名單。
  */
+import { CONSORT_DATABASE_LIMIT } from '../data/consortDatabase';
 import { CULTURES } from '../data/cultures';
 import {
   buildQuizOptions,
@@ -629,7 +630,7 @@ export function createBanquetSession(
       return {
         ok: false,
         state,
-        error: '歐亞后妃資料庫（上限 300 位）已全數登場，無法再迎請新妃。',
+        error: `歐亞后妃資料庫（上限 ${CONSORT_DATABASE_LIMIT} 位）已全數登場，無法再迎請新妃。`,
       };
     }
     drawnIds.add(consort.id);

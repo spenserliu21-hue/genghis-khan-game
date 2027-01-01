@@ -268,7 +268,7 @@ export const ConsortDatabaseModal: React.FC<ConsortDatabaseModalProps> = ({
               )}
             </div>
             <div style={{ color: '#d8c298', fontSize: 11.5 }}>
-              實體照片路徑：<code>public/assets/consorts/consort_001.svg ～ consort_300.svg</code>
+              實體照片路徑：<code>public/assets/consorts/consort_001.svg ～ consort_300.svg、consort_301.webp ～ consort_320.webp</code>
             </div>
           </div>
 

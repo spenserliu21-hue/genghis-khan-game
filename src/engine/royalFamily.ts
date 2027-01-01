@@ -481,7 +481,7 @@ export function holdBanquet(
   return { state: nextState, ok: true, consort, child };
 }
 
-/** 掃描當前世界狀態內已登場／已配對／待裁決的后妃資料庫 ID（上限 300）。 */
+/** 掃描當前世界狀態內已登場／已配對／待裁決的后妃資料庫 ID（上限 320）。 */
 export function getUsedConsortDatabaseIds(state: GameState): Set<string> {
   const used = new Set<string>();
   for (const faction of Object.values(state.factions)) {
@@ -507,8 +507,8 @@ export function getRemainingConsortDatabaseCount(state: GameState): number {
 }
 
 /**
- * 從 300 位后妃資料庫中抽取一位尚未登場的后妃。
- * 若 300 位已全部用盡，嚴格回傳 null（禁止無上限生成）。
+ * 從 320 位后妃資料庫中抽取一位尚未登場的后妃。
+ * 若 320 位已全部用盡，嚴格回傳 null（禁止無上限生成）。
  */
 export function drawAvailableConsortFromDatabase(
   state: GameState,
@@ -566,7 +566,7 @@ export const CULTURE_TENDENCY_POOLS: Record<CultureId, ConsortTendency[]> = {
 };
 
 /**
- * 自 300 位后妃資料庫建立一名新妃子資料；若資料庫已達上限則回傳 null。
+ * 自 320 位后妃資料庫建立一名新妃子資料；若資料庫已達上限則回傳 null。
  */
 export function createConsortProfile(
   state: GameState,

@@ -2,7 +2,7 @@ import { CONSORT_DATABASE } from './consortDatabase';
 import type { Consort, Faction, General } from '../types/game';
 
 /**
- * 取得開局各勢力預設的皇后／妃子名單（直接取自 300 位后妃資料庫 CONSORT-001 ～ CONSORT-015）。
+ * 取得開局各勢力預設的皇后／妃子名單（直接取自 320 位后妃資料庫 CONSORT-001 ～ CONSORT-015）。
  */
 export function getInitialConsortsForFaction(
   factionId: string,

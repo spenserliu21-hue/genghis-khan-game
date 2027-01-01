@@ -110,7 +110,7 @@ function findConsortDbEntry(
 
 /**
  * 解析后妃照片 URL：優先回傳使用者上傳更新的自訂照片，其次資料庫實體照片檔，最後回退傳入 URL。
- * 若舊存檔殘留非標準 id，會自動以姓名對應回 300 位后妃資料庫。
+ * 若舊存檔殘留非標準 id，會自動以姓名對應回 320 位后妃資料庫。
  */
 export function resolveConsortPortraitUrl(
   consortId: string,

@@ -4,7 +4,10 @@ import {
   CONSORT_DATABASE_LIMIT,
 } from '../data/consortDatabase';
 
-const consortPhotoFiles = import.meta.glob('/public/assets/consorts/consort_*.svg');
+const consortPhotoFiles = import.meta.glob([
+  '/public/assets/consorts/consort_*.svg',
+  '/public/assets/consorts/consort_*.webp',
+]);
 import { createBanquetSession } from '../engine/banquetEngine';
 import { evaluateIslamicMerchantVisit } from '../engine/consortAcquisition';
 import { createInitialGameState } from '../engine/gameEngine';
@@ -25,7 +28,7 @@ import {
   saveConsortOverride,
 } from '../utils/consortPhotoStore';
 
-function stateWithAll300Used(base: GameState): GameState {
+function stateWithAllUsed(base: GameState): GameState {
   const allConsorts: Consort[] = CONSORT_DATABASE.map((e) => ({
     id: e.id,
     name: e.name,
@@ -53,23 +56,24 @@ function stateWithAll300Used(base: GameState): GameState {
   };
 }
 
-describe('歐亞后妃資料庫（上限 300 位・實體照片檔・可更新）', () => {
-  it('1. 資料庫固定 300 位、ID 與姓名皆唯一、涵蓋 13 文化圈且 300 張實體照片檔皆存在於磁碟', () => {
-    expect(CONSORT_DATABASE_LIMIT).toBe(300);
-    expect(CONSORT_DATABASE).toHaveLength(300);
+describe('歐亞后妃資料庫（上限 320 位・實體照片檔・可更新）', () => {
+  it('1. 資料庫固定 320 位、ID 與姓名皆唯一、涵蓋 14 文化圈且 320 張實體照片檔皆存在於磁碟', () => {
+    expect(CONSORT_DATABASE_LIMIT).toBe(320);
+    expect(CONSORT_DATABASE).toHaveLength(320);
 
     const ids = new Set<string>();
     const names = new Set<string>();
     const cultures = new Set<string>();
     const photoKeys = Object.keys(consortPhotoFiles);
-    expect(photoKeys).toHaveLength(300);
+    expect(photoKeys).toHaveLength(320);
 
     for (let i = 0; i < CONSORT_DATABASE.length; i++) {
       const entry = CONSORT_DATABASE[i];
       const expectedPad = String(i + 1).padStart(3, '0');
+      const expectedExt = i >= 300 ? 'webp' : 'svg';
       expect(entry.id).toBe(`CONSORT-${expectedPad}`);
-      expect(entry.photoFile).toBe(`consort_${expectedPad}.svg`);
-      expect(entry.portraitUrl).toBe(`/assets/consorts/consort_${expectedPad}.svg`);
+      expect(entry.photoFile).toBe(`consort_${expectedPad}.${expectedExt}`);
+      expect(entry.portraitUrl).toBe(`/assets/consorts/consort_${expectedPad}.${expectedExt}`);
       expect(ids.has(entry.id)).toBe(false);
       expect(names.has(entry.name)).toBe(false);
       ids.add(entry.id);
@@ -82,7 +86,7 @@ describe('歐亞后妃資料庫（上限 300 位・實體照片檔・可更新�
       ).toBe(true);
     }
 
-    expect(cultures.size).toBe(13);
+    expect(cultures.size).toBe(14);
   });
 
   it('2. 開局所有皇后／妃子與名將配偶皆取自資料庫且全圖 ID 無重複', () => {
@@ -104,12 +108,12 @@ describe('歐亞后妃資料庫（上限 300 位・實體照片檔・可更新�
     }
 
     expect(getUsedConsortDatabaseIds(state).size).toBe(seen.size);
-    expect(getRemainingConsortDatabaseCount(state)).toBe(300 - seen.size);
+    expect(getRemainingConsortDatabaseCount(state)).toBe(CONSORT_DATABASE_LIMIT - seen.size);
   });
 
-  it('3. 嚴格執行 300 位上限：全數登場後禁止無上限新增', () => {
+  it('3. 嚴格執行 320 位上限：全數登場後禁止無上限新增', () => {
     const base = createInitialGameState('mongol', 'style_a');
-    const full = stateWithAll300Used(base);
+    const full = stateWithAllUsed(base);
     expect(getRemainingConsortDatabaseCount(full)).toBe(0);
 
     // 抽妃函式回傳 null
@@ -118,7 +122,7 @@ describe('歐亞后妃資料庫（上限 300 位・實體照片檔・可更新�
     // 後宮宴飲拒絕新增
     const banquetRes = holdBanquet(full, 'mongol', 'south_chinese', 77);
     expect(banquetRes.ok).toBe(false);
-    expect(banquetRes.error).toContain('300');
+    expect(banquetRes.error).toContain('320');
 
     // 城市宴會廳迎請新妃拒絕
     const ruler = getRulerGeneral(full, 'mongol')!;
@@ -133,9 +137,9 @@ describe('歐亞后妃資料庫（上限 300 位・實體照片檔・可更新�
       99
     );
     expect(hallRes.ok).toBe(false);
-    if (!hallRes.ok) expect(hallRes.error).toContain('300');
+    if (!hallRes.ok) expect(hallRes.error).toContain('320');
 
-    // 伊斯蘭商人造訪不會超越 300 上限
+    // 伊斯蘭商人造訪不會超越 320 上限
     let afterMerchant: GameState = {
       ...full,
       factions: {
@@ -190,5 +194,37 @@ describe('歐亞后妃資料庫（上限 300 位・實體照片檔・可更新�
     } finally {
       (globalThis as { window?: unknown }).window = prevWindow;
     }
+  });
+
+  it('5. 西非圈 20 位（CONSORT-301～320）皆為 west_african、寫真 webp 照片且可被馬里宴飲抽到', () => {
+    const expectedNames = [
+      '阿米娜塔', '法圖瑪塔', '杰內芭', '卡迪迪亞圖', '瑪麗亞姆',
+      '阿瓦', '賓塔', '哈瓦', '西拉', '內內',
+      '庫拉', '芳塔', '薩利瑪塔', '邁穆娜', '艾莎塔',
+      '娜菲薩圖', '拉瑪塔', '阿達瑪', '薩菲亞圖', '卡迪亞圖',
+    ];
+    const photoKeys = Object.keys(consortPhotoFiles);
+    const westAfrican = CONSORT_DATABASE.filter((e) => e.culture === 'west_african');
+    expect(westAfrican).toHaveLength(20);
+    for (let i = 0; i < 20; i++) {
+      const entry = westAfrican[i];
+      expect(entry.id).toBe(`CONSORT-${301 + i}`);
+      expect(entry.name).toBe(expectedNames[i]);
+      expect(entry.photoFile).toBe(`consort_${301 + i}.webp`);
+      expect(entry.portraitUrl).toBe(`/assets/consorts/consort_${301 + i}.webp`);
+      expect(
+        photoKeys.some((k) => k.endsWith(`/consorts/${entry.photoFile}`)),
+        `缺少后妃照片檔 ${entry.photoFile}`
+      ).toBe(true);
+    }
+
+    // 馬里宴飲以西非文化抽妃時，抽到的就是西非圈妃子
+    // （CONSORT-301 阿米娜塔在開局已配給馬里最強非君主武將為配偶，故首抽為 302）
+    const state = createInitialGameState('mali', 'style_a');
+    expect(getUsedConsortDatabaseIds(state).has('CONSORT-301')).toBe(true);
+    const drawn = drawAvailableConsortFromDatabase(state, 'west_african', () => 0);
+    expect(drawn).not.toBeNull();
+    expect(drawn!.culture).toBe('west_african');
+    expect(drawn!.id).toBe('CONSORT-302');
   });
 });

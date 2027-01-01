@@ -2,7 +2,7 @@ import type { ConsortTendency, CultureId } from '../types/game';
 import { assetUrl } from '../utils/assetPath';
 
 /** 歐亞后妃資料庫上限（日後可擴充此上限並補齊照片檔）。 */
-export const CONSORT_DATABASE_LIMIT = 300;
+export const CONSORT_DATABASE_LIMIT = 320;
 
 export interface ConsortDatabaseEntry {
   id: string;
@@ -56,6 +56,8 @@ const CULTURE_POOL_CONFIG: Array<{
   tendencies: ConsortTendency[];
   prefixes: string[];
   suffixes: string[];
+  /** 照片副檔名（預設 svg；西非圈用寫真 webp）。 */
+  photoExtension?: 'svg' | 'webp';
 }> = [
   {
     culture: 'mongol',
@@ -161,6 +163,17 @@ const CULTURE_POOL_CONFIG: Array<{
     prefixes: ['阿絲', '芙蕾', '英格', '西格', '希爾', '斯文', '朗娜', '托娃', '古德', '阿斯', '艾琳', '莉芙', '凱亞', '瑪琳', '尤娜', '索爾', '達格', '赫爾', '溫迪', '瑞雅'],
     suffixes: ['特麗', '雅', '莉德', '倫', '德', '薇', '絲', '妮', '莎', '娜'],
   },
+  {
+    // 西非圈 20 位：寫真風格備用名（建議名，妃子池用虛構人物，非史實人物）。
+    // 照片為 consort_301.webp ～ consort_320.webp。
+    culture: 'west_african',
+    count: 20,
+    titles: ['尼日河貴女', '馬里王妃', '薩赫勒明珠', '金鹽商隊貴女'],
+    tendencies: ['navigation', 'craft', 'art', 'agriculture'],
+    prefixes: ['阿米娜塔', '法圖瑪塔', '杰內芭', '卡迪迪亞圖', '瑪麗亞姆', '阿瓦', '賓塔', '哈瓦', '西拉', '內內', '庫拉', '芳塔', '薩利瑪塔', '邁穆娜', '艾莎塔', '娜菲薩圖', '拉瑪塔', '阿達瑪', '薩菲亞圖', '卡迪亞圖'],
+    suffixes: [''],
+    photoExtension: 'webp',
+  },
 ];
 
 function buildConsortDatabase(): readonly ConsortDatabaseEntry[] {
@@ -175,10 +188,11 @@ function buildConsortDatabase(): readonly ConsortDatabaseEntry[] {
     tendency: ConsortTendency,
     initialAffection: number,
     initialFactionId?: string,
-    eventOnly?: boolean
+    eventOnly?: boolean,
+    photoExt: 'svg' | 'webp' = 'svg'
   ) => {
     const pad3 = String(index).padStart(3, '0');
-    const photoFile = `consort_${pad3}.svg`;
+    const photoFile = `consort_${pad3}.${photoExt}`;
     entries.push({
       id: `CONSORT-${pad3}`,
       index,
@@ -209,7 +223,7 @@ function buildConsortDatabase(): readonly ConsortDatabaseEntry[] {
     );
   }
 
-  // 補齊其餘 285 位，總計剛好 300 位
+  // 補齊其餘 285 位＋西非 20 位，總計剛好 320 位
   for (const cfg of CULTURE_POOL_CONFIG) {
     for (let i = 0; i < cfg.count && entries.length < CONSORT_DATABASE_LIMIT; i++) {
       const p = cfg.prefixes[i % cfg.prefixes.length];
@@ -225,7 +239,7 @@ function buildConsortDatabase(): readonly ConsortDatabaseEntry[] {
       const title = cfg.titles[i % cfg.titles.length];
       const tendency = cfg.tendencies[i % cfg.tendencies.length];
       const affection = 20 + (i % 4) * 5;
-      pushEntry(name, title, cfg.culture, tendency, affection);
+      pushEntry(name, title, cfg.culture, tendency, affection, undefined, undefined, cfg.photoExtension);
     }
   }
 
@@ -233,7 +247,7 @@ function buildConsortDatabase(): readonly ConsortDatabaseEntry[] {
 }
 
 /**
- * 歐亞后妃資料庫（固定 300 位，每位對應獨立照片檔 `/assets/consorts/consort_XXX.svg`）。
+ * 歐亞后妃資料庫（固定 320 位，每位對應獨立照片檔 `/assets/consorts/consort_XXX.svg` 或 `consort_3XX.webp`）。
  */
 export const CONSORT_DATABASE: readonly ConsortDatabaseEntry[] = buildConsortDatabase();
 
