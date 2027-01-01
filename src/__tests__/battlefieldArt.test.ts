@@ -115,7 +115,7 @@ describe('Style 1 battlefield art assets', () => {
   });
 });
 
-describe('Full 660-general realistic oil-painting portraits', () => {
+describe('Full 676-general realistic oil-painting portraits', () => {
   it('upgrades all 35 CUSTOM_PORTRAITS and 15 RULER_PORTRAITS to existing JPG files', () => {
     const customKeys = Object.keys(customPortraitFiles);
     const rulerKeys = Object.keys(rulerPortraitFiles);
@@ -144,9 +144,9 @@ describe('Full 660-general realistic oil-painting portraits', () => {
     }
   });
 
-  it('points all 660 historical generals to existing JPG portraits (zero SVG left)', () => {
+  it('points all 676 historical generals to existing JPG portraits (zero SVG left)', () => {
     const allPortraitKeys = [...Object.keys(customPortraitFiles), ...Object.keys(rulerPortraitFiles)];
-    expect(HISTORICAL_GENERALS_400).toHaveLength(660);
+    expect(HISTORICAL_GENERALS_400).toHaveLength(676);
     for (const g of HISTORICAL_GENERALS_400) {
       expect(g.portraitUrl.endsWith('.jpg'), `${g.name} still uses non-jpg: ${g.portraitUrl}`).toBe(true);
       expect(
@@ -156,7 +156,7 @@ describe('Full 660-general realistic oil-painting portraits', () => {
     }
   });
 
-  it('has ZERO gender mismatches between general.gender and CUSTOM_PORTRAITS metadata across all 660 generals', () => {
+  it('has ZERO gender mismatches between general.gender and CUSTOM_PORTRAITS metadata across all 676 generals', () => {
     const byUrl = new Map(CUSTOM_PORTRAITS.map((p) => [p.url, p]));
     const mismatches: string[] = [];
     for (const g of HISTORICAL_GENERALS_400) {

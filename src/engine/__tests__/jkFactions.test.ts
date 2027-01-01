@@ -34,7 +34,7 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
     const state = createInitialGameState('mongol');
     expect(Object.keys(state.factions)).toHaveLength(15);
     expect(Object.keys(state.cities)).toHaveLength(42);
-    expect(Object.keys(state.generals)).toHaveLength(660);
+    expect(Object.keys(state.generals)).toHaveLength(676);
   });
 
   it('registers both new factions with rulers, advantages, and Mongol-capped starting resources', () => {
@@ -127,16 +127,16 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
     expect(seOpening.length).toBe(9);
   });
 
-  it('raises faction-assigned generals to 602 (>= 340) and cuts wandering to 18', () => {
+  it('raises faction-assigned generals to 616 (>= 340) and cuts wandering to 20', () => {
     const state = createInitialGameState('mongol');
     const generals = Object.values(state.generals);
     const assigned = generals.filter((g) => g.factionId !== null);
     const wandering = generals.filter((g) => g.status === 'wandering');
     const active = generals.filter((g) => g.status === 'active');
     expect(assigned.length).toBeGreaterThanOrEqual(340);
-    expect(assigned.length).toBe(602);
-    expect(wandering.length).toBe(18);
-    expect(active.length).toBe(250);
+    expect(assigned.length).toBe(616);
+    expect(wandering.length).toBe(20);
+    expect(active.length).toBe(261);
   });
 
   it('leaves no J/K general wandering; only envoy 周達觀 stays factionless', () => {
@@ -190,11 +190,11 @@ describe('Phase 3B-2: J/K Factions (Southeast Asia & Frontier Alliances)', () =>
     expect(FACTION_SEEDS.find((f) => f.id === 'delhi')!.gold).toBe(1350);
   });
 
-  it('keeps the 660-general roster, 99 father links, and scenario data intact (SC-02/SC-03 compatible)', () => {
+  it('keeps the 676-general roster, 99 father links, and scenario data intact (SC-02/SC-03 compatible)', () => {
     const state = createInitialGameState('mongol');
     const generals = Object.values(state.generals);
-    expect(generals).toHaveLength(660);
-    expect(new Set(generals.map((g) => g.id)).size).toBe(660);
+    expect(generals).toHaveLength(676);
+    expect(new Set(generals.map((g) => g.id)).size).toBe(676);
     expect(generals.filter((g) => g.fatherId).length).toBe(99);
     for (const g of generals) {
       if (g.fatherId) expect(state.generals[g.fatherId]).toBeDefined();

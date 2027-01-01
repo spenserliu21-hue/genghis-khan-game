@@ -517,7 +517,7 @@ for (let i = rosterStart; i < rosterEnd; i++) {
   });
 }
 
-const EXPECTED_TOTAL = 660; // v10: 600 + 52 (v2) − 1 (達比安·孔代移除，Q4) + 9 (鄰國補缺)
+const EXPECTED_TOTAL = 676; // v10 補充：660 + 16 史詩口傳（皆屬馬里）
 if (records.length !== EXPECTED_TOTAL) {
   console.error(`Expected ${EXPECTED_TOTAL} generals, got ${records.length}`);
   process.exit(1);

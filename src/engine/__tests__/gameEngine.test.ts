@@ -78,7 +78,7 @@ describe('Hex Grid Math', () => {
 });
 
 describe('Initial Eurasian World', () => {
-  it('initializes 240x100 map (24,000 tiles), 15 factions, 42 cities on passable land, 660 generals, and starting units', () => {
+  it('initializes 240x100 map (24,000 tiles), 15 factions, 42 cities on passable land, 676 generals, and starting units', () => {
     expect(MAP_COLS).toBe(240);
     expect(MAP_ROWS).toBe(100);
 
@@ -86,7 +86,7 @@ describe('Initial Eurasian World', () => {
     expect(Object.keys(state.tiles)).toHaveLength(24000);
     expect(Object.keys(state.factions)).toHaveLength(FACTION_SEEDS.length);
     expect(Object.keys(state.cities)).toHaveLength(CITY_SEEDS.length);
-    expect(Object.keys(state.generals)).toHaveLength(660);
+    expect(Object.keys(state.generals)).toHaveLength(676);
     expect(state.selectedHexKey).toBeNull();
     expect(state.selectedUnitId).toBeNull();
     expect(state.lifespanMode).toBe('historical');

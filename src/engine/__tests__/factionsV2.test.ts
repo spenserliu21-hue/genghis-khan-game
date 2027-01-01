@@ -16,7 +16,7 @@ describe('Phase 3B-14 v10: Almohad + Mali (two new factions, West African circle
     const state = createInitialGameState('mongol');
     expect(Object.keys(state.factions)).toHaveLength(15);
     expect(Object.keys(state.cities)).toHaveLength(42);
-    expect(Object.keys(state.generals)).toHaveLength(660);
+    expect(Object.keys(state.generals)).toHaveLength(676);
   });
 
   it('seeds the two new factions with the intended rulers, colours and resources', () => {
@@ -61,11 +61,11 @@ describe('Phase 3B-14 v10: Almohad + Mali (two new factions, West African circle
     expect(AI_CULTURE_PRIORITY_BY_CULTURE.west_african).toContain('caravanserai_node');
   });
 
-  it('grows the roster to 660 with 39 Almohad and 21 Mali generals, zero duplicates', () => {
-    expect(HISTORICAL_GENERALS_400).toHaveLength(660);
-    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.name)).size).toBe(660);
+  it('grows the roster to 676 with 39 Almohad and 37 Mali generals, zero duplicates', () => {
+    expect(HISTORICAL_GENERALS_400).toHaveLength(676);
+    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.name)).size).toBe(676);
     expect(HISTORICAL_GENERALS_400.filter((g) => g.regionTag === 'north_africa')).toHaveLength(39);
-    expect(HISTORICAL_GENERALS_400.filter((g) => g.regionTag === 'west_africa')).toHaveLength(21);
+    expect(HISTORICAL_GENERALS_400.filter((g) => g.regionTag === 'west_africa')).toHaveLength(37);
     // 達比安·孔代已依 Q4 移除（來源僅一部落格）；法奧尼·迪亞拉·孔代仍在
     expect(byName.get('達比安·孔代')).toBeUndefined();
     expect(byName.get('法奧尼·迪亞拉·孔代')).toBeDefined();

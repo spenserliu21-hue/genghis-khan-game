@@ -597,11 +597,11 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     expect(CITY_BANNERS.korean).toBe('/assets/cultures/korean.webp');
   });
 
-  it('grows the roster to 660 generals with unique names and the 21 approved names present', () => {
-    expect(HISTORICAL_GENERALS_400).toHaveLength(660);
+  it('grows the roster to 676 generals with unique names and the 21 approved names present', () => {
+    expect(HISTORICAL_GENERALS_400).toHaveLength(676);
     const names = HISTORICAL_GENERALS_400.map((g) => g.name);
-    expect(new Set(names).size).toBe(660);
-    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(660);
+    expect(new Set(names).size).toBe(676);
+    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(676);
     // 父子連結 82 → 99（新增理查·馬歇爾 → 威廉·馬歇爾已在 v9 計入 82；v10 新增 17 組）
     expect(HISTORICAL_GENERALS_400.filter((g) => g.fatherId).length).toBe(99);
 
@@ -702,15 +702,15 @@ describe('Phase 3B-12: Thirteen Cultures (North Europe & Korea)', () => {
     expect(byName.get('威廉·馬歇爾')!.combat).toBe(94);
     expect(byName.get('休伯特·德·伯格')!.aptitudes.naval).toBe('S');
     expect(byName.get('瓦爾德馬二世')!.aptitudes.naval).toBe('S');
-    // 開局可用人數：211 → 239（600 名冊擴充）→ 250（v10：穆瓦希德開局現役 3 位、馬里 8 位）
+    // 開局可用人數：211 → 239（600 名冊擴充）→ 250（v10：穆瓦希德開局現役 3 位、馬里 8 位）→ 261（v10 補充史詩口傳：馬里現役 +11 位）
     const state = createInitialGameState('mongol');
     const generals = Object.values(state.generals);
-    expect(generals.filter((g) => g.status === 'active')).toHaveLength(250);
+    expect(generals.filter((g) => g.status === 'active')).toHaveLength(261);
     // 北歐現役：15 → 18
     expect(generals.filter((g) => g.factionId === 'north_europe' && g.status === 'active')).toHaveLength(18);
-    // v10：穆瓦希德開局現役 3 位（納賽爾、阿布·穆罕默德、阿布·阿巴斯）、馬里 8 位
+    // v10：穆瓦希德開局現役 3 位（納賽爾、阿布·穆罕默德、阿布·阿巴斯）、馬里 19 位（8 位＋史詩口傳 11 位）
     expect(generals.filter((g) => g.factionId === 'almohad' && g.status === 'active')).toHaveLength(3);
-    expect(generals.filter((g) => g.factionId === 'mali' && g.status === 'active')).toHaveLength(8);
+    expect(generals.filter((g) => g.factionId === 'mali' && g.status === 'active')).toHaveLength(19);
     // v10：兩新勢力君主皆為開局現役君主
     const nasir = byName.get('穆罕默德·納賽爾')!;
     expect(nasir).toMatchObject({

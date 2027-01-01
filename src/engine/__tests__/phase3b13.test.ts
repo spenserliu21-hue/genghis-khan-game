@@ -25,10 +25,10 @@ const avg = (arr: General[], key: 'leadership' | 'combat' | 'intellect' | 'polit
   arr.reduce((s, g) => s + g[key], 0) / arr.length;
 
 describe('Phase 3B-13: roster 500, skill alignment', () => {
-  it('grows the roster to 660 generals with unique names and ids', () => {
-    expect(HISTORICAL_GENERALS_400).toHaveLength(660);
-    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.name)).size).toBe(660);
-    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(660);
+  it('grows the roster to 676 generals with unique names and ids', () => {
+    expect(HISTORICAL_GENERALS_400).toHaveLength(676);
+    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.name)).size).toBe(676);
+    expect(new Set(HISTORICAL_GENERALS_400.map((g) => g.id)).size).toBe(676);
   });
 
   it('keeps the highest-total generals at the top (鐵木真 369 / 陳興道 366 / 阿拉丁·卡爾吉 365 / 薩拉丁 362 / 孟珙 361)', () => {
@@ -81,15 +81,15 @@ describe('Phase 3B-13: roster 500, skill alignment', () => {
     expect(byRegion('north_europe')).toBe(39);
     expect(byRegion('west_europe')).toBe(46);
     // v10：穆瓦希德 39 位（factionId 計 29 位，2 位開局在野＋8 位（後）在野無 factionId）、
-    // 馬里 21 位（factionId 計 17 位，2 位開局在野＋2 位（後）在野無 factionId）
+    // 馬里 37 位（v10 補充史詩口傳 16 位：factionId 計 31 位，4 位開局在野＋2 位（後）在野無 factionId）
     expect(byFaction('almohad')).toBe(29);
-    expect(byFaction('mali')).toBe(17);
+    expect(byFaction('mali')).toBe(31);
     expect(byRegion('north_africa')).toBe(39);
-    expect(byRegion('west_africa')).toBe(21);
+    expect(byRegion('west_africa')).toBe(37);
   });
 
-  it('adds 243 post-417 generals (83 in 3B-13 + 35 + 65 in 13th-century expansions + 60 in v10) with valid stats', () => {
-    expect(newGenerals).toHaveLength(243);
+  it('adds 259 post-417 generals (83 in 3B-13 + 35 + 65 in 13th-century expansions + 60 in v10 + 16 epic oral-tradition) with valid stats', () => {
+    expect(newGenerals).toHaveLength(259);
     for (const g of newGenerals) {
       for (const k of ['leadership', 'combat', 'intellect', 'politics'] as const) {
         expect(g[k]).toBeGreaterThanOrEqual(1);
