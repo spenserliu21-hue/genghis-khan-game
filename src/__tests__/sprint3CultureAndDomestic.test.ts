@@ -47,6 +47,8 @@ import {
 import { formArmyCorps, getAiFoodMinThreshold, tryFormAiArmyCorps } from '../engine/armyCorps';
 import { ensureCityMarketStock, ensureCityWarehouse, getCityGrainPriceInfo, tradeCityMarket } from '../engine/militaryLogistics';
 import { BUILD_ACTIONS, IMPROVEMENT_LABELS } from '../data/cultures';
+import { TRAITS, TREASURE_SEEDS } from '../data/treasures';
+import { HISTORICAL_GENERALS_400 } from '../data/generals400';
 import {
   answerBanquetQuiz,
   commitBanquetToGameState,
@@ -1297,4 +1299,136 @@ describe('都市金 40 拆除 UI 入口', () => {
     expect(dem.ok).toBe(false);
     expect(dem.error).toContain(IMPROVEMENT_LABELS[missing!]);
   });
+
+  it('無主／缺勢力都市於 endTurn 忠誠迴圈不拋空指標且民忠正常更新', () => {
+    const base = createInitialGameState('mongol');
+    const orphanCity = {
+      ...base.cities.karakorum,
+      factionId: 'nonexistent_faction',
+      taxRate: 'low' as const,
+      loyalty: 80,
+    };
+    const state = {
+      ...base,
+      cities: {
+        ...base.cities,
+        karakorum: orphanCity,
+      },
+    };
+    expect(() => endTurn(state)).not.toThrow();
+    const after = endTurn(state);
+    expect(after.cities.karakorum.loyalty).toBeGreaterThanOrEqual(80);
+  });
+
+  it('特技、寶物、建築與全部 676 位武將備註不再殘留舊 8 軸機制文案', () => {
+    const banned =
+      /工藝與武器|解鎖特殊兵種門檻|學術文化成長|學術成長翻倍|學術翻倍|文化傳播翻倍|【文化建築：|內政投資 \+|跨跨|文化點（CP）文化點/;
+    const hits: string[] = [];
+    for (const t of Object.values(TRAITS)) {
+      if (banned.test(t.description)) hits.push(`trait:${t.name}:${t.description}`);
+    }
+    for (const tr of TREASURE_SEEDS) {
+      if (banned.test(tr.effectSummary)) hits.push(`treasure:${tr.id}:${tr.effectSummary}`);
+    }
+    for (const b of Object.values(BUILD_ACTIONS)) {
+      if (banned.test(b.summary)) hits.push(`building:${b.action}:${b.summary}`);
+    }
+    for (const g of HISTORICAL_GENERALS_400) {
+      if (g.traitNote && banned.test(g.traitNote)) hits.push(`general:${g.name}:${g.traitNote}`);
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('endTurn 保留歷史事件（EV-09 B 滅金）對 generals／tiles／caravans 的變更', () => {
+    const base = createInitialGameState('kamakura');
+    const allOtherEvents = [
+      'EV-01', 'EV-02', 'EV-03', 'EV-04', 'EV-05', 'EV-06', 'EV-07', 'EV-08',
+      'EV-10', 'EV-11', 'EV-12', 'EV-13', 'EV-14', 'EV-15', 'EV-16', 'EV-17',
+      'EV-18', 'EV-19', 'EV-20', 'EV-21', 'EV-22', 'EV-23', 'EV-24',
+    ];
+    const jinCaravan = {
+      id: 'cv_jin_test',
+      factionId: 'jin',
+      name: '金國測試商隊',
+      homeCityId: 'zhongdu',
+      targetCityId: 'linan',
+      col: base.cities.zhongdu.col,
+      row: base.cities.zhongdu.row,
+      direction: 'outbound' as const,
+      cargoSpecialtyId: 'silk_porcelain' as const,
+      pendingCultureGain: {},
+      path: [],
+      pathIndex: 0,
+      speed: 2,
+      tripsCompleted: 0,
+      totalGoldEarned: 0,
+    };
+    const rels = {
+      ...base.relations,
+      'jin|mongol': { value: -80, status: 'war' as const },
+      'jin|song': { value: -80, status: 'war' as const },
+    };
+    const jinActiveBefore = Object.values(base.generals).filter(
+      (g) => g.factionId === 'jin' && g.status === 'active'
+    ).length;
+    expect(jinActiveBefore).toBeGreaterThan(0);
+
+    // 挑選讓 EV-09 確定性擲出分支 B（聯蒙滅金・獨佔中原）的回合數
+    let eliminatedResult: ReturnType<typeof endTurn> | null = null;
+    for (let t = 1; t <= 20; t++) {
+      const candidate = {
+        ...base,
+        year: 1231,
+        season: 'spring' as const,
+        month: 1,
+        halfMonth: 'early' as const,
+        turn: t,
+        triggeredEvents: allOtherEvents,
+        relations: rels,
+        caravans: { ...base.caravans, cv_jin_test: jinCaravan },
+      };
+      const after = endTurn(candidate);
+      const jinCitiesLeft = Object.values(after.cities).filter((c) => c.factionId === 'jin').length;
+      if (jinCitiesLeft === 0) {
+        eliminatedResult = after;
+        break;
+      }
+    }
+    expect(eliminatedResult).not.toBeNull();
+    const after = eliminatedResult!;
+    const jinActiveAfter = Object.values(after.generals).filter(
+      (g) => g.factionId === 'jin' && g.status === 'active'
+    );
+    expect(jinActiveAfter).toHaveLength(0);
+    expect(after.caravans.cv_jin_test).toBeUndefined();
+    const jinTilesLeft = Object.values(after.tiles).filter((t) => t.ownerFactionId === 'jin');
+    expect(jinTilesLeft).toHaveLength(0);
+  }, 30000);
+
+  it('endTurn 保留都市規模降級拆除的外圈設施（tiles 不被 working 回滾）', () => {
+    const base = createInitialGameState('mongol');
+    const karakorum = base.cities.karakorum;
+    expect(karakorum.scale).toBe(5);
+    const outerKey = findEmptyTileAt(base, 'karakorum', 4);
+    expect(outerKey).toBeTruthy();
+    const state = withImprovements(
+      {
+        ...base,
+        season: 'spring' as const,
+        month: 3,
+        halfMonth: 'late' as const,
+        cities: {
+          ...base.cities,
+          karakorum: {
+            ...karakorum,
+            population: CITY_SCALE_DOWNGRADE_POP[5] - 10000,
+          },
+        },
+      },
+      [{ key: outerKey, improvement: 'farm' }]
+    );
+    const after = endTurn(state);
+    expect(after.cities.karakorum.scale).toBe(4);
+    expect(after.tiles[outerKey].improvement).toBe('none');
+  }, 20000);
 });

@@ -259,6 +259,18 @@ export function migrateGameState(raw: GameState): GameState {
               return assetUrl('/assets/portraits/frontier.jpg');
             if (id === 'north_europe' && rawUrl.endsWith('.svg'))
               return assetUrl('/assets/portraits/north_europe.jpg');
+            if (
+              id === 'almohad' &&
+              f.rulerName === '穆罕默德·納賽爾' &&
+              rawUrl === '/assets/portraits/khwarazm.jpg'
+            )
+              return assetUrl('/assets/portraits/almohad.jpg');
+            if (
+              id === 'mali' &&
+              f.rulerName === '松迪亞塔·凱塔' &&
+              rawUrl === '/assets/portraits/delhi.jpg'
+            )
+              return assetUrl('/assets/portraits/mali.jpg');
             return assetUrl(
               rawUrl.replace(/^(\/assets\/portraits\/custom\/custom_\d{2})\.svg$/, '$1.jpg')
             );

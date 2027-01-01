@@ -116,11 +116,11 @@ describe('Style 1 battlefield art assets', () => {
 });
 
 describe('Full 676-general realistic oil-painting portraits', () => {
-  it('upgrades all 35 CUSTOM_PORTRAITS and 15 RULER_PORTRAITS to existing JPG files', () => {
+  it('upgrades all 43 CUSTOM_PORTRAITS and 15 RULER_PORTRAITS to existing JPG files', () => {
     const customKeys = Object.keys(customPortraitFiles);
     const rulerKeys = Object.keys(rulerPortraitFiles);
-    expect(CUSTOM_PORTRAITS).toHaveLength(35);
-    expect(customKeys).toHaveLength(35);
+    expect(CUSTOM_PORTRAITS).toHaveLength(43);
+    expect(customKeys).toHaveLength(43);
     for (const p of CUSTOM_PORTRAITS) {
       expect(p.url.endsWith('.jpg'), `${p.id} should be jpg: ${p.url}`).toBe(true);
       expect(
@@ -139,6 +139,25 @@ describe('Full 676-general realistic oil-painting portraits', () => {
         rulerKeys.some((k) => k.endsWith(url)),
         `missing ruler portrait ${fid}: ${url}`
       ).toBe(true);
+    }
+  });
+
+  it('uses dedicated West African portraits (custom_36..43) and Almohad/Mali ruler portraits with zero stand-ins', () => {
+    const westAfricanCustom = CUSTOM_PORTRAITS.filter((p) => p.region === 'west_africa');
+    expect(westAfricanCustom).toHaveLength(8);
+    expect(westAfricanCustom.filter((p) => p.gender === 'male')).toHaveLength(6);
+    expect(westAfricanCustom.filter((p) => p.gender === 'female')).toHaveLength(2);
+    const allowedUrls = new Set(westAfricanCustom.map((p) => p.url));
+
+    const sundiata = HISTORICAL_GENERALS_400.find((g) => g.name === '松迪亞塔·凱塔')!;
+    const nasir = HISTORICAL_GENERALS_400.find((g) => g.name === '穆罕默德·納賽爾')!;
+    expect(sundiata.portraitUrl).toBe('/assets/portraits/mali.jpg');
+    expect(nasir.portraitUrl).toBe('/assets/portraits/almohad.jpg');
+
+    const waNonRulers = HISTORICAL_GENERALS_400.filter((g) => g.regionTag === 'west_africa' && !g.isRuler);
+    expect(waNonRulers).toHaveLength(36);
+    for (const g of waNonRulers) {
+      expect(allowedUrls.has(g.portraitUrl), `${g.name} still uses stand-in: ${g.portraitUrl}`).toBe(true);
     }
   });
 
@@ -191,5 +210,33 @@ describe('Full 676-general realistic oil-painting portraits', () => {
     expect(byUrl.get(migrated.generals[temugeId].portraitUrl)?.region).toBe('mongol');
     expect(byUrl.get(migrated.generals[luoId].portraitUrl)?.gender).toBe('female');
     expect(byUrl.get(migrated.generals[luoId].portraitUrl)?.region).toBe('chinese');
+  });
+
+  it('upgrades legacy Almohad/Mali ruler and West African general stand-in portraits during migrateGameState', () => {
+    const base = createInitialGameState('mali');
+    const sundiataId = Object.values(base.generals).find((g) => g.name === '松迪亞塔·凱塔')!.id;
+    const nasirId = Object.values(base.generals).find((g) => g.name === '穆罕默德·納賽爾')!.id;
+    const dankaId = Object.values(base.generals).find((g) => g.name === '丹卡蘭·圖曼')!.id;
+    const legacy = {
+      ...base,
+      factions: {
+        ...base.factions,
+        mali: { ...base.factions.mali, rulerPortraitUrl: '/assets/portraits/delhi.jpg' },
+        almohad: { ...base.factions.almohad, rulerPortraitUrl: '/assets/portraits/khwarazm.jpg' },
+      },
+      generals: {
+        ...base.generals,
+        [sundiataId]: { ...base.generals[sundiataId], portraitUrl: '/assets/portraits/delhi.jpg' },
+        [nasirId]: { ...base.generals[nasirId], portraitUrl: '/assets/portraits/khwarazm.jpg' },
+        [dankaId]: { ...base.generals[dankaId], portraitUrl: '/assets/portraits/custom/custom_17.jpg' },
+      },
+    };
+    const migrated = migrateGameState(legacy);
+    expect(migrated.factions.mali.rulerPortraitUrl).toBe('/assets/portraits/mali.jpg');
+    expect(migrated.factions.almohad.rulerPortraitUrl).toBe('/assets/portraits/almohad.jpg');
+    expect(migrated.generals[sundiataId].portraitUrl).toBe('/assets/portraits/mali.jpg');
+    expect(migrated.generals[nasirId].portraitUrl).toBe('/assets/portraits/almohad.jpg');
+    const byUrl = new Map(CUSTOM_PORTRAITS.map((p) => [p.url, p]));
+    expect(byUrl.get(migrated.generals[dankaId].portraitUrl)?.region).toBe('west_africa');
   });
 });

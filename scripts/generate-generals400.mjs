@@ -159,15 +159,15 @@ const RULER_PORTRAIT_URLS = {
   europe: '/assets/portraits/europe.jpg',
   east_europe: '/assets/portraits/east_europe.jpg',
   // v10: the three v8 alliance rulers use faction portraits (was custom_*.svg);
-  // almohad/mali have no hero portrait files yet — khwarazm/delhi stand-ins.
+  // v11: almohad/mali now use their dedicated hero portrait files.
   southeast: '/assets/portraits/southeast.jpg',
   frontier: '/assets/portraits/frontier.jpg',
   north_europe: '/assets/portraits/north_europe.jpg',
-  almohad: '/assets/portraits/khwarazm.jpg',
-  mali: '/assets/portraits/delhi.jpg',
+  almohad: '/assets/portraits/almohad.jpg',
+  mali: '/assets/portraits/mali.jpg',
 };
 
-// Portrait pool indices (1..35) per region and gender
+// Portrait pool indices (1..43) per region and gender
 const PORTRAIT_POOLS = {
   mongol: { male: [1, 2, 4], female: [3] },
   chinese: { male: [5, 6, 7], female: [8] },
@@ -180,9 +180,9 @@ const PORTRAIT_POOLS = {
   southeast_asia: { male: [14, 16, 5, 10], female: [15, 8] },
   frontier: { male: [24, 32, 33, 2, 4], female: [34, 3] },
   north_europe: { male: [25, 26, 28, 29, 30], female: [27, 35] },
-  // v10: no dedicated North/West African portrait files yet — reuse the islamic pool as stand-in.
+  // North Africa (Almohad) is Islamic culture circle; West Africa (Mali) uses dedicated portraits 36..43 (v11).
   north_africa: { male: [17, 18, 19, 20, 22, 23], female: [21] },
-  west_africa: { male: [17, 18, 19, 20, 22, 23], female: [21] },
+  west_africa: { male: [36, 37, 38, 39, 40, 41], female: [42, 43] },
 };
 
 // 21 Historical father-son lineages from spec 2.2.1 (childName -> fatherName)
@@ -476,11 +476,23 @@ for (let i = rosterStart; i < rosterEnd; i++) {
   }
 
   // Starting faction rulers' portraits are their hero portraits
+  const westAfricaAllowed =
+    currentSection.regionTag === 'west_africa'
+      ? new Set(
+          (PORTRAIT_POOLS.west_africa[gender] ?? []).map(
+            (i) => `/assets/portraits/custom/custom_${String(i).padStart(2, '0')}.jpg`
+          )
+        )
+      : null;
   let portraitUrl;
   if (isStartingRuler && currentSection.factionId && RULER_PORTRAIT_URLS[currentSection.factionId]) {
     portraitUrl = RULER_PORTRAIT_URLS[currentSection.factionId];
-  } else if (PORTRAIT_BY_NAME.has(name)) {
+  } else if (
+    PORTRAIT_BY_NAME.has(name) &&
+    (!westAfricaAllowed || westAfricaAllowed.has(PORTRAIT_BY_NAME.get(name)))
+  ) {
     // v10: keep the face this general already had (see top of file).
+    // v11: West African generals still holding Islamic stand-ins move to custom_36..43.
     portraitUrl = PORTRAIT_BY_NAME.get(name);
   } else {
     const pool = PORTRAIT_POOLS[currentSection.regionTag]?.[gender] ?? [1];

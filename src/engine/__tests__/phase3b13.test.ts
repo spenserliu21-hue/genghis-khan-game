@@ -140,12 +140,16 @@ describe('Phase 3B-13: roster 500, skill alignment', () => {
       '張世傑',
     ]);
     const statFields = new Set(['leadership', 'combat', 'intellect', 'politics', 'aptitudes']);
+    // 2027-01-01 舊 8 軸文案清理：僅對舊快照原含舊軸／內政投資／文化傳播寫法的備註放行，其餘備註與所有數值欄位仍嚴格不變
+    const legacy8AxisNote =
+      /內政投資|內政成長翻倍|內政 \+2[05]%|學術|工藝 \+20%|工藝與武器|文化傳播/;
     for (const old of snapshot) {
       const now = byName.get(old.name);
       expect(now, `missing general: ${old.name}`).toBeDefined();
       for (const f of fields) {
         if (fixedStation.has(old.name) && (f === 'cityId' || f === 'homeCityId')) continue;
         if (rebalancedStats.has(old.name) && statFields.has(f)) continue;
+        if (f === 'traitNote' && legacy8AxisNote.test(old.traitNote ?? '')) continue;
         expect(JSON.stringify(now![f] ?? null), `${old.name}.${f}`).toBe(JSON.stringify(old[f] ?? null));
       }
       expect(fatherName(now!), `${old.name}.fatherId`).toBe(oldFatherName(old));

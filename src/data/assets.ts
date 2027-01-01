@@ -217,6 +217,16 @@ export const CUSTOM_PORTRAITS: CustomPortraitDef[] = [
   { id: 'custom_33', url: assetUrl('/assets/portraits/custom/custom_33.jpg'), label: '東歐波雅爾', region: 'east_europe', gender: 'male' },
   { id: 'custom_34', url: assetUrl('/assets/portraits/custom/custom_34.jpg'), label: '高加索女王', region: 'east_europe', gender: 'female' },
   { id: 'custom_35', url: assetUrl('/assets/portraits/custom/custom_35.jpg'), label: '翡翠公主', region: 'west_europe', gender: 'female' },
+
+  // Sheet 4: West Africa / Mali & Sahel (36-43)
+  { id: 'custom_36', url: assetUrl('/assets/portraits/custom/custom_36.jpg'), label: '曼丁戈騎將', region: 'west_africa', gender: 'male' },
+  { id: 'custom_37', url: assetUrl('/assets/portraits/custom/custom_37.jpg'), label: '馬里王族', region: 'west_africa', gender: 'male' },
+  { id: 'custom_38', url: assetUrl('/assets/portraits/custom/custom_38.jpg'), label: '薩赫勒猛將', region: 'west_africa', gender: 'male' },
+  { id: 'custom_39', url: assetUrl('/assets/portraits/custom/custom_39.jpg'), label: '西非史詩賢者', region: 'west_africa', gender: 'male' },
+  { id: 'custom_40', url: assetUrl('/assets/portraits/custom/custom_40.jpg'), label: '尼日河巨賈', region: 'west_africa', gender: 'male' },
+  { id: 'custom_41', url: assetUrl('/assets/portraits/custom/custom_41.jpg'), label: '曼丁戈弓手', region: 'west_africa', gender: 'male' },
+  { id: 'custom_42', url: assetUrl('/assets/portraits/custom/custom_42.jpg'), label: '馬里王太后', region: 'west_africa', gender: 'female' },
+  { id: 'custom_43', url: assetUrl('/assets/portraits/custom/custom_43.jpg'), label: '薩赫勒女將', region: 'west_africa', gender: 'female' },
 ];
 
 export const REGION_LABELS: Record<RegionTag, string> = {

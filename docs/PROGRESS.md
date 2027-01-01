@@ -624,3 +624,19 @@ npm run dev
 - 流程：SPEC §N 改駐城欄後用生成器重生成（絕不手改生成檔）。Diff 驗證：676 位零重名、僅 7 位 cityId 變動（阿卜杜·哈克另加 factionId／status／role／traitNote）、四維／生卒／忠誠零差異。
 - 驗證：`npx tsc -b` 0 錯誤；全套測試通過；`npm run build` 通過。
 - 此 commit 不出 bundle（搭下一版 final bundle）。
+
+### 西非圈專屬武將頭像池與君主名冊頭像修正（2027-01-01；基底 bd5a1f3）
+- 新增 8 張寫實歷史油畫武將頭像（384×384 RGB JPEG，`public/assets/portraits/custom/custom_36..43.jpg`，6 男 2 女），註冊至 `CUSTOM_PORTRAITS`（35→43）：`custom_36` 曼丁戈騎將、`custom_37` 馬里王族、`custom_38` 薩赫勒猛將、`custom_39` 西非史詩賢者、`custom_40` 尼日河巨賈、`custom_41` 曼丁戈弓手、`custom_42` 馬里王太后、`custom_43` 薩赫勒女將；自製武將、年度舉賢與王室子嗣皆自動套用。
+- 更新 `scripts/generate-generals400.mjs`：`RULER_PORTRAIT_URLS` 改為 `almohad.jpg`／`mali.jpg`（清掉舊 `khwarazm.jpg`／`delhi.jpg` 佔位），`PORTRAIT_POOLS.west_africa` 改用 `[36..41]`（男）／`[42, 43]`（女），並讓仍持伊斯蘭佔位圖的 36 位非君主西非武將輪替至新池；重生成 `src/data/generals400.ts`（diff 驗證：676 人零重名、非頭像欄位零差異、僅 2 君主＋36 西非非君主武將更新 `portraitUrl`）。
+- 舊存檔遷移（`src/utils/storage.ts`）：補上 `almohad`（穆罕默德·納賽爾：`khwarazm.jpg`→`almohad.jpg`）與 `mali`（松迪亞塔·凱塔：`delhi.jpg`→`mali.jpg`）的 `rulerPortraitUrl` 升級；武將頭像由既有 `historicalPortraitByName` 自動對齊。
+- 測試（`src/__tests__/battlefieldArt.test.ts`）：更新 `CUSTOM_PORTRAITS` 數量 35→43，新增西非專屬頭像池零佔位殘留與舊存檔遷移驗證。
+
+### 待辦小項修復：無主城忠誠空指標＋舊 8 軸文案清理（2027-01-01）
+- `src/engine/gameEngine.ts`：`endTurn` 都市民忠回復減半判定改為 `faction?.loyaltyRecoveryHalvedUntilTurn`，避免無主／缺勢力都市拋出空指標錯誤。
+- `src/data/treasures.ts`、`src/data/cultures.ts`：更新特技（名相／學者／工匠／博聞）、寶物（TR-09／TR-12／TR-20）與 `BUILD_ACTIONS` 7 項建築說明，對齊勢力文化典章（CP）、興學研鑽、都市督建與軍工製作實效，移除舊 8 軸門檻與成長文案。
+- `docs/PHASE3_4_SPEC.md` → `scripts/generate-generals400.mjs` → `src/data/generals400.ts`：同步特技／寶物表及 111 位武將 `traitNote` 備註（僅動最後一欄備註，絕不手改生成檔；diff 驗證 676 人零重名、其他欄位零差異）。
+- 測試（`src/__tests__/sprint3CultureAndDomestic.test.ts`）：新增無主城 `endTurn` 不拋錯迴歸測試與舊 8 軸文案防回潮測試（覆蓋 `TRAITS`、`TREASURE_SEEDS`、`BUILD_ACTIONS` 及全部 676 位武將 `traitNote`）。
+
+### `endTurn` 回滾 Bug 修復（2027-01-01）
+- 根因（`src/engine/gameEngine.ts`）：`endTurn` 在跑完步驟 3d 歷史事件、3f 季節奇遇、城市規模降級與 3g AI 外交／策略後，組裝 `nextState` 時誤以 `...working` 展開並僅手動拷貝部分欄位，導致 `generals / tiles / treasures / caravans / supplyConvoys / lockedEngagements / pendingCityCaptures / pendingConsortOffers` 全數被回滾（50 年模擬中大金於 1231 年觸發 EV-09 B 滅國後，24 名現役武將因此卡在滅亡勢力中成為幽靈將領）。
+- 修法：改以 `...evaluatedState` 展開，完整保留上述步驟對全部狀態欄位的更新；同步補上 EV-09 B 滅金與城市降級拆設施於 `endTurn` 跨季後的保留迴歸測試。

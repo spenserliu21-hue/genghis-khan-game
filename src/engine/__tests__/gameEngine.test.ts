@@ -680,9 +680,9 @@ describe('Phase 2: Culture, Specialties, Caravans & Unlocks', () => {
     const previewDry = calculateCityPreview(withoutRiverFarm, xiangyang.id);
     expect(previewRiver.farmBonus).toBe(previewDry.farmBonus + 15);
 
-    // Artwork paths exist for all 14 cultures, all 15 factions, and 35 custom portraits
+    // Artwork paths exist for all 14 cultures, all 15 factions, and 43 custom portraits
     expect(Object.keys(CITY_BANNERS)).toHaveLength(14);
-    expect(CUSTOM_PORTRAITS).toHaveLength(35);
+    expect(CUSTOM_PORTRAITS).toHaveLength(43);
     for (const f of FACTION_SEEDS) {
       expect(RULER_PORTRAITS[f.id]).toBeTruthy();
     }

@@ -136,7 +136,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "攻城",
       "名相"
     ],
-    "traitNote": "全區內政投資 +25%，圍城士氣衰減加速",
+    "traitNote": "全區都市督建效率提升，圍城士氣衰減加速",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_04.jpg"),
     "treasureIds": []
   },
@@ -689,7 +689,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "學者"
     ],
-    "traitNote": "全勢力稅收與內政投資 +30%，減少屠城懲罰",
+    "traitNote": "全勢力稅收提升、都市督建效率提升，減少屠城懲罰",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_01.jpg"),
     "treasureIds": []
   },
@@ -996,7 +996,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "外交"
     ],
-    "traitNote": "拖雷之妻、蒙哥等四子之母，內政投資 +25%",
+    "traitNote": "拖雷之妻、蒙哥等四子之母，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_03.jpg"),
     "treasureIds": []
   },
@@ -1030,7 +1030,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "名相"
     ],
-    "traitNote": "忽必烈首席漢人幕僚，學術與內政成長翻倍",
+    "traitNote": "忽必烈首席漢人幕僚，興學研鑽與都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_02.jpg"),
     "treasureIds": []
   },
@@ -1303,7 +1303,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "鐵壁"
     ],
-    "traitNote": "漢人世侯，內政投資 +25%、守城減傷 +20%",
+    "traitNote": "漢人世侯，都市督建效率提升、守城減傷 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_01.jpg"),
     "treasureIds": []
   },
@@ -1371,7 +1371,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "攻城"
     ],
-    "traitNote": "漢人世侯名相，內政 +25%、攻城傷害 +20%",
+    "traitNote": "漢人世侯名相，都市督建效率提升、攻城傷害 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_04.jpg"),
     "treasureIds": []
   },
@@ -1405,7 +1405,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "工匠"
     ],
-    "traitNote": "《授時曆》編者，學術成長翻倍、工藝 +20%",
+    "traitNote": "《授時曆》編者，興學研鑽與勢力文化點（CP）產出提升、軍工製作效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_01.jpg"),
     "treasureIds": []
   },
@@ -1439,7 +1439,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "全真道長，西行論道民忠 +10、學術翻倍",
+    "traitNote": "全真道長，西行論道民忠 +10、興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_02.jpg"),
     "treasureIds": []
   },
@@ -1507,7 +1507,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "蒙古帝國宰相，內政投資 +25%、策略指令成功率 +10%",
+    "traitNote": "蒙古帝國宰相，都市督建效率提升、策略指令成功率 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_01.jpg"),
     "treasureIds": []
   },
@@ -2123,7 +2123,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "學者"
     ],
-    "traitNote": "元朝宰相，內政投資 +25%、學術翻倍",
+    "traitNote": "元朝宰相，都市督建效率提升、興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_01.jpg"),
     "treasureIds": []
   },
@@ -2225,7 +2225,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "帝王"
     ],
-    "traitNote": "忽必烈太子，學術文化成長提升",
+    "traitNote": "忽必烈太子，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_01.jpg"),
     "treasureIds": [],
     "fatherId": "gen_017"
@@ -2398,7 +2398,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "名相"
     ],
-    "traitNote": "學術工藝成長 +15%，民忠回復 +2",
+    "traitNote": "興學研鑽與軍工製作效率提升，民忠回復 +2",
     "portraitUrl": assetUrl("/assets/portraits/jin.jpg"),
     "treasureIds": []
   },
@@ -2974,7 +2974,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "鐵壁"
     ],
-    "traitNote": "金末宰相，內政投資 +25%、守城 +20%",
+    "traitNote": "金末宰相，都市督建效率提升、守城 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_07.jpg"),
     "treasureIds": []
   },
@@ -3076,7 +3076,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "金代文學大家，學術成長翻倍、文化傳播翻倍",
+    "traitNote": "金代文學大家，興學研鑽與勢力文化點（CP）產出提升、跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_07.jpg"),
     "treasureIds": []
   },
@@ -3178,7 +3178,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "金末宰相，內政 +25%、策略指令成功率 +10%",
+    "traitNote": "金末宰相，都市督建效率提升、策略指令成功率 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_07.jpg"),
     "treasureIds": []
   },
@@ -3212,7 +3212,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "鐵壁"
     ],
-    "traitNote": "金末將相，內政 +20%、守城 +20%",
+    "traitNote": "金末將相，都市督建效率提升、守城 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -3314,7 +3314,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "學者"
     ],
-    "traitNote": "金末文臣，內政 +25%、學術翻倍",
+    "traitNote": "金末文臣，都市督建效率提升、興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -3754,7 +3754,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
     "traits": [
       "名相"
     ],
-    "traitNote": "江南商業與學術自然成長",
+    "traitNote": "江南稅收與勢力文化點（CP）自然提升",
     "portraitUrl": assetUrl("/assets/portraits/song.jpg"),
     "treasureIds": []
   },
@@ -3787,7 +3787,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
     "traits": [
       "學者"
     ],
-    "traitNote": "學術文化成長提升",
+    "traitNote": "興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_07.jpg"),
     "treasureIds": []
   },
@@ -4430,7 +4430,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "著《金佗稡編》，學術文化成長 +20%",
+    "traitNote": "著《金佗稡編》，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -4498,7 +4498,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "學者"
     ],
-    "traitNote": "南宋中興之主，內政投資 +25%、學術翻倍",
+    "traitNote": "南宋中興之主，都市督建效率提升、興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_07.jpg"),
     "treasureIds": []
   },
@@ -4532,7 +4532,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "名相"
     ],
-    "traitNote": "南宋理學名臣，學術成長翻倍、內政 +25%",
+    "traitNote": "南宋理學名臣，興學研鑽與勢力文化點（CP）產出提升、都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -4566,7 +4566,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "理學集大成者，學術文化成長翻倍",
+    "traitNote": "理學集大成者，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_06.jpg"),
     "treasureIds": []
   },
@@ -4768,7 +4768,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "南宋末相，內政 +25%、策略指令成功率 +10%",
+    "traitNote": "南宋末相，都市督建效率提升、策略指令成功率 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_06.jpg"),
     "treasureIds": []
   },
@@ -5040,7 +5040,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "忠魂"
     ],
-    "traitNote": "南宋遺民學者，學術翻倍、永不叛變",
+    "traitNote": "南宋遺民學者，興學研鑽與勢力文化點（CP）產出提升、永不叛變",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -5074,7 +5074,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "南宋遺民詩人，文化傳播翻倍",
+    "traitNote": "南宋遺民詩人，跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_06.jpg"),
     "treasureIds": []
   },
@@ -5108,7 +5108,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "南宋詞人，學術文化成長 +20%",
+    "traitNote": "南宋詞人，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_07.jpg"),
     "treasureIds": []
   },
@@ -5142,7 +5142,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "工匠"
     ],
-    "traitNote": "《測圓海鏡》作者，學術翻倍、工藝 +20%",
+    "traitNote": "《測圓海鏡》作者，興學研鑽與勢力文化點（CP）產出提升、軍工製作效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -5176,7 +5176,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "工匠"
     ],
-    "traitNote": "《數書九章》作者，學術翻倍、工藝 +20%",
+    "traitNote": "《數書九章》作者，興學研鑽與勢力文化點（CP）產出提升、軍工製作效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_06.jpg"),
     "treasureIds": []
   },
@@ -5481,7 +5481,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "學術成長 +12%，擅貢賦停戰",
+    "traitNote": "興學研鑽與勢力文化點（CP）產出提升，擅貢賦停戰",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -5618,7 +5618,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "內政投資效率提升",
+    "traitNote": "都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_06.jpg"),
     "treasureIds": []
   },
@@ -5820,7 +5820,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "名相"
     ],
-    "traitNote": "西夏漢人文臣，學術成長 +12%、稅收 +15%",
+    "traitNote": "西夏漢人文臣，興學研鑽與勢力文化點（CP）產出提升、稅收 +15%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_06.jpg"),
     "treasureIds": []
   },
@@ -5854,7 +5854,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "學者"
     ],
-    "traitNote": "西夏盛世之主，內政投資 +25%、學術翻倍",
+    "traitNote": "西夏盛世之主，都市督建效率提升、興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_07.jpg"),
     "treasureIds": []
   },
@@ -6778,7 +6778,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "京都／鎌倉學術文化成長，對宋貿易 +15%",
+    "traitNote": "京都／鎌倉興學研鑽與勢力文化點（CP）產出提升，對宋貿易 +15%",
     "portraitUrl": assetUrl("/assets/portraits/kamakura.jpg"),
     "treasureIds": [],
     "fatherId": "gen_219"
@@ -6881,7 +6881,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "承久之亂事件統率加成，內政投資 +25%",
+    "traitNote": "承久之亂事件統率加成，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_10.jpg"),
     "treasureIds": [],
     "fatherId": "gen_201"
@@ -7462,7 +7462,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "帝王"
     ],
-    "traitNote": "鎌倉幕府開創者，內政 +25%、民忠懲罰減半",
+    "traitNote": "鎌倉幕府開創者，都市督建效率提升、民忠懲罰減半",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_09.jpg"),
     "treasureIds": []
   },
@@ -7530,7 +7530,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "鎌倉第五代執權，內政 +25%、策略指令成功率 +10%",
+    "traitNote": "鎌倉第五代執權，都市督建效率提升、策略指令成功率 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_09.jpg"),
     "treasureIds": [],
     "fatherId": "gen_227"
@@ -7633,7 +7633,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "鐵壁"
     ],
-    "traitNote": "鎌倉第九代執權，內政 +25%、守城減傷 +20%",
+    "traitNote": "鎌倉第九代執權，都市督建效率提升、守城減傷 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_10.jpg"),
     "treasureIds": []
   },
@@ -7735,7 +7735,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "北條泰時之子，內政 +20%、策略指令成功率 +10%",
+    "traitNote": "北條泰時之子，都市督建效率提升、策略指令成功率 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_09.jpg"),
     "treasureIds": [],
     "fatherId": "gen_203"
@@ -7804,7 +7804,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "鐵壁"
     ],
-    "traitNote": "鎌倉第四代執權，內政 +25%、守城 +20%",
+    "traitNote": "鎌倉第四代執權，都市督建效率提升、守城 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_09.jpg"),
     "treasureIds": [],
     "fatherId": "gen_227"
@@ -7839,7 +7839,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "鎌倉第六代執權，內政 +25%",
+    "traitNote": "鎌倉第六代執權，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_10.jpg"),
     "treasureIds": []
   },
@@ -7907,7 +7907,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "名相"
     ],
-    "traitNote": "金澤文庫創建者，學術翻倍、內政 +20%",
+    "traitNote": "金澤文庫創建者，興學研鑽與勢力文化點（CP）產出提升、都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_10.jpg"),
     "treasureIds": []
   },
@@ -7941,7 +7941,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "鎌倉第四代將軍，學術成長提升",
+    "traitNote": "鎌倉第四代將軍，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_09.jpg"),
     "treasureIds": []
   },
@@ -7975,7 +7975,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "鎌倉第六代將軍，學術文化成長提升",
+    "traitNote": "鎌倉第六代將軍，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_10.jpg"),
     "treasureIds": []
   },
@@ -8078,7 +8078,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "策士",
       "名相"
     ],
-    "traitNote": "鎌倉內管領，策略指令成功率 +10%、內政 +20%",
+    "traitNote": "鎌倉內管領，策略指令成功率 +10%、都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_09.jpg"),
     "treasureIds": []
   },
@@ -8180,7 +8180,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "南宋渡日禪僧，學術翻倍、外交 +20%",
+    "traitNote": "南宋渡日禪僧，興學研鑽與勢力文化點（CP）產出提升、外交 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_10.jpg"),
     "treasureIds": []
   },
@@ -8214,7 +8214,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "曹洞宗開祖，文化傳播翻倍、民忠 +5",
+    "traitNote": "曹洞宗開祖，跨文化商隊文化點（CP）收益提升、民忠 +5",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_09.jpg"),
     "treasureIds": []
   },
@@ -8248,7 +8248,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "日蓮宗開祖，民忠 +5、文化傳播翻倍",
+    "traitNote": "日蓮宗開祖，民忠 +5、跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_10.jpg"),
     "treasureIds": []
   },
@@ -8282,7 +8282,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "淨土真宗開祖，民忠 +5、學術成長提升",
+    "traitNote": "淨土真宗開祖，民忠 +5、興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_09.jpg"),
     "treasureIds": []
   },
@@ -8623,7 +8623,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "學術文化與高麗人蔘外交價值 +25%",
+    "traitNote": "興學研鑽與高麗人蔘外交價值提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_06.jpg"),
     "treasureIds": []
   },
@@ -8760,7 +8760,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "名相"
     ],
-    "traitNote": "高麗文臣，學術文化與外交價值 +25%",
+    "traitNote": "高麗文臣，興學研鑽與外交價值提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -8862,7 +8862,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "策士",
       "名相"
     ],
-    "traitNote": "崔沆之子，高麗武臣權臣，內政 +20%",
+    "traitNote": "崔沆之子，高麗武臣權臣，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": [],
     "fatherId": "gen_254"
@@ -9101,7 +9101,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "高麗文臣，內政 +20%、策略指令成功率 +10%",
+    "traitNote": "高麗文臣，都市督建效率提升、策略指令成功率 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_12.jpg"),
     "treasureIds": []
   },
@@ -9135,7 +9135,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "外交"
     ],
-    "traitNote": "高麗名相，內政 +25%、外交親善 +20%",
+    "traitNote": "高麗名相，都市督建效率提升、外交親善 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_06.jpg"),
     "treasureIds": []
   },
@@ -9169,7 +9169,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "高麗儒學始祖，學術文化成長翻倍",
+    "traitNote": "高麗儒學始祖，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -10056,7 +10056,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "印度與伊斯蘭文化傳播翻倍",
+    "traitNote": "印度與伊斯蘭跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_14.jpg"),
     "treasureIds": []
   },
@@ -10262,7 +10262,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "蘇菲聖徒學者，文化傳播翻倍、民忠 +5",
+    "traitNote": "蘇菲聖徒學者，跨文化商隊文化點（CP）收益提升、民忠 +5",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_14.jpg"),
     "treasureIds": []
   },
@@ -10398,7 +10398,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "名相"
     ],
-    "traitNote": "德里蘇丹，內政 +25%、民忠穩定",
+    "traitNote": "德里蘇丹，都市督建效率提升、民忠穩定",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_16.jpg"),
     "treasureIds": [],
     "fatherId": "gen_288"
@@ -10501,7 +10501,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "築城"
     ],
-    "traitNote": "卡卡提亞國王，築城費 -30%、內政 +20%",
+    "traitNote": "卡卡提亞國王，築城費 -30%、都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_16.jpg"),
     "treasureIds": []
   },
@@ -10569,7 +10569,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "名相"
     ],
-    "traitNote": "耶達婆國王，內政 +25%",
+    "traitNote": "耶達婆國王，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_14.jpg"),
     "treasureIds": []
   },
@@ -10705,7 +10705,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "名相"
     ],
-    "traitNote": "潘迪亞國王，內政 +20%",
+    "traitNote": "潘迪亞國王，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_16.jpg"),
     "treasureIds": []
   },
@@ -10807,7 +10807,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "伊勒圖米什宰相，內政 +25%",
+    "traitNote": "伊勒圖米什宰相，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_16.jpg"),
     "treasureIds": []
   },
@@ -11081,7 +11081,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "蘇菲聖徒，民忠 +5、文化傳播翻倍",
+    "traitNote": "蘇菲聖徒，民忠 +5、跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_14.jpg"),
     "treasureIds": []
   },
@@ -11149,7 +11149,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "德里詩人，文化傳播翻倍",
+    "traitNote": "德里詩人，跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_13.jpg"),
     "treasureIds": []
   },
@@ -11624,7 +11624,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "名相"
     ],
-    "traitNote": "學堂費用 -25%，學術每季 +2",
+    "traitNote": "學堂費用 -25%，興學研鑽效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_18.jpg"),
     "treasureIds": []
   },
@@ -11895,7 +11895,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "文化傳播與紀錄提升",
+    "traitNote": "跨文化文化點（CP）收益與紀錄提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_20.jpg"),
     "treasureIds": []
   },
@@ -11929,7 +11929,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "工匠"
     ],
-    "traitNote": "全文化學術與工藝成長翻倍",
+    "traitNote": "興學研鑽與軍工製作效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_22.jpg"),
     "treasureIds": []
   },
@@ -12065,7 +12065,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "鐵壁"
     ],
-    "traitNote": "敘利亞贊吉君主，守城減傷 +20%、學術 +8",
+    "traitNote": "敘利亞贊吉君主，守城減傷 +20%、興學研鑽效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_19.jpg"),
     "treasureIds": []
   },
@@ -12133,7 +12133,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "波斯詩人哲學家，文化傳播翻倍、民忠 +8",
+    "traitNote": "波斯詩人哲學家，跨文化商隊文化點（CP）收益提升、民忠 +8",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_22.jpg"),
     "treasureIds": []
   },
@@ -12167,7 +12167,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "波斯文豪，學術文化成長 +20%、外交 +10%",
+    "traitNote": "波斯文豪，興學研鑽與勢力文化點（CP）產出提升、外交 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_23.jpg"),
     "treasureIds": []
   },
@@ -12269,7 +12269,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "伊兒汗國史家，跨文化商隊文化傳播翻倍",
+    "traitNote": "伊兒汗國史家，跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_19.jpg"),
     "treasureIds": []
   },
@@ -12439,7 +12439,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "外交"
     ],
-    "traitNote": "伊兒汗國第四代汗，內政 +25%、外交 +20%",
+    "traitNote": "伊兒汗國第四代汗，都市督建效率提升、外交 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_18.jpg"),
     "treasureIds": []
   },
@@ -12473,7 +12473,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "學者"
     ],
-    "traitNote": "阿拔斯哈里發，學術成長翻倍、民忠 +5",
+    "traitNote": "阿拔斯哈里發，興學研鑽與勢力文化點（CP）產出提升、民忠 +5",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_19.jpg"),
     "treasureIds": []
   },
@@ -12609,7 +12609,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "名相"
     ],
-    "traitNote": "伊兒汗國名汗，SC-03 後期登場，內政 +25%",
+    "traitNote": "伊兒汗國名汗，SC-03 後期登場，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_17.jpg"),
     "treasureIds": []
   },
@@ -12847,7 +12847,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "安達盧西亞蘇菲大師，文化傳播翻倍",
+    "traitNote": "安達盧西亞蘇菲大師，跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_18.jpg"),
     "treasureIds": []
   },
@@ -12881,7 +12881,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "沙迪里教團創始人，文化傳播翻倍、民忠 +5",
+    "traitNote": "沙迪里教團創始人，跨文化商隊文化點（CP）收益提升、民忠 +5",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_19.jpg"),
     "treasureIds": []
   },
@@ -12915,7 +12915,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "科尼亞蘇菲學者，學術翻倍",
+    "traitNote": "科尼亞蘇菲學者，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_20.jpg"),
     "treasureIds": []
   },
@@ -12949,7 +12949,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "工匠"
     ],
-    "traitNote": "肺循環發現者，學術翻倍、工藝 +20%",
+    "traitNote": "肺循環發現者，興學研鑽與勢力文化點（CP）產出提升、軍工製作效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_22.jpg"),
     "treasureIds": []
   },
@@ -12983,7 +12983,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "《名人傳》作者，文化傳播翻倍",
+    "traitNote": "《名人傳》作者，跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_23.jpg"),
     "treasureIds": []
   },
@@ -13119,7 +13119,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "學者"
     ],
-    "traitNote": "阿拔斯末代哈里發，學術翻倍、民忠 +5",
+    "traitNote": "阿拔斯末代哈里發，興學研鑽與勢力文化點（CP）產出提升、民忠 +5",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_20.jpg"),
     "treasureIds": []
   },
@@ -13460,7 +13460,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "與伊斯蘭外交無隔閡，學術建築 +20%",
+    "traitNote": "與伊斯蘭外交無隔閡，興學研鑽與督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_26.jpg"),
     "treasureIds": []
   },
@@ -13561,7 +13561,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "善賈",
       "博聞"
     ],
-    "traitNote": "隨商隊收益 +35% 並雙倍文化傳播",
+    "traitNote": "隨商隊收益 +35% 並提升文化點（CP）收益",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_30.jpg"),
     "treasureIds": []
   },
@@ -13698,7 +13698,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "經院哲學大師，學術文化成長翻倍",
+    "traitNote": "經院哲學大師，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_29.jpg"),
     "treasureIds": []
   },
@@ -13732,7 +13732,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "工匠"
     ],
-    "traitNote": "英國哲學家，工藝與武器文化 +20%",
+    "traitNote": "英國哲學家，軍工製作效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_30.jpg"),
     "treasureIds": []
   },
@@ -13800,7 +13800,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "佛羅倫斯詩人，跨文化傳播翻倍、民忠 +5",
+    "traitNote": "佛羅倫斯詩人，跨文化商隊文化點（CP）收益提升、民忠 +5",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_26.jpg"),
     "treasureIds": []
   },
@@ -13903,7 +13903,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "築城"
     ],
-    "traitNote": "德意志國王，內政 +20%、築城費 -30%",
+    "traitNote": "德意志國王，都市督建效率提升、築城費 -30%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_30.jpg"),
     "treasureIds": [],
     "fatherId": "gen_395"
@@ -14007,7 +14007,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "帝王"
     ],
-    "traitNote": "卡斯提爾賢王，學術翻倍、民忠 +3",
+    "traitNote": "卡斯提爾賢王，興學研鑽與勢力文化點（CP）產出提升、民忠 +3",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_28.jpg"),
     "treasureIds": []
   },
@@ -14143,7 +14143,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "經院哲學大師，學術文化成長翻倍",
+    "traitNote": "經院哲學大師，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_26.jpg"),
     "treasureIds": []
   },
@@ -14177,7 +14177,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "方濟各會神學家，文化傳播翻倍",
+    "traitNote": "方濟各會神學家，跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_28.jpg"),
     "treasureIds": []
   },
@@ -15134,7 +15134,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "開拓"
     ],
-    "traitNote": "匈牙利安德烈二世，開拓費用 -15%、內政 +20%",
+    "traitNote": "匈牙利安德烈二世，開拓費用 -15%、都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_33.jpg"),
     "treasureIds": []
   },
@@ -16193,7 +16193,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "陳朝實際締造者，內政投資 +25%、策略指令成功率 +10%",
+    "traitNote": "陳朝實際締造者，都市督建效率提升、策略指令成功率 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_16.jpg"),
     "treasureIds": []
   },
@@ -16295,7 +16295,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "帝王"
     ],
-    "traitNote": "陳朝皇帝，學術文化成長提升、民忠 +3",
+    "traitNote": "陳朝皇帝，興學研鑽與勢力文化點（CP）產出提升、民忠 +3",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_14.jpg"),
     "treasureIds": []
   },
@@ -16567,7 +16567,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "元朝使節，著《真臘風土記》，文化傳播翻倍",
+    "traitNote": "元朝使節，著《真臘風土記》，跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_14.jpg"),
     "treasureIds": []
   },
@@ -16669,7 +16669,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "名相"
     ],
-    "traitNote": "蒲甘國王，學術文化成長 +20%",
+    "traitNote": "蒲甘國王，興學研鑽與勢力文化點（CP）產出提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_10.jpg"),
     "treasureIds": []
   },
@@ -16737,7 +16737,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "名相"
     ],
-    "traitNote": "李朝高宗，內政投資 +25%、民忠穩定",
+    "traitNote": "李朝高宗，都市督建效率提升、民忠穩定",
     "portraitUrl": assetUrl("/assets/portraits/southeast.jpg"),
     "treasureIds": []
   },
@@ -16771,7 +16771,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "名相"
     ],
-    "traitNote": "陳朝太宗陳煚，內政 +25%、水戰調兵加速",
+    "traitNote": "陳朝太宗陳煚，都市督建效率提升、水戰調兵加速",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_05.jpg"),
     "treasureIds": []
   },
@@ -16805,7 +16805,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "帝王"
     ],
-    "traitNote": "陳朝聖宗陳晃，學術成長提升、民忠 +3",
+    "traitNote": "陳朝聖宗陳晃，興學研鑽與勢力文化點（CP）產出提升、民忠 +3",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_10.jpg"),
     "treasureIds": []
   },
@@ -17281,7 +17281,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "名相"
     ],
-    "traitNote": "李朝惠宗，內政投資 +25%",
+    "traitNote": "李朝惠宗，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_16.jpg"),
     "treasureIds": []
   },
@@ -17827,7 +17827,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "噶瑪噶舉領袖，文化傳播翻倍、民忠 +5",
+    "traitNote": "噶瑪噶舉領袖，跨文化商隊文化點（CP）收益提升、民忠 +5",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_32.jpg"),
     "treasureIds": []
   },
@@ -18134,7 +18134,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "帝王"
     ],
-    "traitNote": "尼西亞賢帝，內政投資 +25%、稅收 +10%",
+    "traitNote": "尼西亞賢帝，都市督建效率提升、稅收 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_24.jpg"),
     "treasureIds": []
   },
@@ -18236,7 +18236,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "帝王"
     ],
-    "traitNote": "尼西亞皇帝，學術翻倍、民忠 +3",
+    "traitNote": "尼西亞皇帝，興學研鑽與勢力文化點（CP）產出提升、民忠 +3",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_02.jpg"),
     "treasureIds": [],
     "fatherId": "gen_532"
@@ -18340,7 +18340,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "拜占庭史家，學術翻倍、外交 +20%",
+    "traitNote": "拜占庭史家，興學研鑽與勢力文化點（CP）產出提升、外交 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_32.jpg"),
     "treasureIds": []
   },
@@ -18544,7 +18544,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "帝王",
       "名相"
     ],
-    "traitNote": "塞爾維亞首位加冕國王，內政 +25%",
+    "traitNote": "塞爾維亞首位加冕國王，都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_33.jpg"),
     "treasureIds": []
   },
@@ -18646,7 +18646,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "築城",
       "名相"
     ],
-    "traitNote": "波蘭大公，築城費 -30%、內政 +20%",
+    "traitNote": "波蘭大公，築城費 -30%、都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_24.jpg"),
     "treasureIds": []
   },
@@ -18714,7 +18714,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "寒戰",
       "名相"
     ],
-    "traitNote": "弗拉基米爾大公，冬季免懲罰、內政 +20%",
+    "traitNote": "弗拉基米爾大公，冬季免懲罰、都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_33.jpg"),
     "treasureIds": [],
     "fatherId": "gen_533"
@@ -19160,7 +19160,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "築城"
     ],
-    "traitNote": "英格蘭亨利三世，內政 +25%、築城費 -30%",
+    "traitNote": "英格蘭亨利三世，都市督建效率提升、築城費 -30%",
     "portraitUrl": assetUrl("/assets/portraits/north_europe.jpg"),
     "treasureIds": [],
     "fatherId": "gen_397"
@@ -19332,7 +19332,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "策士"
     ],
-    "traitNote": "英格蘭司法官，內政 +20%、策略指令成功率 +10%",
+    "traitNote": "英格蘭司法官，都市督建效率提升、策略指令成功率 +10%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_26.jpg"),
     "treasureIds": []
   },
@@ -19366,7 +19366,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "外交"
     ],
-    "traitNote": "大憲章推手，學術文化成長翻倍、外交 +20%",
+    "traitNote": "大憲章推手，興學研鑽與勢力文化點（CP）產出提升、外交 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_28.jpg"),
     "treasureIds": []
   },
@@ -19400,7 +19400,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "築城"
     ],
-    "traitNote": "蘇格蘭國王，城防強化費 -20%、內政 +20%",
+    "traitNote": "蘇格蘭國王，城防強化費 -20%、都市督建效率提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_29.jpg"),
     "treasureIds": []
   },
@@ -19503,7 +19503,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相",
       "外交"
     ],
-    "traitNote": "挪威立法王，內政 +20%、外交親善 +20%",
+    "traitNote": "挪威立法王，都市督建效率提升、外交親善 +20%",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_26.jpg"),
     "treasureIds": [],
     "fatherId": "gen_571"
@@ -19675,7 +19675,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者",
       "博聞"
     ],
-    "traitNote": "《埃達》作者，學術文化成長翻倍、文化傳播翻倍",
+    "traitNote": "《埃達》作者，興學研鑽與勢力文化點（CP）產出提升、跨文化商隊文化點（CP）收益提升",
     "portraitUrl": assetUrl("/assets/portraits/custom/custom_26.jpg"),
     "treasureIds": []
   },
@@ -20496,7 +20496,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "君主，開局在馬拉喀什；1212 年拉斯納瓦斯戰敗",
-    "portraitUrl": assetUrl("/assets/portraits/khwarazm.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/almohad.jpg"),
     "treasureIds": []
   },
   {
@@ -21838,7 +21838,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "突擊"
     ],
     "traitNote": "君主，開局在尼亞尼；依使用者決定開局即位（史實約 1235 年建國），生年帶 * 虛構登場",
-    "portraitUrl": assetUrl("/assets/portraits/delhi.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/mali.jpg"),
     "treasureIds": []
   },
   {
@@ -21872,7 +21872,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "王兄／宮廷重臣；舊放逐鏈取消，不補兄弟鬩牆事件",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_17.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_36.jpg"),
     "treasureIds": []
   },
   {
@@ -21906,7 +21906,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "開局為馬里麾下大將（索索降將／強藩）；在位約1200–1235，生年推估約1160",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_18.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_37.jpg"),
     "treasureIds": []
   },
   {
@@ -21940,7 +21940,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "奇謀"
     ],
     "traitNote": "史詩人物；松迪亞塔童年之交，基里納聯軍召集者",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_19.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_38.jpg"),
     "treasureIds": []
   },
   {
@@ -21974,7 +21974,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "史詩人物；卡馬拉鐵匠之王，卡曼詹堂弟",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_20.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_39.jpg"),
     "treasureIds": []
   },
   {
@@ -22008,7 +22008,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "史詩人物；迪亞巴特 griot 世家，文臣，智謀 88",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_22.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_40.jpg"),
     "treasureIds": []
   },
   {
@@ -22042,7 +22042,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "史詩人物；松迪亞塔母系親族（多為其母索戈隆故鄉）",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_23.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_41.jpg"),
     "treasureIds": []
   },
   {
@@ -22076,7 +22076,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "史詩人物；基里納聯軍領袖之一；與蒂拉馬坎同為 Traoré 族人（推測），非父子關係",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_17.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_36.jpg"),
     "treasureIds": []
   },
   {
@@ -22110,7 +22110,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "在位 1203–約1240，生年推估約1165；1203–1235 年為索索藩屬，1235 年基里納後轉投松迪亞塔；非本家",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_18.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_37.jpg"),
     "treasureIds": []
   },
   {
@@ -22144,7 +22144,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相"
     ],
     "traitNote": "扎王朝國王（據《蘇丹史》王表），加奧史實統治者；在位約1196–1215 為王表推算，非確切紀年；非本家",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_19.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_38.jpg"),
     "treasureIds": []
   },
   {
@@ -22178,7 +22178,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "善賈"
     ],
     "traitNote": "松迪亞塔之子，征服產金區，首次朝覲；在位約1255–約1270",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_20.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_39.jpg"),
     "treasureIds": [],
     "fatherId": "gen_640"
   },
@@ -22213,7 +22213,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相"
     ],
     "traitNote": "養子，口傳稱奢侈殘暴；在位約1270–約1274",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_22.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_40.jpg"),
     "treasureIds": []
   },
   {
@@ -22247,7 +22247,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "突擊"
     ],
     "traitNote": "養子，在位約 1 年，口傳形象全出自轉述；在位約1274–約1275",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_23.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_41.jpg"),
     "treasureIds": []
   },
   {
@@ -22281,7 +22281,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "松迪亞塔外孫，母系繼承；在位橫跨 1280 年界線",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_17.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_36.jpg"),
     "treasureIds": []
   },
   {
@@ -22315,7 +22315,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "善賈"
     ],
     "traitNote": "史詩人物；松迪亞塔的 griot，Kouyaté 世家始祖；智謀 90，武勇 42",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_18.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_37.jpg"),
     "treasureIds": []
   },
   {
@@ -22349,7 +22349,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "無雙"
     ],
     "traitNote": "史詩人物；原索索部將，後歸附松迪亞塔；基里納之戰功臣",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_19.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_38.jpg"),
     "treasureIds": []
   },
   {
@@ -22383,7 +22383,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "史詩人物；基里納之戰指揮官之一，後西征建立 Kaabu 屬國；與曼薩·特拉奧雷同為 Traoré 族人（推測），非父子關係",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_20.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_39.jpg"),
     "treasureIds": []
   },
   {
@@ -22417,7 +22417,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "忠魂"
     ],
     "traitNote": "史詩人物；松迪亞塔同父異母弟，史詩中的副手人物",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_22.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_40.jpg"),
     "treasureIds": []
   },
   {
@@ -22451,7 +22451,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "史詩人物；松迪亞塔之姊妹",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_21.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_43.jpg"),
     "treasureIds": []
   },
   {
@@ -22485,7 +22485,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相"
     ],
     "traitNote": "扎王朝國王（據《蘇丹史》王表），扎·阿里·庫魯之後繼者；在位年為王表推算，非確切紀年；鄰國補缺",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_17.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_36.jpg"),
     "treasureIds": []
   },
   {
@@ -22519,7 +22519,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "扎王朝國王（據《蘇丹史》王表），貝爾·法拉庫之後繼者；在位年為王表推算，非確切紀年；鄰國補缺",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_18.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_37.jpg"),
     "treasureIds": []
   },
   {
@@ -22553,7 +22553,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "名相"
     ],
     "traitNote": "史詩人物；松迪亞塔之父，曼丁前代國王；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_19.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_38.jpg"),
     "treasureIds": []
   },
   {
@@ -22587,7 +22587,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "忠魂"
     ],
     "traitNote": "史詩人物；松迪亞塔之母，「水牛女人」，流亡中護子，約1232年卒於梅馬流亡期間（口傳）；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_21.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_43.jpg"),
     "treasureIds": []
   },
   {
@@ -22621,7 +22621,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "史詩人物；馬干正妻、丹卡蘭之母，宮廷謀劃者；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_21.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_42.jpg"),
     "treasureIds": []
   },
   {
@@ -22655,7 +22655,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "博聞"
     ],
     "traitNote": "史詩人物；馬干王的 griot 顧問，巴拉·法塞凱之父；智謀 90；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_23.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_41.jpg"),
     "treasureIds": []
   },
   {
@@ -22689,7 +22689,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "史詩人物；多國王，索戈隆族人；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_17.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_36.jpg"),
     "treasureIds": []
   },
   {
@@ -22723,7 +22723,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "史詩人物；基塔國王，守護基塔庫魯山精靈得權；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_18.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_37.jpg"),
     "treasureIds": []
   },
   {
@@ -22757,7 +22757,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "外交"
     ],
     "traitNote": "史詩人物；薩蘇瑪之弟，聯絡抵抗方士；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_19.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_38.jpg"),
     "treasureIds": []
   },
   {
@@ -22791,7 +22791,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "忠魂"
     ],
     "traitNote": "史詩人物；松迪亞塔同齡戰友，基里納聯軍武將；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_20.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_39.jpg"),
     "treasureIds": []
   },
   {
@@ -22825,7 +22825,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "無雙"
     ],
     "traitNote": "史詩人物；Janjon 所列應召名將之一；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_22.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_40.jpg"),
     "treasureIds": []
   },
   {
@@ -22859,7 +22859,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "史詩人物；Janjon 所列應召名將之一；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_23.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_41.jpg"),
     "treasureIds": []
   },
   {
@@ -22893,7 +22893,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "無雙"
     ],
     "traitNote": "史詩人物；Janjon 所列應召名將之一，武勇 90；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_17.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_36.jpg"),
     "treasureIds": []
   },
   {
@@ -22927,7 +22927,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "奇謀"
     ],
     "traitNote": "史詩人物；Janjon 原歸其名下的索索先祖名將；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_18.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_37.jpg"),
     "treasureIds": []
   },
   {
@@ -22961,7 +22961,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "奇謀"
     ],
     "traitNote": "史詩人物；松迪亞塔之姊，探得索馬奧羅不死之秘傳回兄長；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_21.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_42.jpg"),
     "treasureIds": []
   },
   {
@@ -22995,7 +22995,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "學者"
     ],
     "traitNote": "史詩人物；松迪亞塔之姊；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_21.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_43.jpg"),
     "treasureIds": []
   },
   {
@@ -23029,7 +23029,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "善賈"
     ],
     "traitNote": "史詩人物；梅馬國王，收留流亡的松迪亞塔一家、贈兵助其歸國；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_22.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_40.jpg"),
     "treasureIds": []
   },
   {
@@ -23063,7 +23063,7 @@ export const HISTORICAL_GENERALS_400: General[] = [
       "鐵壁"
     ],
     "traitNote": "史詩人物；約洛夫國王，索索盟友，後為蒂拉馬坎西征所敗身死；口傳人物、年份為估算",
-    "portraitUrl": assetUrl("/assets/portraits/custom/custom_23.jpg"),
+    "portraitUrl": assetUrl("/assets/portraits/custom/custom_41.jpg"),
     "treasureIds": []
   }
 ];

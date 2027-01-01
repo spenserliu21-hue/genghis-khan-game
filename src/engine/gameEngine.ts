@@ -9290,7 +9290,7 @@ export function endTurn(state: GameState): GameState {
     // Phase 3C-3（EV-02 B）：民忠回復減半有效期內、稅率非低稅時，
     // 該勢力都市的民忠正向回復（學堂／特產／太守 +1）減半取整。
     const loyaltyHalved =
-      faction.loyaltyRecoveryHalvedUntilTurn !== undefined &&
+      faction?.loyaltyRecoveryHalvedUntilTurn !== undefined &&
       working.turn < faction.loyaltyRecoveryHalvedUntilTurn &&
       city.taxRate !== 'low';
     let loyaltyGain =
@@ -9637,16 +9637,12 @@ export function endTurn(state: GameState): GameState {
   );
 
   let nextState: GameState = {
-    ...working,
+    ...evaluatedState,
     year: nextYear,
     month: nextMonth,
     halfMonth: nextHalfMonth,
     season: nextSeason,
     turn: nextTurn,
-    factions: evaluatedState.factions,
-    cities: evaluatedState.cities,
-    relations: evaluatedState.relations,
-    triggeredEvents: evaluatedState.triggeredEvents,
     pendingEvent: evaluatedState.pendingEvent ?? null,
     eventCounters: evaluatedState.eventCounters ?? {},
     pendingEncounter: evaluatedState.pendingEncounter ?? null,

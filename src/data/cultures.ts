@@ -472,7 +472,7 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 20,
     apCost: 1,
     allowedTerrains: ['plains', 'steppe', 'desert', 'hills', 'forest'],
-    summary: '顯著提升鄰近都市每季金錢稅收與商業文化。',
+    summary: '顯著提升鄰近都市每季金錢稅收。',
   },
   academy: {
     action: 'academy',
@@ -481,7 +481,7 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 30,
     apCost: 1,
     allowedTerrains: ['plains', 'steppe', 'hills', 'forest'],
-    summary: '提升附近都市治安民忠與學術文化成長。',
+    summary: '提升附近都市治安民忠，並於每季產出勢力文化點（CP）與開放興學研鑽。',
   },
   caravanserai: {
     action: 'caravanserai',
@@ -490,7 +490,7 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 40,
     apCost: 1,
     allowedTerrains: ['plains', 'steppe', 'desert', 'hills', 'forest'],
-    summary: '【文化建築：商業60】自動附帶街道、加速商隊並大幅提高商路與都市金錢收益。',
+    summary: '【文化典章解鎖】自動附帶街道、加速商隊並大幅提高商路與都市金錢收益。',
     isSpecial: true,
   },
   irrigation_canal: {
@@ -500,7 +500,7 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 50,
     apCost: 1,
     allowedTerrains: ['plains', 'forest', 'steppe'],
-    summary: '【文化建築：農耕65】大幅提升鄰近都市糧食產量與人口繁榮。',
+    summary: '【文化典章解鎖】大幅提升鄰近都市糧食產量與人口繁榮。',
     isSpecial: true,
   },
   horse_breeding: {
@@ -510,7 +510,7 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 45,
     apCost: 1,
     allowedTerrains: ['steppe', 'plains', 'hills', 'tundra'],
-    summary: '【文化建築：牧畜65】產出優質戰馬、糧食與金錢，強化牧畜與戰術底蘊。',
+    summary: '【文化典章解鎖】大幅提升鄰近都市徵馬產能，並兼產糧食與金錢。',
     isSpecial: true,
   },
   citadel: {
@@ -520,7 +520,7 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 60,
     apCost: 1,
     allowedTerrains: ['hills', 'plains', 'steppe', 'forest', 'desert'],
-    summary: '【文化建築：建築65】鞏固領土防禦與附近都市民忠，並促進建築文化。',
+    summary: '【文化典章解鎖】鞏固領土防禦與附近都市民忠。',
     isSpecial: true,
   },
   new_city: {
@@ -530,7 +530,7 @@ export const BUILD_ACTIONS: Record<BuildActionType, BuildActionDef> = {
     foodCost: 240,
     apCost: 2,
     allowedTerrains: ['plains', 'steppe', 'forest', 'hills', 'desert'],
-    summary: '消耗此工作隊建立一座全新都市（須距離現有都市至少 3 格）；新城的文化風、文化等級與城名皆依該地所屬文化圈決定（離最近的都市），與建城勢力的文化圈無關。',
+    summary: '消耗此工作隊建立一座全新都市（須距離現有都市至少 3 格）；新城的文化風與城名皆依該地所屬文化圈決定（離最近的都市），與建城勢力的文化圈無關。',
     consumesUnit: true,
   },
 };
