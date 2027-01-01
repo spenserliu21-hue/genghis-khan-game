@@ -26,6 +26,7 @@ import {
   REWARD_GOLD_COST,
   WANDERING_RECRUIT_COST,
 } from '../engine/gameEngine';
+import { ensureCityWarehouse } from '../engine/militaryLogistics';
 import type { GameState } from '../types/game';
 import { isLoyaltyExempt, RELATION_STATUS_LABELS } from '../types/game';
 import { GeneralDetailModal } from './GeneralDetailModal';
@@ -67,6 +68,12 @@ type CitySortKey =
   | 'generals'
   | 'loyalty'
   | 'defense'
+  | 'soldiers'
+  | 'horses'
+  | 'bows'
+  | 'elephants'
+  | 'siegeEngines'
+  | 'warships'
   | 'goldIncome'
   | 'foodIncome';
 
@@ -262,11 +269,13 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
         const faction = state.factions[city.factionId];
         const gov = city.governorGeneralId ? state.generals[city.governorGeneralId] : null;
         const stats = generalStatsByCity.get(city.id);
+        const wh = ensureCityWarehouse(city);
         return {
           city,
           preview,
           faction,
           gov,
+          wh,
           generalCount: stats?.total ?? 0,
           idleGeneralCount: stats?.idle ?? 0,
         };
@@ -291,6 +300,18 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
           return (a.city.loyalty - b.city.loyalty) * mult;
         case 'defense':
           return (a.city.defense - b.city.defense) * mult;
+        case 'soldiers':
+          return (a.wh.soldiers - b.wh.soldiers) * mult;
+        case 'horses':
+          return (a.wh.horses - b.wh.horses) * mult;
+        case 'bows':
+          return (a.wh.bows - b.wh.bows) * mult;
+        case 'elephants':
+          return (a.wh.elephants - b.wh.elephants) * mult;
+        case 'siegeEngines':
+          return (a.wh.siegeEngines - b.wh.siegeEngines) * mult;
+        case 'warships':
+          return (a.wh.warships - b.wh.warships) * mult;
         case 'goldIncome':
           return (a.preview.goldIncome - b.preview.goldIncome) * mult;
         case 'foodIncome':
@@ -743,7 +764,7 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
             )}
 
             {tab === 'cities' && (
-              <table className="intel-table">
+              <table className="intel-table is-compact-cities">
                 <thead>
                   <tr>
                     <th className={`th-sortable sticky-col ${citySortKey === 'name' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'name', setCitySortKey, setCitySortDir, 'asc')}>
@@ -774,6 +795,24 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                     <th className={`num th-sortable ${citySortKey === 'defense' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'defense', setCitySortKey, setCitySortDir)}>
                       城防 {renderSortIcon(citySortKey === 'defense', citySortDir)}
                     </th>
+                    <th className={`num th-sortable ${citySortKey === 'soldiers' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'soldiers', setCitySortKey, setCitySortDir)} title="倉庫常備兵數">
+                      兵 {renderSortIcon(citySortKey === 'soldiers', citySortDir)}
+                    </th>
+                    <th className={`num th-sortable ${citySortKey === 'horses' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'horses', setCitySortKey, setCitySortDir)} title="倉庫軍馬數">
+                      馬 {renderSortIcon(citySortKey === 'horses', citySortDir)}
+                    </th>
+                    <th className={`num th-sortable ${citySortKey === 'bows' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'bows', setCitySortKey, setCitySortDir)} title="倉庫弓箭數">
+                      弓 {renderSortIcon(citySortKey === 'bows', citySortDir)}
+                    </th>
+                    <th className={`num th-sortable ${citySortKey === 'elephants' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'elephants', setCitySortKey, setCitySortDir)} title="倉庫戰象數">
+                      象 {renderSortIcon(citySortKey === 'elephants', citySortDir)}
+                    </th>
+                    <th className={`num th-sortable ${citySortKey === 'siegeEngines' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'siegeEngines', setCitySortKey, setCitySortDir)} title="倉庫攻城器械數">
+                      械 {renderSortIcon(citySortKey === 'siegeEngines', citySortDir)}
+                    </th>
+                    <th className={`num th-sortable ${citySortKey === 'warships' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'warships', setCitySortKey, setCitySortDir)} title="倉庫戰艦數">
+                      艦 {renderSortIcon(citySortKey === 'warships', citySortDir)}
+                    </th>
                     <th className={`num th-sortable ${citySortKey === 'goldIncome' ? 'is-sorted' : ''}`} onClick={() => toggleSort(citySortKey, citySortDir, 'goldIncome', setCitySortKey, setCitySortDir)}>
                       季金收 {renderSortIcon(citySortKey === 'goldIncome', citySortDir)}
                     </th>
@@ -785,8 +824,8 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {cityRows.map(({ city, preview, faction, gov, generalCount, idleGeneralCount }) => (
-                    <tr key={city.id}>
+                  {cityRows.map(({ city, preview, faction, gov, wh, generalCount, idleGeneralCount }) => (
+                    <tr key={city.id} className={city.factionId === state.playerFactionId ? 'intel-row-mine' : ''}>
                       <td className="sticky-col">
                         <button
                           type="button"
@@ -815,6 +854,12 @@ export const IntelligenceModal: React.FC<IntelligenceModalProps> = ({
                       </td>
                       <td className="num" style={{ color: city.loyalty < 60 ? '#f59c8f' : '#9be8bd' }}>{city.loyalty}</td>
                       <td className="num">{city.defense}</td>
+                      <td className="num" style={{ color: wh.soldiers > 0 ? '#f5e2b8' : '#7f6f58' }}>{wh.soldiers.toLocaleString()}</td>
+                      <td className="num" style={{ color: wh.horses > 0 ? '#f5e2b8' : '#7f6f58' }}>{wh.horses.toLocaleString()}</td>
+                      <td className="num" style={{ color: wh.bows > 0 ? '#f5e2b8' : '#7f6f58' }}>{wh.bows.toLocaleString()}</td>
+                      <td className="num" style={{ color: wh.elephants > 0 ? '#d7c6a4' : '#7f6f58' }}>{wh.elephants.toLocaleString()}</td>
+                      <td className="num" style={{ color: wh.siegeEngines > 0 ? '#d7c6a4' : '#7f6f58' }}>{wh.siegeEngines.toLocaleString()}</td>
+                      <td className="num" style={{ color: wh.warships > 0 ? '#d7c6a4' : '#7f6f58' }}>{wh.warships.toLocaleString()}</td>
                       <td className="num" style={{ color: '#f3cb6c' }}>+{preview.goldIncome}</td>
                       <td className="num" style={{ color: '#9cd177' }}>+{preview.foodIncome}</td>
                       <td className="intel-muted">{SPECIALTIES[city.specialtyId]?.name}</td>

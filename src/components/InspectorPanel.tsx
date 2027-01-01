@@ -753,6 +753,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (!tileCity) return null;
     const isPlayerCity = tileCity.factionId === state.playerFactionId;
     const cityPreview = calculateCityPreview(state, tileCity.id);
+    const wh = ensureCityWarehouse(tileCity);
     const upgradeReq = getCityUpgradeRequirement(tileCity);
     const cityGenerals = Object.values(state.generals).filter(
       (g) => g.cityId === tileCity.id && g.status === 'active' && g.factionId === tileCity.factionId
@@ -847,6 +848,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               {cityGenerals.length}人（閒{idleCityGeneralCount}）
             </span>
           </div>
+        </div>
+
+        {/* 倉庫軍備單排 6 欄條 */}
+        <div
+          className="koei-kpi-strip"
+          style={{ gridTemplateColumns: 'repeat(6, minmax(0, 1fr))' }}
+          title="都市倉庫常備軍備存量"
+        >
+          {([
+            ['兵', wh.soldiers, '#f5e2b8'],
+            ['馬', wh.horses, '#f5e2b8'],
+            ['弓', wh.bows, '#f5e2b8'],
+            ['象', wh.elephants, '#d7c6a4'],
+            ['械', wh.siegeEngines, '#d7c6a4'],
+            ['艦', wh.warships, '#d7c6a4'],
+          ] as const).map(([label, val, color]) => (
+            <div key={label} className="koei-kpi-cell" style={{ padding: '3px 4px', textAlign: 'center' }}>
+              <span className="koei-kpi-label" style={{ fontSize: 10 }}>{label}</span>
+              <span
+                className="koei-kpi-val"
+                style={{ fontSize: 11.5, color: val > 0 ? color : '#7f6f58', fontVariantNumeric: 'tabular-nums' }}
+              >
+                {val.toLocaleString()}
+              </span>
+            </div>
+          ))}
         </div>
 
         {/* 4 分頁切換 */}

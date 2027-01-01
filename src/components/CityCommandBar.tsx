@@ -217,149 +217,157 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
     id: MenuCategory;
     label: string;
     icon: React.ReactNode;
+    wide?: boolean;
     items: React.ReactNode;
   }> = [
     {
       id: 'city',
       label: '都市',
       icon: <Building2 size={14} />,
+      wide: true,
       items: (
-        <>
-          {constructionJob ? (
-            <div className="san11-submenu-job-row">
-              <span>
-                督建：{getCityConstructionLabel(constructionJob.target)}（
-                {state.generals[constructionJob.generalId]?.name ?? '武將'}・剩 {constructionJob.remainingTurns} 回合）
-              </span>
-              {onCancelConstruction && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{ padding: '1px 6px', fontSize: 10.5 }}
-                  onClick={() => {
-                    onCancelConstruction(cityId);
-                    closeMenus();
-                  }}
-                >
-                  中止
-                </button>
-              )}
-            </div>
-          ) : (
-            (
-              [
-                'farm',
-                'pasture',
-                'village',
-                'market',
-                'academy',
-                'irrigation_canal',
-                'horse_breeding',
-                'caravanserai',
-                'citadel',
-                'repair_defense',
-              ] as CityConstructionTarget[]
-            )
-              .filter((t) => buildSlots[t]?.unlocked)
-              .map((t) => {
-                const slot = buildSlots[t];
-                const disabled = slot.totalSlots <= 0;
-                const meta =
-                  t === 'repair_defense'
-                    ? `防 ${city.defense}/100`
-                    : slot.isSpecial && slot.availableUpgrade > 0
-                      ? `空${slot.availableEmpty}/升${slot.availableUpgrade}`
-                      : `剩 ${slot.availableEmpty} 格`;
-                return (
+        <div className="san11-submenu-cols">
+          <div className="san11-submenu-col">
+            <div className="san11-submenu-section">腹地營建</div>
+            {constructionJob ? (
+              <div className="san11-submenu-job-row">
+                <span>
+                  督建：{getCityConstructionLabel(constructionJob.target)}（
+                  {state.generals[constructionJob.generalId]?.name ?? '武將'}・剩 {constructionJob.remainingTurns} 回合）
+                </span>
+                {onCancelConstruction && (
                   <button
-                    key={t}
                     type="button"
-                    className="san11-submenu-item"
-                    disabled={disabled}
-                    title={disabled ? slot.lockReason : `金 ${slot.goldCost}${slot.foodCost > 0 ? ` / 糧 ${slot.foodCost}` : ''}`}
+                    className="btn btn-sm"
+                    style={{ padding: '1px 6px', fontSize: 10.5 }}
                     onClick={() => {
-                      onStartConstruction?.(cityId, t);
+                      onCancelConstruction(cityId);
                       closeMenus();
                     }}
                   >
-                    <span>{t === 'repair_defense' ? '修繕城防' : `興建${slot.label}`}</span>
-                    <span className="san11-submenu-meta">{meta}</span>
+                    中止
                   </button>
-                );
-              })
-          )}
-          {researchJob ? (
-            <div className="san11-submenu-job-row">
-              <span>
-                興學研鑽（{state.generals[researchJob.generalId]?.name ?? '武將'}・剩 {researchJob.remainingTurns} 回合・+{researchJob.expectedCp}CP）
-              </span>
-              {onCancelResearch && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{ padding: '1px 6px', fontSize: 10.5 }}
-                  onClick={() => {
-                    onCancelResearch(cityId);
-                    closeMenus();
-                  }}
-                >
-                  中止
-                </button>
-              )}
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="san11-submenu-item"
-              disabled={cityPreview.nearbyAcademies === 0}
-              title={cityPreview.nearbyAcademies === 0 ? '須先於腹地興建學堂方可執行' : '指派武將研鑽產出勢力文化點'}
-              onClick={() => {
-                onStartResearch?.(cityId);
-                closeMenus();
-              }}
-            >
-              <span>興學研鑽</span>
+                )}
+              </div>
+            ) : (
+              (
+                [
+                  'farm',
+                  'pasture',
+                  'village',
+                  'market',
+                  'academy',
+                  'irrigation_canal',
+                  'horse_breeding',
+                  'caravanserai',
+                  'citadel',
+                  'repair_defense',
+                ] as CityConstructionTarget[]
+              )
+                .filter((t) => buildSlots[t]?.unlocked)
+                .map((t) => {
+                  const slot = buildSlots[t];
+                  const disabled = slot.totalSlots <= 0;
+                  const meta =
+                    t === 'repair_defense'
+                      ? `防 ${city.defense}/100`
+                      : slot.isSpecial && slot.availableUpgrade > 0
+                        ? `空${slot.availableEmpty}/升${slot.availableUpgrade}`
+                        : `剩 ${slot.availableEmpty} 格`;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      className="san11-submenu-item"
+                      disabled={disabled}
+                      title={disabled ? slot.lockReason : `金 ${slot.goldCost}${slot.foodCost > 0 ? ` / 糧 ${slot.foodCost}` : ''}`}
+                      onClick={() => {
+                        onStartConstruction?.(cityId, t);
+                        closeMenus();
+                      }}
+                    >
+                      <span>{t === 'repair_defense' ? '修繕城防' : `興建${slot.label}`}</span>
+                      <span className="san11-submenu-meta">{meta}</span>
+                    </button>
+                  );
+                })
+            )}
+          </div>
+          <div className="san11-submenu-col">
+            <div className="san11-submenu-section">都市政務</div>
+            {researchJob ? (
+              <div className="san11-submenu-job-row">
+                <span>
+                  興學研鑽（{state.generals[researchJob.generalId]?.name ?? '武將'}・剩 {researchJob.remainingTurns} 回合・+{researchJob.expectedCp}CP）
+                </span>
+                {onCancelResearch && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ padding: '1px 6px', fontSize: 10.5 }}
+                    onClick={() => {
+                      onCancelResearch(cityId);
+                      closeMenus();
+                    }}
+                  >
+                    中止
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="san11-submenu-item"
+                disabled={cityPreview.nearbyAcademies === 0}
+                title={cityPreview.nearbyAcademies === 0 ? '須先於腹地興建學堂方可執行' : '指派武將研鑽產出勢力文化點'}
+                onClick={() => {
+                  onStartResearch?.(cityId);
+                  closeMenus();
+                }}
+              >
+                <span>興學研鑽</span>
+                <span className="san11-submenu-meta">
+                  {cityPreview.nearbyAcademies === 0
+                    ? '需先建學堂'
+                    : `學堂×${cityPreview.nearbyAcademies} · 金80`}
+                </span>
+              </button>
+            )}
+            <button type="button" className="san11-submenu-item" onClick={() => { onOpenMarket(cityId); closeMenus(); }}>
+              <span>商行市集與倉庫</span><span className="san11-submenu-meta">糧・軍備・特產</span>
+            </button>
+            <button type="button" className="san11-submenu-item" onClick={() => { onRecruitWorker(cityId); closeMenus(); }}>
+              <span>編組工作隊</span>
               <span className="san11-submenu-meta">
-                {cityPreview.nearbyAcademies === 0
-                  ? '需先建學堂'
-                  : `學堂×${cityPreview.nearbyAcademies} · 金80`}
+                金{UNIT_COSTS.worker.gold}・糧{UNIT_COSTS.worker.food}
               </span>
             </button>
-          )}
-          <button type="button" className="san11-submenu-item" onClick={() => { onOpenMarket(cityId); closeMenus(); }}>
-            <span>商行市集與倉庫</span><span className="san11-submenu-meta">糧・軍備・特產</span>
-          </button>
-          <button type="button" className="san11-submenu-item" onClick={() => { onRecruitWorker(cityId); closeMenus(); }}>
-            <span>編組工作隊</span>
-            <span className="san11-submenu-meta">
-              金{UNIT_COSTS.worker.gold}・糧{UNIT_COSTS.worker.food}
-            </span>
-          </button>
-          <button type="button" className="san11-submenu-item" onClick={() => { onOpenCaravan(cityId); closeMenus(); }}>
-            <span>商隊組隊（派遣商隊）</span>
-            <span className="san11-submenu-meta">
-              {factionCaravanCount}/{CARAVAN_COST.maxPerFaction} 隊
-            </span>
-          </button>
-          <button type="button" className="san11-submenu-item" onClick={() => { onUpgradeCity(cityId); closeMenus(); }}>
-            <span>擴建都市規模</span>
-            <span className="san11-submenu-meta">
-              {(() => {
-                const upgradeReq = getCityUpgradeRequirement(city);
-                if (city.scale >= 5) return '已達 Lv.5';
-                if (upgradeReq.canUpgrade) return `Lv.${city.scale}→${city.scale + 1}`;
-                return `Lv.${city.scale}→${city.scale + 1} · 需${Math.round(upgradeReq.requiredPop / 10000)}萬人`;
-              })()}
-            </span>
-          </button>
-          <button type="button" className="san11-submenu-item" onClick={() => { onReliefCity(cityId); closeMenus(); }}>
-            <span>賑濟安民</span><span className="san11-submenu-meta">提升民忠</span>
-          </button>
-          <button type="button" className="san11-submenu-item" onClick={() => { onToggleCityDelegation(cityId, !city.delegated); closeMenus(); }}>
-            <span>{city.delegated ? '解除城市委任' : '委任 AI 治理此城'}</span>
-            <span className="san11-submenu-meta">{city.delegated ? '委任中' : '手動'}</span>
-          </button>
-        </>
+            <button type="button" className="san11-submenu-item" onClick={() => { onOpenCaravan(cityId); closeMenus(); }}>
+              <span>商隊組隊（派遣商隊）</span>
+              <span className="san11-submenu-meta">
+                {factionCaravanCount}/{CARAVAN_COST.maxPerFaction} 隊
+              </span>
+            </button>
+            <button type="button" className="san11-submenu-item" onClick={() => { onUpgradeCity(cityId); closeMenus(); }}>
+              <span>擴建都市規模</span>
+              <span className="san11-submenu-meta">
+                {(() => {
+                  const upgradeReq = getCityUpgradeRequirement(city);
+                  if (city.scale >= 5) return '已達 Lv.5';
+                  if (upgradeReq.canUpgrade) return `Lv.${city.scale}→${city.scale + 1}`;
+                  return `Lv.${city.scale}→${city.scale + 1} · 需${Math.round(upgradeReq.requiredPop / 10000)}萬人`;
+                })()}
+              </span>
+            </button>
+            <button type="button" className="san11-submenu-item" onClick={() => { onReliefCity(cityId); closeMenus(); }}>
+              <span>賑濟安民</span><span className="san11-submenu-meta">提升民忠</span>
+            </button>
+            <button type="button" className="san11-submenu-item" onClick={() => { onToggleCityDelegation(cityId, !city.delegated); closeMenus(); }}>
+              <span>{city.delegated ? '解除城市委任' : '委任 AI 治理此城'}</span>
+              <span className="san11-submenu-meta">{city.delegated ? '委任中' : '手動'}</span>
+            </button>
+          </div>
+        </div>
       ),
     },
     {
@@ -628,7 +636,9 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
                 if (!pinnedCat) setOpenCat(cat.id);
               }}
             >
-              {isOpen && <div className="san11-submenu">{cat.items}</div>}
+              {isOpen && (
+                <div className={`san11-submenu${cat.wide ? ' is-two-col' : ''}`}>{cat.items}</div>
+              )}
               <button
                 type="button"
                 className={`san11-cmd-btn ${isOpen ? 'is-active' : ''}`}
