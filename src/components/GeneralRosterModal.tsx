@@ -276,7 +276,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
             </div>
             <select
               className="input-field"
-              style={{ fontSize: 12, padding: '3px 6px' }}
+              style={{ width: 'auto', fontSize: 12, padding: '3px 6px' }}
               value={factionFilter}
               onChange={(e) => {
                 setFactionFilter(e.target.value);
@@ -293,7 +293,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
             </select>
             <select
               className="input-field"
-              style={{ fontSize: 12, padding: '3px 6px' }}
+              style={{ width: 'auto', fontSize: 12, padding: '3px 6px' }}
               value={sortKey}
               onChange={(e) => {
                 setSortKey(e.target.value as RosterSortKey);
@@ -646,14 +646,14 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                   const pickedCity = selectedCityByGen[g.id] ?? otherCities[0]?.id ?? '';
 
                   return (
-                    <div className="koei-desk-card">
+                    <div className="koei-desk-card" style={{ gap: 5, padding: '7px 9px' }}>
                       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                         <img
                           src={g.portraitUrl}
                           alt={g.name}
                           style={{
-                            width: 64,
-                            height: 64,
+                            width: 52,
+                            height: 52,
                             borderRadius: 6,
                             objectFit: 'cover',
                             border: '1.5px solid #c9a252',
@@ -788,7 +788,7 @@ export const GeneralRosterModal: React.FC<GeneralRosterModalProps> = ({
                       )}
 
                       {isMineActive && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(201,162,82,0.24)' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, paddingTop: 5, borderTop: '1px solid rgba(201,162,82,0.24)' }}>
                           <div className="koei-cmd-grid-2">
                             {!isLoyaltyExempt(g) && (
                               <button
