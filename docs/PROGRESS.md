@@ -652,3 +652,9 @@ npm run dev
 - `public/assets/maps/eurasia_style_g.png`：新增純 Pillow 腳本 `scripts/fix-style-g-north-china.py`，以柔和羽化遮罩將華北平原沙黃像素轉為原 256 色盤暖綠／麥田平原色，保留河流、海域、山脈陰影、西方戈壁與無損 `P` 模式（未動其他地圖風格）。
 - `src/data/eurasiaMap.ts`：對齊大地圖 G 長江實線，南宋三城移至長江以南——成都 `(170,61)→(177,69)`、襄陽 `(184,60)→(185,69)`、臨安 `(194,62)→(196,68)`（鄰接東海 `(197,68):o` 維持海港資格）；同步更新 `carvePass`、`yangtze` 河道點位與 `prioritySpots`。
 - 測試同步：`poisonArcher.test.ts`（更新南宋座標＋新增華北非沙漠／長江以南／海港／興慶敦煌沙漠驗證）、`cultureMap.test.ts`（臨安探測點 `(196,68)`）、`seasonalEncounters.test.ts`（SE-13 成都鄰格 `hexKey(178, 69)` 仍為 `market`）。
+
+### 3D 地圖邊界修正：動態鏡頭視錐邊界＋沙盤裙邊與胡桃木青銅底座（2027-01-02；基底 9f96e8a）
+- `src/utils/mapCameraBounds.ts`（新增）：以 4 條視錐角落射線投影至 `y = 0` 計算非對稱動態平移邊界（`computeCameraPanBounds`／`clampCameraTarget`），對低俯仰角射線加半徑上限，避免拉近或傾斜時露出地圖南緣空區，也不會把北境鏡頭往南拉走；縮到最遠時平滑收斂不反轉。
+- `src/utils/dioramaBorder.ts`（新增）：`buildTerrainSkirtGeometry`／`updateTerrainSkirtGeometry` 建立 4 邊切面裙邊（法線朝外、陸地呈暖褐岩層漸層、海洋頂緣齊平 `WATER_Y` 並隨風格著色），`createDioramaPlinth` 建立古銅鑲邊與胡桃木底座封底（完全位於 `WATER_Y` 之下，不影響地形射線選取）。
+- `src/components/ThreeMapCanvas.tsx`：`waterMesh` 改貼齊地圖實尺寸（`WORLD_W × WORLD_D`），掛上裙邊與底座並在切換地圖風格時原地更新裙邊高度與水色；初期鏡頭、點擊跳轉、重設鏡頭、滑鼠拖曳、鍵盤平移與每幀 `animate()` 全數套用動態邊界限制。
+- 測試：新增 `src/__tests__/mapDioramaAndBounds.test.ts`（動態邊界與沙盤裙邊／底座驗證）。

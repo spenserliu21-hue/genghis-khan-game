@@ -83,6 +83,13 @@ import {
   hexKey,
   reconstructPath,
 } from '../utils/hex';
+import { clampCameraTarget, computeCameraPanBounds } from '../utils/mapCameraBounds';
+import {
+  DIORAMA_SKIRT_BOTTOM_Y,
+  buildTerrainSkirtGeometry,
+  createDioramaPlinth,
+  updateTerrainSkirtGeometry,
+} from '../utils/dioramaBorder';
 
 export interface RoadPlanDraftOverlay {
   unitId: string;
@@ -159,6 +166,19 @@ function getMicroDetailCanvas(): HTMLCanvasElement {
   g.putImageData(img, 0, 0);
   cachedDetailCanvas = c;
   return c;
+}
+
+function getDynamicBounds(distance: number, pitch: number, yaw: number, aspect: number) {
+  return computeCameraPanBounds({
+    worldW: WORLD_W,
+    worldD: WORLD_D,
+    distance,
+    pitch,
+    yaw,
+    fovDeg: 44,
+    aspect,
+    lookAtY: 0.8,
+  });
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -1294,6 +1314,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     terrainMesh: THREE.Mesh;
     overlayMesh: THREE.Mesh;
     waterMesh: THREE.Mesh;
+    skirtMesh: THREE.Mesh;
     snowPoints: THREE.Points;
     citiesGroup: THREE.Group;
     improvementsGroup: THREE.Group;
@@ -1405,11 +1426,14 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     (col: number, row: number, dist?: number) => {
       const w = hexToWorld(col, row, stateRef.current.mapCols, stateRef.current.mapRows);
       const rig = camRigRef.current;
-      rig.desiredTargetX = clamp(w.wx, -WORLD_W * 0.45, WORLD_W * 0.45);
-      rig.desiredTargetZ = clamp(w.wz, -WORLD_D * 0.44, WORLD_D * 0.44);
       if (typeof dist === 'number') {
         rig.desiredDistance = clamp(dist, 18, 360);
       }
+      const aspect = threeRef.current?.camera.aspect ?? 16 / 9;
+      const bounds = getDynamicBounds(rig.desiredDistance, rig.desiredPitch, rig.desiredYaw, aspect);
+      const clamped = clampCameraTarget(w.wx, w.wz, bounds);
+      rig.desiredTargetX = clamped.x;
+      rig.desiredTargetZ = clamped.z;
     },
     []
   );
@@ -1418,9 +1442,12 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     const rig = camRigRef.current;
     rig.desiredPitch = 0.96;
     rig.desiredYaw = 0;
-    rig.desiredTargetX = 0;
-    rig.desiredTargetZ = 0;
     rig.desiredDistance = 275;
+    const aspect = threeRef.current?.camera.aspect ?? 16 / 9;
+    const bounds = getDynamicBounds(rig.desiredDistance, rig.desiredPitch, rig.desiredYaw, aspect);
+    const clamped = clampCameraTarget(0, 0, bounds);
+    rig.desiredTargetX = clamped.x;
+    rig.desiredTargetZ = clamped.z;
   }, []);
 
   useEffect(() => {
@@ -1526,8 +1553,8 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     overlayMesh.renderOrder = 3;
     scene.add(overlayMesh);
 
-    // Subtle semi-transparent 3D Water Plane for specular sheen
-    const waterGeo = new THREE.PlaneGeometry(WORLD_W * 1.45, WORLD_D * 1.55);
+    // Subtle semi-transparent 3D Water Plane fitted exactly to map footprint
+    const waterGeo = new THREE.PlaneGeometry(WORLD_W, WORLD_D);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMat = new THREE.MeshStandardMaterial({
       color: initStyle.waterTint,
@@ -1541,6 +1568,30 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     waterMesh.position.y = WATER_Y;
     waterMesh.renderOrder = 1;
     scene.add(waterMesh);
+
+    // 3D terrain cutaway skirt & walnut/bronze diorama plinth sealing all 4 edges
+    const skirtGeo = buildTerrainSkirtGeometry({
+      worldW: WORLD_W,
+      worldD: WORLD_D,
+      segX: SEG_X,
+      segZ: SEG_Z,
+      waterY: WATER_Y,
+      reliefScale: initStyle.reliefScale,
+      sampleWorldY: heightSampler.sampleWorldY,
+      waterTintHex: initStyle.waterTint,
+    });
+    const skirtMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.06,
+    });
+    const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
+    skirtMesh.receiveShadow = true;
+    skirtMesh.castShadow = false;
+    scene.add(skirtMesh);
+
+    const plinthGroup = createDioramaPlinth(WORLD_W, WORLD_D, DIORAMA_SKIRT_BOTTOM_Y);
+    scene.add(plinthGroup);
 
     // Winter Snow Particles
     const snowCount = 950;
@@ -1666,12 +1717,20 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     );
     if (cap) {
       const cw = hexToWorld(cap.col, cap.row, cols, rows);
-      camRigRef.current.targetX = cw.wx * 0.75;
-      camRigRef.current.targetZ = cw.wz * 0.75;
-      camRigRef.current.desiredTargetX = cw.wx * 0.75;
-      camRigRef.current.desiredTargetZ = cw.wz * 0.75;
-      camRigRef.current.distance = 95;
-      camRigRef.current.desiredDistance = 95;
+      const initDist = 95;
+      const initBounds = getDynamicBounds(
+        initDist,
+        camRigRef.current.pitch,
+        camRigRef.current.yaw,
+        camera.aspect
+      );
+      const clampedInit = clampCameraTarget(cw.wx * 0.75, cw.wz * 0.75, initBounds);
+      camRigRef.current.targetX = clampedInit.x;
+      camRigRef.current.targetZ = clampedInit.z;
+      camRigRef.current.desiredTargetX = clampedInit.x;
+      camRigRef.current.desiredTargetZ = clampedInit.z;
+      camRigRef.current.distance = initDist;
+      camRigRef.current.desiredDistance = initDist;
     }
 
     threeRef.current = {
@@ -1681,6 +1740,7 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       terrainMesh,
       overlayMesh,
       waterMesh,
+      skirtMesh,
       snowPoints,
       citiesGroup,
       improvementsGroup,
@@ -1866,16 +1926,14 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
         const panScale = rig.distance * 0.00145;
         const cosY = Math.cos(rig.yaw);
         const sinY = Math.sin(rig.yaw);
-        rig.desiredTargetX = clamp(
+        const bounds = getDynamicBounds(rig.desiredDistance, rig.desiredPitch, rig.desiredYaw, camera.aspect);
+        const next = clampCameraTarget(
           rig.desiredTargetX - (dx * cosY + dy * sinY) * panScale,
-          -WORLD_W * 0.46,
-          WORLD_W * 0.46
-        );
-        rig.desiredTargetZ = clamp(
           rig.desiredTargetZ - (-dx * sinY + dy * cosY) * panScale,
-          -WORLD_D * 0.44,
-          WORLD_D * 0.44
+          bounds
         );
+        rig.desiredTargetX = next.x;
+        rig.desiredTargetZ = next.z;
       } else if (dragMode === 'orbit') {
         updateHoverRing(null);
         rig.desiredYaw = clamp(rig.desiredYaw - dx * 0.0055, -0.66, 0.66);
@@ -2045,19 +2103,22 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
       if (keysDown.has('a') || keysDown.has('arrowleft')) moveX -= 1;
       if (keysDown.has('d') || keysDown.has('arrowright')) moveX += 1;
       if (moveX !== 0 || moveZ !== 0) {
-        rig.desiredTargetX = clamp(
-          rig.desiredTargetX + (moveX * cosY + moveZ * sinY) * keySpeed,
-          -WORLD_W * 0.46,
-          WORLD_W * 0.46
-        );
-        rig.desiredTargetZ = clamp(
-          rig.desiredTargetZ + (-moveX * sinY + moveZ * cosY) * keySpeed,
-          -WORLD_D * 0.44,
-          WORLD_D * 0.44
-        );
+        rig.desiredTargetX += (moveX * cosY + moveZ * sinY) * keySpeed;
+        rig.desiredTargetZ += (-moveX * sinY + moveZ * cosY) * keySpeed;
       }
       if (keysDown.has('q')) rig.desiredYaw = clamp(rig.desiredYaw + dt * 1.1, -0.66, 0.66);
       if (keysDown.has('e')) rig.desiredYaw = clamp(rig.desiredYaw - dt * 1.1, -0.66, 0.66);
+
+      // Keep desired target inside dynamic frustum bounds across zoom, orbit, and resize
+      const frameBounds = getDynamicBounds(
+        rig.desiredDistance,
+        rig.desiredPitch,
+        rig.desiredYaw,
+        camera.aspect
+      );
+      const clampedDesired = clampCameraTarget(rig.desiredTargetX, rig.desiredTargetZ, frameBounds);
+      rig.desiredTargetX = clampedDesired.x;
+      rig.desiredTargetZ = clampedDesired.z;
 
       const lerpFactor = 1 - Math.exp(-10 * dt);
       rig.targetX += (rig.desiredTargetX - rig.targetX) * lerpFactor;
@@ -2209,6 +2270,17 @@ export const ThreeMapCanvas: React.FC<ThreeMapCanvasProps> = ({
     oPosAttr.needsUpdate = true;
     api.terrainMesh.geometry.computeVertexNormals();
     api.overlayMesh.geometry.computeVertexNormals();
+
+    updateTerrainSkirtGeometry(api.skirtMesh.geometry, {
+      worldW: WORLD_W,
+      worldD: WORLD_D,
+      segX: SEG_X,
+      segZ: SEG_Z,
+      waterY: WATER_Y,
+      reliefScale: def.reliefScale,
+      sampleWorldY: api.sampler.sampleWorldY,
+      waterTintHex: def.waterTint,
+    });
 
     // Update Albedo + Normal Map (4K crisp w/ GPU max cap)
     const mat = api.terrainMesh.material as THREE.MeshStandardMaterial;
