@@ -40,6 +40,7 @@ import {
   getCityUpgradeRequirement,
   getDemolishableImprovements,
   getEffectiveGeneralStats,
+  getFactionMaxCaravans,
   getGeneralDuty,
   GENERAL_DUTY_LABELS,
   getRecruitStrengthBreakdown,
@@ -409,7 +410,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const drawerTitle = useMemo(() => {
     if (mode === 'cities') return `我方都市（${myCities.length}）`;
     if (mode === 'units') return `我方部隊（${myUnits.length}）`;
-    if (mode === 'caravans') return `我方商隊（${myCaravans.length}/${CARAVAN_COST.maxPerFaction}）`;
+    if (mode === 'caravans') return `我方商隊（${myCaravans.length}/${getFactionMaxCaravans(state, state.playerFactionId)}）`;
     if (tileCity) return `${tileCity.name}（Lv.${tileCity.scale}）`;
     if (activeUnit) return activeUnit.name;
     if (selectedTile) return `${TERRAINS[selectedTile.terrain].name} (${selectedTile.col}, ${selectedTile.row})`;
@@ -1641,7 +1642,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div>
                 {tradeEstimate?.reachable ? (
                   <>
-                    單程約 <strong>{tradeEstimate.estimatedOneWayTurns}</strong> 季（{tradeEstimate.pathLength}格）｜
+                    單程約 <strong>{tradeEstimate.estimatedOneWayTurns}</strong> 回合（{tradeEstimate.pathLength}格）｜
                     收益 <strong style={{ color: '#f5cd70' }}>金+{tradeEstimate.estimatedGoldPerTrip}</strong>｜
                     文化 <strong style={{ color: '#8be09e' }}>+{tradeEstimate.estimatedCpReward ?? (tradeEstimate.isCrossCulture ? 20 : 8)} CP</strong>
                   </>

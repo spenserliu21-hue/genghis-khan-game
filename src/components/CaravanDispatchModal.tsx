@@ -5,7 +5,11 @@ import {
   CARAVAN_COST,
   SPECIALTIES,
 } from '../data/trade';
-import { estimateCaravanTrade, getCityAvailableCargos } from '../engine/gameEngine';
+import {
+  estimateCaravanTrade,
+  getCityAvailableCargos,
+  getFactionMaxCaravans,
+} from '../engine/gameEngine';
 import type { GameState, SpecialtyId } from '../types/game';
 
 interface CaravanDispatchModalProps {
@@ -77,12 +81,13 @@ export const CaravanDispatchModal: React.FC<CaravanDispatchModalProps> = ({
   );
   const cityCaravans = factionCaravans.filter((c) => c.homeCityId === cityId);
 
+  const maxCaravans = getFactionMaxCaravans(state, faction.id);
   const canAfford = faction.gold >= CARAVAN_COST.gold && faction.food >= CARAVAN_COST.food;
-  const underCap = factionCaravans.length < CARAVAN_COST.maxPerFaction;
+  const underCap = factionCaravans.length < maxCaravans;
   const canDispatch = Boolean(effectiveTargetId && est?.reachable && canAfford && underCap);
 
   const blockReason = !underCap
-    ? `商隊數量已達上限（${factionCaravans.length}/${CARAVAN_COST.maxPerFaction}）`
+    ? `商隊數量已達上限（${factionCaravans.length}/${maxCaravans}）`
     : !canAfford
       ? `資源不足（需要 金 ${CARAVAN_COST.gold}・糧 ${CARAVAN_COST.food}）`
       : !est?.reachable
@@ -128,7 +133,7 @@ export const CaravanDispatchModal: React.FC<CaravanDispatchModalProps> = ({
               {SPECIALTIES[city.specialtyId]?.name ?? city.specialtyId}）
             </span>
             <span>
-              商隊編制：<strong>{factionCaravans.length}</strong> / {CARAVAN_COST.maxPerFaction}
+              商隊編制：<strong>{factionCaravans.length}</strong> / {maxCaravans}
             </span>
             <span>
               費用：金 {CARAVAN_COST.gold}・糧 {CARAVAN_COST.food}

@@ -4621,7 +4621,9 @@ export function estimateCaravanTrade(
       marketMultiplier *
       demandFactor
   );
-  const estimatedOneWayTurns = Math.max(1, Math.ceil(totalPathCost / CARAVAN_COST.baseSpeed));
+  const caravanSpeed =
+    CARAVAN_COST.baseSpeed * getFactionCultureBonuses(state, home.factionId).caravanSpeedMult;
+  const estimatedOneWayTurns = Math.max(1, Math.ceil(totalPathCost / caravanSpeed));
   const estimatedCpReward = isCrossCulture ? 20 : 8;
 
   return {
@@ -4637,6 +4639,10 @@ export function estimateCaravanTrade(
     demandFactor,
     availableCargos,
   };
+}
+
+export function getFactionMaxCaravans(state: GameState, factionId: string): number {
+  return CARAVAN_COST.maxPerFaction + getFactionCultureBonuses(state, factionId).extraCaravanCap;
 }
 
 export function dispatchCaravan(
@@ -4656,8 +4662,7 @@ export function dispatchCaravan(
   const activeCount = Object.values(state.caravans).filter(
     (c) => c.factionId === faction.id
   ).length;
-  const maxCaravans =
-    CARAVAN_COST.maxPerFaction + getFactionCultureBonuses(state, faction.id).extraCaravanCap;
+  const maxCaravans = getFactionMaxCaravans(state, faction.id);
   if (activeCount >= maxCaravans) {
     return {
       state,
@@ -4778,8 +4783,9 @@ function advanceCaravans(state: GameState): GameState {
     }
 
     const cvSpeedMult = getFactionCultureBonuses(state, caravan.factionId).caravanSpeedMult;
-    const baseBudget = caravan.speed * cvSpeedMult;
-    let budget = state.season === 'winter' ? Math.max(3, baseBudget - 1) : baseBudget;
+    const effectiveSpeed = Math.min(caravan.speed, CARAVAN_COST.baseSpeed);
+    const baseBudget = effectiveSpeed * cvSpeedMult;
+    let budget = state.season === 'winter' ? Math.max(2, baseBudget - 1) : baseBudget;
     let idx = caravan.pathIndex;
     let dir = caravan.direction;
     let path = caravan.path;
@@ -4906,6 +4912,7 @@ function advanceCaravans(state: GameState): GameState {
 
     newCaravans[caravan.id] = {
       ...caravan,
+      speed: effectiveSpeed,
       col: pos.col,
       row: pos.row,
       direction: dir,

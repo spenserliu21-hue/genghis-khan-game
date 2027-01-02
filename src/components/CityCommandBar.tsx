@@ -13,13 +13,13 @@ import {
 } from 'lucide-react';
 import { useDraggablePanel } from '../hooks/useDraggablePanel';
 import { CULTURES, UNIT_COSTS } from '../data/cultures';
-import { CARAVAN_COST } from '../data/trade';
 import {
   calculateCityPreview,
   getCityBuildableSlotCounts,
   getCityConstructionLabel,
   getCityUpgradeRequirement,
   getCityWorkingRadius,
+  getFactionMaxCaravans,
   isGeneralBusy,
 } from '../engine/gameEngine';
 import {
@@ -166,6 +166,7 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
   const factionCaravanCount = Object.values(state.caravans).filter(
     (c) => c.factionId === state.playerFactionId
   ).length;
+  const maxCaravans = getFactionMaxCaravans(state, state.playerFactionId);
 
   const closeMenus = () => {
     setOpenCat(null);
@@ -345,7 +346,7 @@ export const CityCommandBar: React.FC<CityCommandBarProps> = ({
             <button type="button" className="san11-submenu-item" onClick={() => { onOpenCaravan(cityId); closeMenus(); }}>
               <span>商隊組隊（派遣商隊）</span>
               <span className="san11-submenu-meta">
-                {factionCaravanCount}/{CARAVAN_COST.maxPerFaction} 隊
+                {factionCaravanCount}/{maxCaravans} 隊
               </span>
             </button>
             <button type="button" className="san11-submenu-item" onClick={() => { onUpgradeCity(cityId); closeMenus(); }}>

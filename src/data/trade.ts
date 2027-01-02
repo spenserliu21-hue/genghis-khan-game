@@ -882,7 +882,7 @@ export const CARAVAN_COST = {
   gold: 160,
   food: 80,
   maxPerFaction: 6,
-  baseSpeed: 11,
+  baseSpeed: 4,
 } as const;
 
 export type SpecialImprovementType = Extract<
